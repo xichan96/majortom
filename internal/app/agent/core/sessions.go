@@ -153,7 +153,7 @@ func (rt *Runtime) ResumeSession(id string) (SessionData, error) {
 	}
 	if rt.Toolbox != nil {
 		rt.Toolbox.AuditSession = data.ID
-		rt.Toolbox.AuditRole = rt.ActiveRole
+		rt.Toolbox.AuditRole = rt.activeRoleName()
 	}
 	if rt.Goal != nil {
 		rt.Goal.Load(data.Goal)

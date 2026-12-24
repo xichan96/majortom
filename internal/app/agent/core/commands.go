@@ -162,18 +162,26 @@ func (rt *Runtime) TrustCommand(rest string) string {
 
 // RefreshRoles rediscovers roles and keeps the active role prompt in sync.
 func (rt *Runtime) RefreshRoles() []role.Role {
-	rt.Roles = role.DiscoverRoles(rt.ConfigPath)
+	discovered := role.DiscoverRoles(rt.ConfigPath)
+
+	rt.mu.Lock()
+	rt.Roles = discovered
+	active, matched := "", false
 	if rt.ActiveRole != "" {
-		if r, ok := role.FindRole(rt.Roles, rt.ActiveRole); ok {
+		if r, ok := role.FindRole(discovered, rt.ActiveRole); ok {
 			rt.ActiveRole = r.Name
-			if rt.Toolbox != nil {
-				rt.Toolbox.AuditRole = r.Name
-			}
-			rt.RefreshSkills()
-			return rt.Roles
+			active, matched = r.Name, true
 		}
 	}
-	return rt.Roles
+	rt.mu.Unlock()
+
+	if matched {
+		if rt.Toolbox != nil {
+			rt.Toolbox.AuditRole = active
+		}
+		rt.RefreshSkills()
+	}
+	return discovered
 }
 
 // SetRole switches the active role (@role).
@@ -182,13 +190,22 @@ func (rt *Runtime) SetRole(name string) error {
 	if name == "" {
 		return errors.New("role name must not be empty")
 	}
-	if len(rt.Roles) == 0 {
-		rt.Roles = role.DiscoverRoles(rt.ConfigPath)
+	rt.mu.Lock()
+	roles := rt.Roles
+	rt.mu.Unlock()
+	if len(roles) == 0 {
+		discovered := role.DiscoverRoles(rt.ConfigPath)
+		rt.mu.Lock()
+		if len(rt.Roles) == 0 {
+			rt.Roles = discovered
+		}
+		roles = rt.Roles
+		rt.mu.Unlock()
 	}
-	r, ok := role.FindRole(rt.Roles, name)
+	r, ok := role.FindRole(roles, name)
 	if !ok {
-		names := make([]string, 0, len(rt.Roles))
-		for _, x := range rt.Roles {
+		names := make([]string, 0, len(roles))
+		for _, x := range roles {
 			names = append(names, "@"+x.Name)
 		}
 		return fmt.Errorf("unknown role @%s (available: %s)", name, strings.Join(names, " "))
@@ -198,7 +215,9 @@ func (rt *Runtime) SetRole(name string) error {
 			return fmt.Errorf("failed to switch the model for role @%s: %w", r.Name, err)
 		}
 	}
+	rt.mu.Lock()
 	rt.ActiveRole = r.Name
+	rt.mu.Unlock()
 	if rt.Toolbox != nil {
 		rt.Toolbox.AuditRole = r.Name
 	}
@@ -221,12 +240,32 @@ func (rt *Runtime) factoryReady() bool {
 	return rt.factory != nil
 }
 
+// activeRoleName returns the active role name under the runtime lock.
+func (rt *Runtime) activeRoleName() string {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.ActiveRole
+}
+
 // ActiveRoleInfo returns the definition of the active role.
 func (rt *Runtime) ActiveRoleInfo() (role.Role, bool) {
-	if len(rt.Roles) == 0 {
-		rt.Roles = role.DiscoverRoles(rt.ConfigPath)
+	rt.mu.Lock()
+	roles := rt.Roles
+	active := rt.ActiveRole
+	rt.mu.Unlock()
+	if len(roles) == 0 {
+		// Discover outside the lock; concurrent tool calls all reach here on a
+		// cold runtime, and only the first result is kept.
+		discovered := role.DiscoverRoles(rt.ConfigPath)
+		rt.mu.Lock()
+		if len(rt.Roles) == 0 {
+			rt.Roles = discovered
+		}
+		roles = rt.Roles
+		active = rt.ActiveRole
+		rt.mu.Unlock()
 	}
-	return role.FindRole(rt.Roles, rt.ActiveRole)
+	return role.FindRole(roles, active)
 }
 
 // ConfigSummary returns the current config with secrets masked.

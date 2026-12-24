@@ -186,7 +186,7 @@ func NewRuntime(opts Options) (*Runtime, error) {
 					return
 				}
 				rt.Audit.Log(audit.AuditEntry{
-					Event: "approval", Tool: tool, Session: rt.AuditSession(), Role: rt.ActiveRole,
+					Event: "approval", Tool: tool, Session: rt.AuditSession(), Role: rt.activeRoleName(),
 					Decision: decision, Detail: detail, Error: isErr,
 				})
 			},
@@ -267,7 +267,7 @@ func (rt *Runtime) initExtras() {
 	rt.Hooks = hooks.NewHookRunner(rt.Config.Hooks, rt.workspaceDir(), rt.Audit)
 	if rt.Toolbox != nil {
 		rt.Toolbox.Audit = rt.Audit
-		rt.Toolbox.AuditRole = rt.ActiveRole
+		rt.Toolbox.AuditRole = rt.activeRoleName()
 	}
 	rt.ApplyPermissionProfile()
 }
@@ -290,7 +290,7 @@ func (rt *Runtime) workspaceDir() string {
 func (rt *Runtime) skillRoots() []string {
 	var dirs []string
 	if rt != nil {
-		if roleDirs := role.RoleSkillDirs(rt.ConfigPath, rt.ActiveRole); len(roleDirs) > 0 {
+		if roleDirs := role.RoleSkillDirs(rt.ConfigPath, rt.activeRoleName()); len(roleDirs) > 0 {
 			dirs = append(dirs, roleDirs...)
 		}
 	}
@@ -468,7 +468,7 @@ func (rt *Runtime) ensureSession() (*cortexsession.Session, error) {
 }
 
 func (rt *Runtime) sessionExtra() string {
-	roleName, rolePrompt := rt.ActiveRole, ""
+	roleName, rolePrompt := rt.activeRoleName(), ""
 	var roleSkills []string
 	if r, ok := rt.ActiveRoleInfo(); ok {
 		roleName = r.Name
@@ -516,8 +516,8 @@ func (rt *Runtime) RunHook(ctx context.Context, event string, payload map[string
 	if payload == nil {
 		payload = map[string]any{}
 	}
-	if _, ok := payload["role"]; !ok && rt.ActiveRole != "" {
-		payload["role"] = rt.ActiveRole
+	if _, ok := payload["role"]; !ok && rt.activeRoleName() != "" {
+		payload["role"] = rt.activeRoleName()
 	}
 	if _, ok := payload["session"]; !ok && rt.SessionLog != nil {
 		payload["session"] = rt.SessionLog.ID()
@@ -544,7 +544,7 @@ func (rt *Runtime) logAudit(e audit.AuditEntry) {
 		e.Session = rt.AuditSession()
 	}
 	if e.Role == "" {
-		e.Role = rt.ActiveRole
+		e.Role = rt.activeRoleName()
 	}
 	rt.Audit.Log(e)
 }
@@ -565,7 +565,7 @@ func (rt *Runtime) EffectivePermissionProfile() string {
 	if rt == nil {
 		return ""
 	}
-	if p := normalizePermissionProfile(rt.Config.RolePermissions[rt.ActiveRole]); p != "" {
+	if p := normalizePermissionProfile(rt.Config.RolePermissions[rt.activeRoleName()]); p != "" {
 		return p
 	}
 	ws := rt.workspaceDir()
@@ -625,8 +625,8 @@ func (rt *Runtime) PermissionSummary() string {
 		fmt.Sprintf("effective permission profile: %s", effective),
 		fmt.Sprintf("global permission_profile: %s", orDash(rt.Config.PermissionProfile)),
 	}
-	if p := rt.Config.RolePermissions[rt.ActiveRole]; p != "" {
-		lines = append(lines, fmt.Sprintf("role @%s override: %s", rt.ActiveRole, p))
+	if p := rt.Config.RolePermissions[rt.activeRoleName()]; p != "" {
+		lines = append(lines, fmt.Sprintf("role @%s override: %s", rt.activeRoleName(), p))
 	}
 	if len(rt.Config.WorkspacePermissions) > 0 {
 		lines = append(lines, "workspace override rules:")
