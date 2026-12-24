@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -126,10 +127,10 @@ func TestServerChatAndCommand(t *testing.T) {
 }
 
 func TestServerInitCommandPromptsAgent(t *testing.T) {
-	var gotRequest string
+	var gotRequest atomic.Value
 	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		gotRequest = string(raw)
+		gotRequest.Store(string(raw))
 		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "init done"}}}})
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: " + string(b) + "\n\ndata: [DONE]\n\n"))
@@ -170,7 +171,8 @@ func TestServerInitCommandPromptsAgent(t *testing.T) {
 	readType("ready")
 	_ = conn.WriteJSON(map[string]any{"type": "command", "text": "/init"})
 	readType("done")
-	if !strings.Contains(gotRequest, "AGENTS.md") || !strings.Contains(gotRequest, "target file") {
-		t.Fatalf("/init did not send init prompt to model: %s", gotRequest)
+	req, _ := gotRequest.Load().(string)
+	if !strings.Contains(req, "AGENTS.md") || !strings.Contains(req, "target file") {
+		t.Fatalf("/init did not send init prompt to model: %s", req)
 	}
 }
