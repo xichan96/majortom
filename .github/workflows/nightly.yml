@@ -1,0 +1,47 @@
+name: Nightly
+
+# Scheduled stress run for the concurrency-sensitive packages. This workflow is
+# not wired to pull_request, so a flaky night never blocks a PR; failures still
+# surface as a failed scheduled run and an explicit error annotation.
+on:
+  schedule:
+    # 18:00 UTC = 02:00 Asia/Shanghai.
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  race-stress:
+    name: Race stress (count=20)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.12"
+          cache: true
+
+      # -count=20 repeats each test in the same process, which catches ordering
+      # and cleanup bugs that a single run (or a cache hit) hides.
+      - name: Stress race tests
+        run: >-
+          go test -race -count=20 -timeout=30m
+          ./tui/...
+          ./internal/app/agent/core/...
+          ./internal/app/agent/policy/...
+          ./internal/app/agent/adapters/store/...
+
+      - name: Report failure
+        if: failure()
+        run: echo "::error title=Nightly race stress failed::Inspect the stress log for races, leaks, or flakes."

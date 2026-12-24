@@ -26,6 +26,10 @@ go build -o bin/majortom ./cmd/majortom
 ./bin/majortom "check disk usage"
 ```
 
+Development workflow, package-layering rules and the required checks (`make fmt
+vet test layers lint`, coverage floor, Conventional Commits) are documented in
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Home directory `~/.majortom`
 
 Created automatically on first run (override with `MAJORTOM_HOME`):

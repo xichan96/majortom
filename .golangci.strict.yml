@@ -1,0 +1,55 @@
+# Strict lint configuration for *new* code only (CI: "Strict lint (new code)").
+#
+# The baseline configuration (.golangci.yml) runs over the whole tree and is
+# intentionally conservative. This configuration adds the higher-noise linters
+# that the existing tree would drown out; CI pairs it with
+# `--new-from-rev=origin/main`, so only lines introduced since main are
+# reported. Do not run it over the whole tree.
+#
+# Complexity gates (gocyclo <= 15, funlen <= 80 lines, gocognit <= 20) apply to
+# new production code. Test files are exempt from the three complexity linters:
+# table-driven tests are legitimately long and branchy.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - funlen
+    - gocognit
+    - gocritic
+    - gocyclo
+    - gosec
+    - revive
+  settings:
+    funlen:
+      lines: 80
+      statements: 60
+      ignore-comments: true
+    gocognit:
+      min-complexity: 20
+    gocyclo:
+      min-complexity: 15
+    revive:
+      # Only the documentation rules. The full revive default set would
+      # duplicate the baseline job and add style noise.
+      rules:
+        - name: exported
+        - name: package-comments
+  exclusions:
+    paths:
+      - internal/pkg/charmbracelet
+    generated: lax
+    rules:
+      # Complexity gates — category exemption for tests only.
+      - linters: [funlen]
+        path: '_test\.go$'
+      - linters: [gocognit]
+        path: '_test\.go$'
+      - linters: [gocyclo]
+        path: '_test\.go$'

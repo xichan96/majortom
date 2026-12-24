@@ -1,0 +1,235 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.26.12"
+  NODE_VERSION: "24"
+
+jobs:
+  build-test:
+    name: Build, vet, format, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      # Enforce the package layering documented in CONTRIBUTING.md.
+      - name: Check layer boundaries
+        run: ./scripts/check-layers.sh
+
+      - name: Check gofmt
+        run: |
+          unformatted="$(gofmt -l . | grep -vE '^(\./)?internal/pkg/charmbracelet/' || true)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::The following Go files are not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+          echo "All Go files are gofmt-formatted."
+
+      - name: Check go.mod is tidy
+        run: go mod tidy -diff
+
+      # The vendored charmbracelet fork has no tests; excluding it from the
+      # profile keeps the percentage about majortom's own code. The floor is a
+      # regression gate — raise it as coverage improves.
+      - name: Test (race, no cache, coverage gate)
+        run: |
+          pkgs="$(go list ./... | grep -v '/internal/pkg/charmbracelet')"
+          go test -race -covermode=atomic -coverprofile=coverage.out -count=1 -timeout=10m $pkgs
+          total="$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')"
+          echo "total coverage: ${total}%"
+          awk -v c="$total" 'BEGIN { if (c + 0 < 44) { printf "::error::coverage %.1f%% is below the 44%% gate\n", c; exit 1 } }'
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.15.0
+          args: --timeout=5m
+
+  # Stricter linters (errcheck, bodyclose, gosec, gocritic, revive doc rules,
+  # complexity gates) only apply to new code: the existing tree has known
+  # findings. The base revision must be a real ref, so full history is fetched.
+  strict-lint:
+    name: Strict lint (new code)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Ensure origin/main is available
+        run: |
+          git rev-parse --verify origin/main >/dev/null 2>&1 ||
+            git fetch --no-tags origin main:refs/remotes/origin/main
+
+      - name: golangci-lint (changed against main only)
+        uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.15.0
+          args: >-
+            --config=.golangci.strict.yml
+            --new-from-rev=origin/main
+            --timeout=5m
+
+  commit-messages:
+    name: Commit messages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check Conventional Commits (English only)
+        run: ./scripts/check-commits.sh "origin/${{ github.base_ref }}..HEAD"
+
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+      # frontend/dist is committed and embedded into the Go binary; a build
+      # that differs means the embedded bundle is stale.
+      - name: Verify embedded dist is up to date
+        run: |
+          if ! git diff --quiet -- frontend/dist; then
+            echo "::error::frontend/dist is out of date; run 'npm run build' in frontend/ and commit the result"
+            git diff --stat -- frontend/dist
+            exit 1
+          fi
+          echo "frontend/dist is up to date."
+
+  # Tests run on Linux only; this matrix proves the module and both build-tag
+  # variants (_unix / !unix) compile on all supported platforms, and that the
+  # suite passes under -short on macOS. The Linux job remains the full -race gate.
+  platform-build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        run: go test -short -count=1 -timeout=10m ./...
+
+      - name: Verify unix and non-unix implementations
+        if: runner.os == 'Linux'
+        run: |
+          GOOS=linux GOARCH=amd64 go build ./...
+          GOOS=windows GOARCH=amd64 go build ./...
+
+  vuln:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+      - name: Scan reachable vulnerabilities
+        run: "$(go env GOPATH)/bin/govulncheck ./..."
