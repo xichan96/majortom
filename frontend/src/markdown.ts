@@ -14,6 +14,10 @@ function inline(s: string): string {
   t = t.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
   t = t.replace(/~~([^~]+)~~/g, '<del>$1</del>')
   t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+  // U+0000 is the sentinel that protects inline-code spans from emphasis
+  // rules; matching it back out is the whole point, so the control-char rule
+  // does not apply here.
+  // eslint-disable-next-line no-control-regex
   t = t.replace(/\u0000(\d+)\u0000/g, (_, i: string) => `<code>${esc(codes[Number(i)])}</code>`)
   return t
 }

@@ -1,7 +1,7 @@
 import type { RawMsg, SessionMeta } from './types'
 
 function normSession(s: SessionMeta): SessionMeta {
-  return { ID: s.ID || s.id || '', Updated: s.Updated || s.updated || '', Turns: s.Turns || 0, Preview: s.Preview || s.preview || '' }
+  return { ID: s.ID || s.id || '', Updated: s.Updated || s.updated || '', Turns: s.Turns ?? s.turns ?? 0, Preview: s.Preview || s.preview || '' }
 }
 
 export async function fetchSessions(): Promise<SessionMeta[]> {

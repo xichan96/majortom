@@ -5,7 +5,7 @@ export interface RawMsg {
   ToolCalls?: ToolCall[]; ToolCallID?: string; ToolName?: string; IsError?: boolean
   Attachments?: Attachment[]
 }
-export interface SessionMeta { ID?: string; id?: string; Updated?: string; updated?: string; Turns?: number; Preview?: string; preview?: string }
+export interface SessionMeta { ID?: string; id?: string; Updated?: string; updated?: string; Turns?: number; turns?: number; Preview?: string; preview?: string }
 export interface ModelInfo { provider: string; id: string; context_window?: number; reasoning?: boolean }
 export interface NamedInfo { name: string; description?: string }
 export interface GoalStep { id?: string; title: string; status?: string; detail?: string }
