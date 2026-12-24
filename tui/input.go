@@ -40,7 +40,7 @@ func DefaultSuggestions() []Suggestion {
 		{Command: "/tools", Description: "List available tools"},
 		{Command: "/policy", Description: "View approval policy & rules"},
 		{Command: "/rules", Description: "View loaded global/project rules & trust status"},
-		{Command: "/init", Description: "Analyze project and create/update rules (AGENTS.md)"},
+		{Command: "/init", Description: "Analyze project and create/update rules (.mjt/AGENTS.md)"},
 		{Command: "/trust", Description: "[on|off] trust/untrust current project rules"},
 		{Command: "/permission", Description: "[readonly|ask|auto|full] view or switch permission profile"},
 		{Command: "/reasoning", Description: "[off|low|medium|high|xhigh] reasoning effort"},

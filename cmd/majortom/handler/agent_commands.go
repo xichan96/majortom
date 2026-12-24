@@ -14,7 +14,7 @@ func (h *Handler) handleCommand(text string) (bool, string) {
 	case "help":
 		return true, `Commands: /help /skills /roles /role <name> /mode [manual|auto] /permission [profile] /model [model] /provider [name] [model] /reasoning [level] /config /usage /trace /notes /compact /plan /agents /clear /resume /rules /init /trust /theme /exit
 Type @<role> <task> to switch roles; /<skill> <task> to invoke a skill.
-/init analyzes the current project and generates/updates the project rules (AGENTS.md).
+/init analyzes the current project and generates/updates the project rules (.mjt/AGENTS.md).
 TUI extras: /model opens a searchable model picker, /theme tokyo|amber|light, interactive search in /resume, ? for shortcuts, ctrl+o to expand tool output.`
 	case "clear":
 		h.rt.Agent.ClearHistory()

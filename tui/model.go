@@ -1364,7 +1364,7 @@ func (m *model) handleLocalCommand(text string) (bool, tea.Cmd) {
   /reasoning [level]       View/set reasoning effort (off/low/medium/high/xhigh)
   /permission [profile]    View/switch permission profile (readonly/ask/auto/full)
   /rules                   View loaded global/project rules
-  /init                    Analyze project and create/update rules (AGENTS.md)
+  /init                    Analyze project and create/update rules (.mjt/AGENTS.md)
   /trust [status|on|off]   Trust/untrust current project rules
   /theme [tokyo|amber|light] View or switch theme
 

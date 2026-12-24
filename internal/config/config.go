@@ -257,7 +257,7 @@ compact_ratio = 0.75
 # reserve_tokens = 16384
 # 推理强度（可选 off/low/medium/high/xhigh，不同模型支持不同）
 # reasoning_effort = ""
-# 信任当前项目并加载项目级 AGENTS.md / .majortom/rules（也可在 TUI 里 /trust on）
+# 信任当前项目并加载项目级 .mjt/AGENTS.md / .majortom/rules（也可在 TUI 里 /trust on）
 # trust_project = false
 # 权限画像（可选 readonly/ask/auto/full；留空跟随 approval_mode）
 # permission_profile = ""

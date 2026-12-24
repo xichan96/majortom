@@ -52,7 +52,7 @@ Created automatically on first run (override with `MAJORTOM_HOME`):
 └── corrections/      correction records
 ```
 
-Project-level rules still live in `AGENTS.md` or `.majortom/rules/*.md` at the project root.
+Project-level rules live in `.mjt/AGENTS.md` (or a root `AGENTS.md`) or `.majortom/rules/*.md` at the project root.
 
 Generic built-in tools (provided by cortex): `Bash`, `Read`/`Write`/`Edit`/`Glob`/`Grep`,
 `WebSearch`/`WebFetch`, `skill`, `todo`, `question`, `job_output`/`job_kill`;
@@ -81,7 +81,7 @@ Switch roles: type `@<role> [task]` or `/role <role>`; `/roles` lists available 
 Skills can also be placed in `~/.majortom/skills`, `~/.claude/skills`, `./.claude/skills`, `./.majortom/skills`, `$MAJORTOM_SKILLS`.
 
 Running `/init` in the interactive UI makes the agent analyze the current repository and generate/update the
-project rules file `AGENTS.md`. Project rules are loaded only after `/trust on`; `/rules` shows what was loaded.
+project rules file `.mjt/AGENTS.md` (root `AGENTS.md` is still read when present). Project rules are loaded only after `/trust on`; `/rules` shows what was loaded.
 
 ## Repository layout
 

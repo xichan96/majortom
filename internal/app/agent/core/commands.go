@@ -95,11 +95,7 @@ func (rt *Runtime) SetCurrentProjectTrust(trust bool) error {
 // InitTarget returns the project rules file path /init will write to.
 func (rt *Runtime) InitTarget() string {
 	root := instructions.ProjectRoot(rt.workspaceDir())
-	agents := filepath.Join(root, "AGENTS.md")
-	if fi, err := os.Stat(agents); err == nil && !fi.IsDir() {
-		return agents
-	}
-	return agents
+	return filepath.Join(root, instructions.ProjectConfigDir, "AGENTS.md")
 }
 
 // InitNotice returns the notice shown before /init starts; empty when the project is already trusted.
@@ -125,8 +121,9 @@ func (rt *Runtime) InitPrompt() string {
 	if statErr == nil {
 		b.WriteString("The target file already exists: read it first, keep what is still accurate, and only add missing or outdated information. Do not rewrite it wholesale or delete existing conventions without reason.\n")
 	} else {
-		b.WriteString("The target file does not exist yet: create it.\n")
+		b.WriteString("The target file does not exist yet: create it (create the .mjt/ directory too when it is missing).\n")
 	}
+	b.WriteString("Keep the rules file inside the project .mjt/ directory; do not create AGENTS.md directly at the project root.\n")
 	b.WriteString(`
 Steps:
 1. Explore the repository with Glob/Grep/Read: README, dependency and build manifests (go.mod, package.json, pyproject.toml, Cargo.toml, Makefile, etc.), directory layout, test/lint/CI config, and existing code conventions.

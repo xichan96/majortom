@@ -81,7 +81,7 @@ Interactive commands (both TUI and --plain):
   /usage                  show cumulative token usage
   /resume [index|session id] list or resume previous sessions
   /copy                   copy the last assistant reply to the clipboard
-  /init                   analyze the project and generate/update project rules (AGENTS.md)
+  /init                   analyze the project and generate/update project rules (.mjt/AGENTS.md)
   /clear                  clear the current conversation context (notes are untouched)
   /notes                  list stored operational notes
   /trace                  show the previous turn's tool-chain profile (latency/concurrency/approval/storage)
