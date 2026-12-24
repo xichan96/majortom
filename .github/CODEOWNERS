@@ -1,0 +1,37 @@
+# Ownership map — mirrors docs/dev-map.md.
+#
+# The owner is the only reviewer today; second readers are 待指定 (unassigned).
+# Keep this file and docs/dev-map.md in sync. See CONTRIBUTING.md
+# ("Docs and decisions") for the review rule.
+
+# Runtime host
+/internal/app/agent/core/            @xichan96
+/internal/app/agent/agent.go         @xichan96
+# Approval policy
+/internal/app/agent/policy/          @xichan96
+# Host adapters
+/internal/app/agent/adapters/        @xichan96
+# Telemetry / tracing
+/internal/app/agent/telemetry/       @xichan96
+# Prompt, roles, tools, usage
+/internal/app/agent/prompt/          @xichan96
+/internal/app/agent/role/            @xichan96
+/internal/app/agent/tools/           @xichan96
+/internal/app/agent/usage/           @xichan96
+# HTTP / WS service and CLI
+/cmd/majortom/                       @xichan96
+# Terminal UI
+/tui/                                @xichan96
+# Web console
+/frontend/                           @xichan96
+# Config, shared DTOs, wiring
+/internal/config/                    @xichan96
+/internal/appdto/                    @xichan96
+/internal/di/                        @xichan96
+# Build, CI, gates
+/.github/                            @xichan96
+/scripts/                            @xichan96
+/Makefile                            @xichan96
+
+# Vendored charmbracelet fork: third-party code, no local owner by design.
+/internal/pkg/charmbracelet/         @xichan96

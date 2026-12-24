@@ -1,0 +1,58 @@
+# Repo map, ownership and bus factor
+
+Who to ask, and what breaks when they are away. Keep this table honest: a
+missing second reader is written as 「待指定」, never invented. The Go-side
+mirror is `.github/CODEOWNERS`.
+
+## Ownership
+
+| Area | Paths | Owner | Second reader |
+|---|---|---|---|
+| Runtime host | `internal/app/agent/core/`, `internal/app/agent/agent.go` | @xichan96 | 待指定 |
+| Approval policy | `internal/app/agent/policy/` | @xichan96 | 待指定 |
+| Host adapters | `internal/app/agent/adapters/` | @xichan96 | 待指定 |
+| Telemetry / tracing | `internal/app/agent/telemetry/` | @xichan96 | 待指定 |
+| Prompt, roles, tools | `internal/app/agent/{prompt,role,tools,usage}/` | @xichan96 | 待指定 |
+| HTTP / WS service | `cmd/majortom/{router,handler,middleware}/`, `cmd/majortom/run/server.go` | @xichan96 | 待指定 |
+| CLI / REPL | `cmd/majortom/run/{local,remote,run}.go` | @xichan96 | 待指定 |
+| Terminal UI | `tui/` | @xichan96 | 待指定 |
+| Web console | `frontend/src/` | @xichan96 | 待指定 |
+| Config and home layout | `internal/config/`, `internal/appdto/` | @xichan96 | 待指定 |
+| Wiring | `internal/di/` | @xichan96 | 待指定 |
+| Build, CI, gates | `.github/`, `scripts/`, `Makefile` | @xichan96 | 待指定 |
+| Vendored fan-out | `internal/pkg/charmbracelet/` | upstream (do not fork further) | — |
+
+`internal/pkg/charmbracelet` is a vendored fork with no tests; treat it as
+third-party code. Fixes belong upstream, and local patches need a comment saying
+why the fork exists.
+
+### Review rules
+
+- A change to an area with a named second reader needs a review from that reader
+  or the owner — self-approval does not count.
+- Areas with 「待指定」 still need a review from someone other than the author;
+  the reviewer also becomes the better candidate for the second-reader slot.
+- Adding a new package or a new gate requires updating this table in the same
+  PR.
+
+## Where changes usually land
+
+| If you add… | You also have to touch |
+|---|---|
+| an HTTP route | `cmd/majortom/router/router.go`, the handler in `cmd/majortom/handler/`, `README.md` route list, and a test in `cmd/majortom/router/router_test.go` |
+| a WS message type | `cmd/majortom/handler/agent_ws.go`, `frontend/src/types.ts`, the handler in `frontend/src/App.tsx`, and `tui/remote.go` |
+| a config key | `internal/app/agent/config*.go`, the sample in `majortom init` (`cmd/majortom/run/local.go` usage text), `README.md` |
+| an agent tool | the tool package under `internal/app/agent/tools/` or cortex, the approval rules in `internal/app/agent/policy/`, and a test with a fake provider |
+| a slash command | `tui/input.go` (suggestions), `cmd/majortom/handler/agent_ws.go` (dispatch), `frontend/src/components/Composer.tsx` (menu), the usage text in `cmd/majortom/run/local.go` |
+| a lifecycle hook event | `internal/app/agent/adapters/hooks/hooks.go`, the call sites in `core/`, and the hook docs in `README.md` |
+| a gate or lint rule | `.github/workflows/ci.yml`, `Makefile`, `CONTRIBUTING.md`, and an ADR under `docs/adr/` |
+
+## Bus factor
+
+Every area above has one owner and no named second reader. The concrete risks:
+
+- A PR that only the owner can review blocks on the owner's availability.
+- Gate changes are self-reviewed because the same person wrote the gate.
+
+The mitigation that costs nothing: name a second reader for one area per month,
+starting with the area that changed most in the last quarter.

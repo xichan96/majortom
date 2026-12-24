@@ -31,8 +31,10 @@ go build ./...                   # make build
 go vet ./...                     # make vet
 go test -race ./... -count=1 -timeout=10m   # make race
 make layers                      # scripts/check-layers.sh
+make sizes                       # scripts/check-file-sizes.sh
 golangci-lint run --timeout=5m   # make lint
 go mod tidy -diff                # make tidy
+cd frontend && npm run typecheck && npm run lint && npm test   # if frontend/ changed
 ```
 
 CI additionally runs:
@@ -43,12 +45,43 @@ CI additionally runs:
   The complexity gates are waived for `*_test.go`.
 - **Coverage gate**: total ≥ **44%**, measured over `./...` minus the vendored
   `internal/pkg/charmbracelet` fork (which has no tests).
-- **Frontend build**: `npm ci && npm run typecheck && npm run build`, then it
-  fails if `frontend/dist` differs from what was committed.
+- **File-size gate**: production Go files ≤ **800** lines, with a
+  shrink-only baseline for files that were already over; see
+  [ADR 0002](docs/adr/0002-file-size-ratchet.md).
+- **Frontend checks**: `npm ci && npm run typecheck && npm run lint && npm test
+  && npm run build`, then it fails if `frontend/dist` differs from what was
+  committed. `npm audit --omit=dev` runs in the nightly workflow: advisories are
+  published against unchanged code, so they must not redden unrelated PRs.
 - **Platform build**: `go build ./...` on Ubuntu, macOS and Windows; the test
   suite also runs on macOS.
 - **govulncheck** against the reachable code.
 - **Commit messages**: Conventional Commits subject, ASCII/English only.
+
+Actions in `.github/workflows/` are pinned to commit SHAs with the release tag
+in a trailing comment — Dependabot needs that comment to propose upgrades.
+Never change a pin to a moving tag.
+
+## Running a local instance without touching real data
+
+`serve` binds `:8787` and reads/serves `~/.majortom` by default, so a manual
+test can write into a real session log or a real config. Always isolate:
+
+```bash
+export MAJORTOM_HOME="$(mktemp -d)"                # throwaway home, never ~/.majortom
+./bin/majortom serve --listen 127.0.0.1:58787      # dedicated test port range
+```
+
+- Test servers bind `127.0.0.1` and use ports **58787–58799**; never bind
+  `8787`, and never point manual tests at an instance someone else is using.
+- Set `MAJORTOM_HOME` (or `--data-dir`) for every manual run: without it the
+  process creates sessions, notes and trace files under `~/.majortom`.
+- `VITE_API_PROXY=http://127.0.0.1:58787 npm run dev` in `frontend/` points the
+  dev server at your isolated instance instead of the default `8787`.
+- Tests must not depend on either: unit tests use `t.TempDir()` and `httptest`.
+  If a test needs a temp home, set `MAJORTOM_HOME` with `t.Setenv`.
+- Clean up: kill the test server and remove the temp home; leaving a listener on
+  a test port is what makes the next person's test fail.
+
 
 ## Package layering
 
@@ -77,6 +110,15 @@ move it down a layer.
   must not require network access or an LLM API key; use `httptest`, `t.TempDir`
   and fake providers.
 - Add a benchmark when you change a hot path.
+- New Go tests go in a sibling `*_test.go` file, not inline in production code.
+- Frontend tests live next to the source as `*.test.ts` and run under `vitest`
+  with no DOM: pure logic (markdown, api helpers) is the target; component tests
+  need a DOM environment and are not set up yet.
+- If a test is flaky, say so in the PR, don't memoize a sleep around it. Fix the
+  race or quarantine it with an issue link — a known-flaky test that nobody
+  tracks is worse than a failing one.
+- Temporary debug files (scratch tests, repro scripts) must not be committed;
+  turn the repro into a real test or delete it before the PR.
 
 ## Comments and commits
 
@@ -85,3 +127,16 @@ move it down a layer.
 - Discussion and code comments may be Chinese; do **not** mass-translate
   existing comments — translation churn hides real changes in review.
 - Public API reachable from an entry point should carry godoc.
+- Do not add `Co-Authored-By` or other AI-attribution trailers. The commit author
+  is the person who owns the change.
+
+## Docs and decisions
+
+- Architecture decisions that change a rule others must follow get an ADR under
+  [`docs/adr/`](docs/adr/README.md) — copy `0000-template.md`, add a row to the
+  index, and never rewrite an accepted ADR (supersede it instead).
+- Ownership per area, review rules, and the "if you add X you also touch Y"
+  table live in [`docs/dev-map.md`](docs/dev-map.md). Update the table in
+  the same PR when you add a route, message type, config key or gate.
+- The file-size baseline (`scripts/file-size-baseline.txt`) only shrinks:
+  delete an entry when the file drops below 800 lines, never add one.

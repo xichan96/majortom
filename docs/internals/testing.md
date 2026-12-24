@@ -1,0 +1,71 @@
+# Testing
+
+Baselines measured on 2026-12-24 with `make cover` (Linux/macOS, `go 1.27`,
+`-race -covermode=atomic` over `./...` minus `internal/pkg/charmbracelet`).
+
+## Go coverage baseline
+
+Total: **45.3%** (CI floor **44%** — a regression gate, not a target).
+
+| Package | Coverage | Note |
+|---|---|---|
+| `cmd/majortom/middleware` | 77.1% | |
+| `cmd/majortom/router` | 74.4% | end-to-end REST + WS with a fake LLM |
+| `cmd/majortom/run` | 8.9% | flag parsing only; the TUI paths are not unit-tested |
+| `internal/app/agent/adapters/audit` | 79.8% | |
+| `internal/app/agent/adapters/hooks` | 70.8% | |
+| `internal/app/agent/adapters/memory` | 37.2% | |
+| `internal/app/agent/adapters/store` | 55.4% | |
+| `internal/app/agent/core` | 55.7% | the big one; target 70% |
+| `internal/app/agent/policy` | 61.6% | |
+| `internal/app/agent/prompt` | 5.3% | prompt text only; low value |
+| `internal/app/agent/telemetry` | 82.6% | |
+| `internal/pkg/toolfmt` | 67.1% | |
+| `tui` | 48.1% | model/update covered, rendering paths are not |
+
+Packages with **no tests** (0.0%): `cmd/majortom`, `cmd/majortom/handler`,
+`internal/app/agent/adapters/{instructions,skills,workspace}`,
+`internal/app/agent/{role,tools,usage}`, `internal/appdto`,
+`internal/config`, `internal/di`, `internal/pkg/util`, `tui/styles`.
+
+These are honest zeros, not oversights in this document: `handler` is exercised
+through `router_test.go` (Go's coverage is per-package, so the coverage lands in
+`router`, not in `handler`), and `role`/`usage`/`config` are small wrappers that
+need only a table-driven test to move off zero.
+
+## Rules
+
+- **The coverage floor is a regression gate.** Raise it when the tree improves;
+  never lower it to merge a PR.
+- PRs that touch `internal/app/agent/core` or `tui` state the before/after
+  package percentage in the PR body. Numbers, not adjectives.
+- No network or LLM API key in unit tests: `httptest` for HTTP, a `httptest`
+  SSE stub for the model, `t.TempDir()` for files, `t.Setenv("MAJORTOM_HOME", …)`
+  for anything that reads the home directory.
+- A test that needs `-race` to fail is not a test. Nightly runs `-count=20` on
+  the concurrency-sensitive packages (`tui`, `core`, `policy`, `store`) to catch
+  ordering and cleanup bugs a single run hides.
+
+## Frontend
+
+`npm test` runs `vitest run` with no DOM environment.
+
+| File | Tests | Covers |
+|---|---|---|
+| `src/markdown.test.ts` | 9 | escaping, inline markup, code fences, tables, CRLF |
+| `src/api.test.ts` | 5 | field-casing normalisation, 404 as empty history, URL escaping |
+
+Components (`App.tsx`, `Composer.tsx`, `ToolCard.tsx`, …) have no tests: they
+need a DOM environment (`jsdom` or `happy-dom`) which is not installed yet.
+Adding one is welcome; until then keep logic that is worth testing out of the
+components — `markdown.ts` and `api.ts` are the model for that.
+
+## Lint
+
+`npm run lint` runs ESLint (flat config, `frontend/eslint.config.js`) with the
+typescript-eslint recommended set plus the two classic react-hooks rules
+(`rules-of-hooks`, `exhaustive-deps`). The React-Compiler rules shipped in
+`eslint-plugin-react-hooks` 7 (`refs`, `set-state-in-effect`, …) are **off**:
+they flag the deliberate "latest closure ref" pattern in `App.tsx` and two
+state-sync effects. Turning them on is a refactor, not a config flip — the
+five findings they produce today are the work list.

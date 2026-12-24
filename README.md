@@ -28,7 +28,10 @@ go build -o bin/majortom ./cmd/majortom
 
 Development workflow, package-layering rules and the required checks (`make fmt
 vet test layers lint`, coverage floor, Conventional Commits) are documented in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](CONTRIBUTING.md). Architecture decisions live in
+[docs/adr/](docs/adr/README.md); area ownership and the "if you add X you also
+touch Y" map are in [docs/dev-map.md](docs/dev-map.md); the coverage
+baseline is in [docs/internals/testing.md](docs/internals/testing.md).
 
 ## Home directory `~/.majortom`
 

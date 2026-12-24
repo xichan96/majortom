@@ -5,7 +5,7 @@ NPM ?= npm
 # the coverage math so the percentage reflects majortom's own code.
 PKGS = $(shell $(GO) list ./... | grep -v '/internal/pkg/charmbracelet')
 
-.PHONY: all build fmt vet tidy test race cover layers lint strict-lint frontend clean
+.PHONY: all build fmt vet tidy test race cover layers sizes lint strict-lint frontend clean
 
 all: fmt vet build test
 
@@ -38,6 +38,10 @@ cover:
 # Enforce the package layering documented in CONTRIBUTING.md.
 layers:
 	./scripts/check-layers.sh
+
+# File-size ratchet: 800-line limit, shrink-only baseline (docs/adr/0002).
+sizes:
+	./scripts/check-file-sizes.sh
 
 lint:
 	golangci-lint run --timeout=5m
