@@ -1,0 +1,46 @@
+// Package router registers the HTTP / WebSocket routes of the majortom web service using Gin.
+package router
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"github.com/xichan96/majortom/cmd/majortom/handler"
+	"github.com/xichan96/majortom/cmd/majortom/middleware"
+	"github.com/xichan96/majortom/internal/app/agent"
+)
+
+const maxJSONBodyBytes = 4 << 20
+
+// New builds the Gin engine: global middleware + API routes + frontend static assets.
+func New(rt *agent.Runtime) *gin.Engine {
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.Use(
+		middleware.Recovery(),
+		middleware.RequestID(),
+		middleware.Logger(),
+	)
+	RegisterAPIRouter(r, rt)
+	RegisterFrontend(r)
+	return r
+}
+
+// RegisterAPIRouter registers all HTTP / WebSocket routes.
+func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
+	h := handler.New(rt)
+
+	r.GET("/healthz", handler.HealthAPI)
+
+	api := r.Group("/api", middleware.NoCache())
+	{
+		sessions := api.Group("/sessions", middleware.BodyLimit(maxJSONBodyBytes))
+		{
+			sessions.GET("", h.ListSessionsAPI)
+			sessions.POST("", h.CreateSessionAPI)
+			sessions.GET("/:id", h.GetSessionAPI)
+		}
+		api.GET("/v1/ws", h.AgentWSAPI)
+	}
+	// Keep the legacy WS path working.
+	r.GET("/ws", h.AgentWSAPI)
+}

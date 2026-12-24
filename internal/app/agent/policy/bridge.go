@@ -1,0 +1,393 @@
+package policy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/xichan96/cortex/agent/approval"
+	cortexpolicy "github.com/xichan96/cortex/session/policy"
+
+	"github.com/xichan96/majortom/internal/pkg/util"
+)
+
+// BridgeHost is the narrow interface between the approval bridge and the host runtime.
+type BridgeHost struct {
+	Approver          func() Approver
+	PermissionProfile func() string
+	PlanMode          func() bool
+	// BeforeApproval runs the before_approval hook: block=true denies, allow=true lets it through.
+	BeforeApproval func(ctx context.Context, req ApprovalRequest) (block bool, allow *bool, reason string)
+	Audit          func(tool, decision, detail string, isErr bool)
+	// ObservePolicy/ObserveApproval are optional: record policy decisions and manual approval wait time.
+	ObservePolicy   func(name string, dur time.Duration, status string)
+	ObserveApproval func(name string, dur time.Duration, status string)
+}
+
+// ApprovalBridge wires majortom's approval policy, permission profiles, and host UI into the cortex tool approval
+// pipeline: it implements both cortex's approval.Bridge and CommandPolicy.
+type ApprovalBridge struct {
+	Policy *ApprovalPolicy
+	Host   BridgeHost
+}
+
+var (
+	_ approval.Bridge            = (*ApprovalBridge)(nil)
+	_ cortexpolicy.CommandPolicy = (*ApprovalBridge)(nil)
+)
+
+func (b *ApprovalBridge) approver() Approver {
+	if b == nil || b.Host.Approver == nil {
+		return nil
+	}
+	return b.Host.Approver()
+}
+
+func (b *ApprovalBridge) profile() string {
+	if b == nil || b.Host.PermissionProfile == nil {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(b.Host.PermissionProfile())) {
+	case "readonly", "ask", "auto", "full":
+		return strings.ToLower(strings.TrimSpace(b.Host.PermissionProfile()))
+	}
+	return ""
+}
+
+func (b *ApprovalBridge) planMode() bool {
+	return b != nil && b.Host.PlanMode != nil && b.Host.PlanMode()
+}
+
+func (b *ApprovalBridge) audit(tool, decision, detail string, isErr bool) {
+	if b != nil && b.Host.Audit != nil {
+		b.Host.Audit(tool, decision, detail, isErr)
+	}
+}
+
+// Check implements cortex's session/policy.CommandPolicy: decide by policy before Bash runs.
+func (b *ApprovalBridge) Check(ctx context.Context, sessionID, command string) (cortexpolicy.CommandDecision, string) {
+	start := time.Now()
+	decision, reason := b.commandDecision(command, "")
+	if b != nil && b.Host.ObservePolicy != nil {
+		b.Host.ObservePolicy("command_check", time.Since(start), decision)
+	}
+	switch decision {
+	case "allow":
+		return cortexpolicy.CommandAllow, reason
+	case "ask":
+		return cortexpolicy.CommandAsk, reason
+	default:
+		return cortexpolicy.CommandDeny, reason
+	}
+}
+
+// commandDecision returns allow / ask / deny plus an explanation.
+func (b *ApprovalBridge) commandDecision(command, cwd string) (string, string) {
+	if b == nil || b.Policy == nil {
+		return "ask", "approval policy not initialized"
+	}
+	if b.planMode() {
+		return "deny", "Plan mode is active, command execution is not allowed: " + util.ClipUTF8(command, 120) + "; use read-only tools to investigate and call update_plan to submit a plan, then wait for /plan approve"
+	}
+	res := b.Policy.Evaluate(command, cwd)
+	profile := b.profile()
+	switch profile {
+	case "full":
+		return "allow", ""
+	case "readonly":
+		if res.Decision == DecisionAllow {
+			return "allow", ""
+		}
+		msg := "The read-only permission profile (readonly) denies commands that need confirmation or are forbidden:\n" + FormatPolicyResult(res)
+		b.audit("Bash", "denied_readonly", command, true)
+		return "deny", msg
+	case "auto":
+		if res.Decision == DecisionForbidden {
+			msg := "Under the auto permission profile forbidden commands are still denied:\n" + FormatPolicyResult(res)
+			b.audit("Bash", "denied_forbidden", command, true)
+			return "deny", msg
+		}
+		return "allow", ""
+	}
+	if b.Policy.Mode() == ApprovalAuto && profile != "ask" {
+		if res.Decision == DecisionForbidden {
+			b.audit("Bash", "denied_forbidden", command, true)
+			return "deny", "Under auto approval mode forbidden commands are still denied:\n" + FormatPolicyResult(res)
+		}
+		return "allow", ""
+	}
+	if res.Decision == DecisionAllow {
+		return "allow", ""
+	}
+	key := b.Policy.permKey(res, command)
+	if b.Policy.remembered(key) {
+		return "allow", ""
+	}
+	if res.Decision == DecisionForbidden {
+		if aa, ok := b.approver().(interface{ IsAutoApprove() bool }); ok && aa.IsAutoApprove() {
+			return "deny", "The command is marked forbidden by the approval policy; --yes does not auto-approve it:\n" + FormatPolicyResult(res)
+		}
+	}
+	return "ask", ""
+}
+
+// shellRequest builds the Bash approval request.
+func (b *ApprovalBridge) shellRequest(command, cwd string) (ApprovalRequest, string) {
+	res := b.Policy.Evaluate(command, cwd)
+	detail := fmt.Sprintf("command: %s\n", command)
+	if strings.TrimSpace(cwd) != "" {
+		detail += fmt.Sprintf("working directory: %s\n", cwd)
+	}
+	defaultDeny := res.Decision == DecisionForbidden
+	if defaultDeny {
+		detail += "\nWarning: this command matches a forbidden rule and the policy recommends denying it; allow only if you fully understand the consequences.\n"
+	}
+	detail += "\n" + FormatPolicyResult(res)
+	title := "run command on this machine"
+	allowRemember := true
+	if defaultDeny {
+		title = "command marked forbidden by policy"
+		allowRemember = false
+	}
+	key := ""
+	if !defaultDeny {
+		key = b.Policy.permKey(res, command)
+	}
+	return ApprovalRequest{
+		Title: title, Device: "local", Detail: detail,
+		DefaultDeny: defaultDeny, AllowRemember: allowRemember,
+	}, key
+}
+
+// writeRequest builds the Write/Edit approval request.
+func (b *ApprovalBridge) writeRequest(toolName string, args map[string]any) (ApprovalRequest, string, string) {
+	path := stringArg(args, "file_path", "path")
+	detail := ""
+	if toolName == "Edit" {
+		old := stringArg(args, "old_string")
+		if old != "" {
+			detail = fmt.Sprintf("old content preview:\n%s\nnew content preview:\n%s", util.ClipRunes(old, 600), util.ClipRunes(stringArg(args, "new_string"), 600))
+		}
+	} else {
+		content := stringArg(args, "content")
+		detail = fmt.Sprintf("size: %d bytes\ncontent preview:\n%s", len(content), util.ClipRunes(content, 1500))
+	}
+	full := fmt.Sprintf("path: %s\n%s\n\npolicy decision: prompt\n  · reason: write operations require manual confirmation", path, detail)
+	key := "write:" + filepath.Dir(path)
+	return ApprovalRequest{
+		Title: "write local file", Device: "local", Detail: full, AllowRemember: true,
+	}, key, path
+}
+
+// Request implements cortex's approval.Bridge.
+func (b *ApprovalBridge) Request(ctx context.Context, req approval.BridgeRequest) (approval.BridgeResponse, error) {
+	if req.Kind != approval.KindApproval {
+		return approval.BridgeResponse{ID: req.ID, Cancelled: true}, nil
+	}
+	start := time.Now()
+	allowed, err := b.authorizeTool(ctx, req.Title, req.Payload)
+	if b != nil && b.Host.ObservePolicy != nil {
+		status := "allowed"
+		switch {
+		case err != nil:
+			status = "error"
+		case !allowed:
+			status = "denied"
+		}
+		b.Host.ObservePolicy("authorize_tool", time.Since(start), status)
+	}
+	if err != nil {
+		return approval.BridgeResponse{ID: req.ID}, err
+	}
+	return approval.BridgeResponse{ID: req.ID, Approved: allowed}, nil
+}
+
+func (b *ApprovalBridge) authorizeTool(ctx context.Context, toolName string, payload json.RawMessage) (bool, error) {
+	var args map[string]any
+	if len(payload) > 0 {
+		_ = json.Unmarshal(payload, &args)
+	}
+	if args == nil {
+		args = map[string]any{}
+	}
+	if b == nil || b.Policy == nil {
+		return false, ErrNoApprovalPolicy
+	}
+	if b.planMode() && isPlanBlockedTool(toolName) {
+		return false, errors.New("Plan mode is active, mutating tools are not allowed: " + toolName + "; use read-only tools to investigate and call update_plan to submit a plan, then wait for /plan approve")
+	}
+	switch toolName {
+	case "Bash", "command", "execute_command":
+		return b.authorizeCommand(ctx, stringArg(args, "command"), stringArg(args, "cwd"))
+	case "Write", "Edit":
+		return b.authorizeWrite(ctx, toolName, args)
+	default:
+		// Other tools go through manual approval by default (fail-closed).
+		detail := fmt.Sprintf("tool: %s\nargs: %s", toolName, util.ClipUTF8(string(payload), 1500))
+		decided, allowed, err := b.ask(ctx, ApprovalRequest{Title: "run tool " + toolName, Device: "local", Detail: detail, AllowRemember: true})
+		if err != nil {
+			b.audit(toolName, "error", detail, true)
+			return false, err
+		}
+		_ = decided
+		return allowed, nil
+	}
+}
+
+func isPlanBlockedTool(name string) bool {
+	switch name {
+	case "Bash", "Write", "Edit", "apply_patch", "ApplyPatch", "command", "execute_command":
+		return true
+	}
+	return false
+}
+
+func stringArg(args map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func (b *ApprovalBridge) authorizeCommand(ctx context.Context, command, cwd string) (bool, error) {
+	decision, reason := b.commandDecision(command, cwd)
+	switch decision {
+	case "allow":
+		return true, nil
+	case "deny":
+		return false, errors.New(reason)
+	}
+	profile := b.profile()
+	if profile == "full" || profile == "auto" || (b.Policy.Mode() == ApprovalAuto && profile != "ask") {
+		return true, nil
+	}
+	req, key := b.shellRequest(command, cwd)
+	if req.DefaultDeny {
+		if aa, ok := b.approver().(interface{ IsAutoApprove() bool }); ok && aa.IsAutoApprove() {
+			return false, errors.New("The command is marked forbidden by the approval policy; --yes does not auto-approve it:\n" + req.Detail)
+		}
+	}
+	decided, allowed, err := b.ask(ctx, req)
+	if err != nil {
+		return false, err
+	}
+	if allowed && key != "" && decided.Scope != "" {
+		b.Policy.remember(key, decided.Scope)
+	}
+	return allowed, nil
+}
+
+func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, args map[string]any) (bool, error) {
+	profile := b.profile()
+	switch profile {
+	case "full", "auto":
+		return true, nil
+	case "readonly":
+		path := stringArg(args, "file_path", "path")
+		b.audit(toolName, "denied_readonly", path, true)
+		return false, errors.New("The read-only permission profile (readonly) forbids writing files.")
+	}
+	if b.Policy.Mode() == ApprovalAuto && profile != "ask" {
+		return true, nil
+	}
+	req, key, path := b.writeRequest(toolName, args)
+	if b.Policy.remembered(key) {
+		return true, nil
+	}
+	decided, allowed, err := b.ask(ctx, req)
+	if err != nil {
+		return false, err
+	}
+	if allowed && decided.Scope != "" {
+		b.Policy.remember(key, decided.Scope)
+	}
+	_ = path
+	return allowed, nil
+}
+
+func (b *ApprovalBridge) ask(ctx context.Context, req ApprovalRequest) (ApprovalDecision, bool, error) {
+	start := time.Now()
+	status := "error"
+	defer func() {
+		if b != nil && b.Host.ObserveApproval != nil {
+			b.Host.ObserveApproval(req.Title, time.Since(start), status)
+		}
+	}()
+	// before_approval Hook
+	if b.Host.BeforeApproval != nil {
+		block, allow, reason := b.Host.BeforeApproval(ctx, req)
+		if block {
+			status = "blocked_by_hook"
+			msg := "A hook blocked the approval: " + reason
+			b.audit("approval", "blocked_by_hook", req.Title+" "+req.Device+" "+reason, true)
+			return ApprovalDecision{}, false, errors.New(msg)
+		}
+		if allow != nil && *allow {
+			status = "allowed_by_hook"
+			b.audit("approval", "allowed_by_hook", req.Title+" "+req.Device, false)
+			return ApprovalDecision{Allowed: true, Scope: "once"}, true, nil
+		}
+	}
+	ap := b.approver()
+	if ap == nil {
+		status = "error"
+		b.audit("approval", "error", req.Title+" "+req.Device+" has no approver configured", true)
+		return ApprovalDecision{}, false, errors.New("no approver configured")
+	}
+	var dec ApprovalDecision
+	var err error
+	if sa, ok := ap.(ScopedApprover); ok {
+		dec, err = sa.ApproveScoped(ctx, req)
+	} else {
+		var ok bool
+		ok, err = ap.Approve(ctx, req)
+		dec = ApprovalDecision{Allowed: ok, Scope: "once"}
+	}
+	decision := "denied"
+	if dec.Allowed {
+		decision = "allowed"
+	}
+	if err != nil {
+		decision = "error"
+	}
+	status = decision
+	b.audit("approval", decision, req.Title+" "+req.Device+" "+req.Detail, err != nil)
+	return dec, dec.Allowed, err
+}
+
+// AuthorizeShell is the approval entry point used when running a shell command directly (the TUI/Web ! command).
+func (b *ApprovalBridge) AuthorizeShell(ctx context.Context, command, cwd string) (bool, string) {
+	decision, reason := b.commandDecision(command, cwd)
+	switch decision {
+	case "allow":
+		return true, ""
+	case "deny":
+		return false, reason
+	}
+	req, key := b.shellRequest(command, cwd)
+	if req.DefaultDeny {
+		if aa, ok := b.approver().(interface{ IsAutoApprove() bool }); ok && aa.IsAutoApprove() {
+			return false, "The command is marked forbidden by the approval policy; --yes does not auto-approve it:\n" + req.Detail
+		}
+	}
+	dec, allowed, err := b.ask(ctx, req)
+	if err != nil {
+		return false, err.Error()
+	}
+	if allowed && key != "" && dec.Scope != "" {
+		b.Policy.remember(key, dec.Scope)
+	}
+	if !allowed {
+		if req.DefaultDeny {
+			return false, "The user denied this forbidden command (not executed):\n" + req.Detail
+		}
+		return false, "The user denied this command. Explain the reason, or ask the user to run it manually."
+	}
+	return true, ""
+}

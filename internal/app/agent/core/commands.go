@@ -1,0 +1,326 @@
+package core
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/xichan96/majortom/internal/app/agent/adapters/instructions"
+	"github.com/xichan96/majortom/internal/app/agent/adapters/skills"
+	"github.com/xichan96/majortom/internal/app/agent/role"
+)
+
+// RefreshSkills rediscovers skills and syncs them to the runtime; it also makes the cortex factory rescan the skill index.
+func (rt *Runtime) RefreshSkills() []skills.Skill {
+	if rt == nil {
+		return nil
+	}
+	rt.Skills = skills.DiscoverSkills(rt.skillRoots())
+	rt.mu.Lock()
+	f := rt.factory
+	rt.mu.Unlock()
+	if f != nil {
+		_ = f.ReloadSkills(rt.baseContext())
+	}
+	return rt.Skills
+}
+
+// SkillDirs is defined in runtime.go.
+
+// ExpandSlash tries to expand "/<skill> <task>" or "/skill <skill> <task>" into a skill prompt.
+func (rt *Runtime) ExpandSlash(input string) (string, string, bool) {
+	name, rest := skills.SplitSlashCommand(input)
+	if name == "" {
+		return input, "", false
+	}
+	if strings.EqualFold(name, "skill") {
+		skillName, args := splitFirstField(rest)
+		if skillName == "" {
+			return input, "", false
+		}
+		sk, ok := skills.FindSkill(rt.Skills, skillName)
+		if !ok {
+			return input, "", false
+		}
+		return skills.ExpandSkillPrompt(sk, args), sk.Name, true
+	}
+	sk, ok := skills.FindSkill(rt.Skills, name)
+	if !ok {
+		return input, "", false
+	}
+	return skills.ExpandSkillPrompt(sk, rest), sk.Name, true
+}
+
+func splitFirstField(s string) (string, string) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", ""
+	}
+	if idx := strings.IndexAny(s, " \t\n"); idx >= 0 {
+		return s[:idx], strings.TrimSpace(s[idx+1:])
+	}
+	return s, ""
+}
+
+// RefreshInstructions rediscovers and loads global/project rules.
+func (rt *Runtime) RefreshInstructions() instructions.InstructionState {
+	st := instructions.BuildInstructions(rt.ConfigPath, rt.Config, rt.workspaceDir())
+	rt.Instructions = st
+	return st
+}
+
+// RulesPrompt returns the rules text injected into the system prompt (refreshed every turn).
+func (rt *Runtime) RulesPrompt() string {
+	return rt.RefreshInstructions().Prompt
+}
+
+// InstructionsSummary returns the /rules text.
+func (rt *Runtime) InstructionsSummary() string {
+	return instructions.FormatInstructionSummary(rt.RefreshInstructions())
+}
+
+// SetCurrentProjectTrust sets the trust state of the current project and refreshes the rules immediately.
+func (rt *Runtime) SetCurrentProjectTrust(trust bool) error {
+	if err := instructions.SetProjectTrust(rt.ConfigPath, rt.Config, rt.workspaceDir(), trust); err != nil {
+		return err
+	}
+	rt.RefreshInstructions()
+	rt.closeActiveSession()
+	return nil
+}
+
+// InitTarget returns the project rules file path /init will write to.
+func (rt *Runtime) InitTarget() string {
+	root := instructions.ProjectRoot(rt.workspaceDir())
+	agents := filepath.Join(root, "AGENTS.md")
+	if fi, err := os.Stat(agents); err == nil && !fi.IsDir() {
+		return agents
+	}
+	return agents
+}
+
+// InitNotice returns the notice shown before /init starts; empty when the project is already trusted.
+func (rt *Runtime) InitNotice() string {
+	if rt.RefreshInstructions().Trusted {
+		return ""
+	}
+	return "Note: the current project is not trusted yet; the generated rules file is only loaded after /trust on."
+}
+
+// InitPrompt returns the prompt that the /init command hands to the model.
+func (rt *Runtime) InitPrompt() string {
+	st := rt.RefreshInstructions()
+	target := rt.InitTarget()
+	display := filepath.ToSlash(target)
+	if rel, err := filepath.Rel(st.ProjectRoot, target); err == nil && !strings.HasPrefix(rel, "..") {
+		display = filepath.ToSlash(rel)
+	}
+	_, statErr := os.Stat(target)
+	var b strings.Builder
+	b.WriteString("Please initialize the agent rules file for the current project.\n\n")
+	fmt.Fprintf(&b, "project root: %s\ntarget file: %s (%s)\n", filepath.ToSlash(st.ProjectRoot), display, filepath.ToSlash(target))
+	if statErr == nil {
+		b.WriteString("The target file already exists: read it first, keep what is still accurate, and only add missing or outdated information. Do not rewrite it wholesale or delete existing conventions without reason.\n")
+	} else {
+		b.WriteString("The target file does not exist yet: create it.\n")
+	}
+	b.WriteString(`
+Steps:
+1. Explore the repository with Glob/Grep/Read: README, dependency and build manifests (go.mod, package.json, pyproject.toml, Cargo.toml, Makefile, etc.), directory layout, test/lint/CI config, and existing code conventions.
+2. Write the target file with the Write/Edit tools. Keep it concise (aim for under 80 lines), in Markdown, covering:
+   - a short project description (one or two sentences)
+   - common commands (build, test, run, lint; only list commands that can be verified to exist in the repository)
+   - architecture and key directories
+   - code style and conventions
+   - pitfalls and things to watch out for
+3. Do not modify any file other than the target file; do not invent commands, paths, or configuration that do not exist. When done, briefly explain what you created or changed.`)
+	return b.String()
+}
+
+// TrustCommand handles the /trust [status|on|off] command.
+func (rt *Runtime) TrustCommand(rest string) string {
+	switch strings.ToLower(strings.TrimSpace(rest)) {
+	case "", "status":
+		return rt.InstructionsSummary()
+	case "on", "yes", "true", "trust":
+		if err := rt.SetCurrentProjectTrust(true); err != nil {
+			return "failed to set project trust: " + err.Error()
+		}
+		return "Trusted the current project rules.\n" + rt.InstructionsSummary()
+	case "off", "no", "false", "untrust":
+		if err := rt.SetCurrentProjectTrust(false); err != nil {
+			return "failed to revoke project trust: " + err.Error()
+		}
+		return "Revoked trust for the current project.\n" + rt.InstructionsSummary()
+	default:
+		return "usage: /trust [status|on|off]"
+	}
+}
+
+// RefreshRoles rediscovers roles and keeps the active role prompt in sync.
+func (rt *Runtime) RefreshRoles() []role.Role {
+	rt.Roles = role.DiscoverRoles(rt.ConfigPath)
+	if rt.ActiveRole != "" {
+		if r, ok := role.FindRole(rt.Roles, rt.ActiveRole); ok {
+			rt.ActiveRole = r.Name
+			if rt.Toolbox != nil {
+				rt.Toolbox.AuditRole = r.Name
+			}
+			rt.RefreshSkills()
+			return rt.Roles
+		}
+	}
+	return rt.Roles
+}
+
+// SetRole switches the active role (@role).
+func (rt *Runtime) SetRole(name string) error {
+	name = strings.TrimPrefix(strings.TrimSpace(name), "@")
+	if name == "" {
+		return errors.New("role name must not be empty")
+	}
+	if len(rt.Roles) == 0 {
+		rt.Roles = role.DiscoverRoles(rt.ConfigPath)
+	}
+	r, ok := role.FindRole(rt.Roles, name)
+	if !ok {
+		names := make([]string, 0, len(rt.Roles))
+		for _, x := range rt.Roles {
+			names = append(names, "@"+x.Name)
+		}
+		return fmt.Errorf("unknown role @%s (available: %s)", name, strings.Join(names, " "))
+	}
+	if r.Model != "" && rt.Agent != nil {
+		if err := rt.SetModel(r.Model); err != nil {
+			return fmt.Errorf("failed to switch the model for role @%s: %w", r.Name, err)
+		}
+	}
+	rt.ActiveRole = r.Name
+	if rt.Toolbox != nil {
+		rt.Toolbox.AuditRole = r.Name
+	}
+	rt.ApplyPermissionProfile()
+	rt.RefreshSkills()
+	if rt.factoryReady() {
+		if err := rt.rebuildFactory(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (rt *Runtime) factoryReady() bool {
+	if rt == nil {
+		return false
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.factory != nil
+}
+
+// ActiveRoleInfo returns the definition of the active role.
+func (rt *Runtime) ActiveRoleInfo() (role.Role, bool) {
+	if len(rt.Roles) == 0 {
+		rt.Roles = role.DiscoverRoles(rt.ConfigPath)
+	}
+	return role.FindRole(rt.Roles, rt.ActiveRole)
+}
+
+// ConfigSummary returns the current config with secrets masked.
+func (rt *Runtime) ConfigSummary() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "provider: %s\n", rt.Config.Provider)
+	fmt.Fprintf(&b, "base_url: %s\n", rt.Config.BaseURL)
+	fmt.Fprintf(&b, "model:    %s\n", rt.Config.Model)
+	fmt.Fprintf(&b, "api_key:  %s\n", maskKey(rt.Config.APIKey))
+	fmt.Fprintf(&b, "max_steps: %s\n", formatMaxSteps(rt.Config.MaxSteps))
+	fmt.Fprintf(&b, "memory_window: %d\n", rt.Config.MemoryWindow)
+	fmt.Fprintf(&b, "auto_compact: %t\n", rt.Config.AutoCompact)
+	fmt.Fprintf(&b, "compact_ratio: %.2f\n", rt.Config.CompactRatio)
+	info := rt.ModelInfo()
+	fmt.Fprintf(&b, "context_window: %d (source=%s, reserve=%d)\n", info.ContextWindow, info.Source, rt.Config.ReserveTokens)
+	fmt.Fprintf(&b, "max_tokens: %d (source=%s)\n", info.MaxOutput, info.Source)
+	if rt.Config.ReasoningEffort != "" {
+		fmt.Fprintf(&b, "reasoning_effort: %s\n", rt.Config.ReasoningEffort)
+	}
+	if rt.Config.PermissionProfile != "" {
+		fmt.Fprintf(&b, "permission_profile: %s\n", rt.Config.PermissionProfile)
+	}
+	if rt.Policy != nil {
+		fmt.Fprintf(&b, "approval_mode: %s\n", rt.Policy.Mode())
+		if p := rt.Policy.RulesPath(); p != "" {
+			fmt.Fprintf(&b, "approval_rules: %s\n", p)
+		}
+	}
+	fmt.Fprintf(&b, "config:   %s\n", rt.ConfigPath)
+	fmt.Fprintf(&b, "home:     %s\n", MajortomHome())
+	fmt.Fprintf(&b, "data_dir: %s\n", rt.Config.DataDir)
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func maskKey(k string) string {
+	if k == "" {
+		return "(not configured)"
+	}
+	if len(k) <= 8 {
+		return "****"
+	}
+	return k[:4] + "…" + fmt.Sprintf("(%d chars)", len(k))
+}
+
+// ToolSummary returns the tool list description visible to the active role.
+func (rt *Runtime) ToolSummary() string {
+	desc := map[string]string{}
+	if rt.factoryReady() {
+		rt.mu.Lock()
+		f := rt.factory
+		rt.mu.Unlock()
+		for _, t := range f.GetTools() {
+			desc[t.Name()] = t.Description()
+		}
+	}
+	for _, t := range rt.sessionTools(rt.ActiveSessionID()) {
+		desc[t.Name()] = t.Description()
+	}
+	policy := rt.currentToolPolicy()
+	allowed := map[string]bool{}
+	for _, n := range policy.Allowed {
+		allowed[n] = true
+	}
+	denied := map[string]bool{}
+	for _, n := range policy.Denied {
+		denied[n] = true
+	}
+	var b strings.Builder
+	names := rt.knownToolNames()
+	for _, name := range names {
+		if len(policy.Allowed) > 0 && !allowed[name] {
+			continue
+		}
+		if denied[name] {
+			continue
+		}
+		d := desc[name]
+		if strings.TrimSpace(d) == "" {
+			fmt.Fprintf(&b, "  %s\n", name)
+			continue
+		}
+		first := strings.SplitN(strings.TrimSpace(d), "\n", 2)[0]
+		fmt.Fprintf(&b, "  %s — %s\n", name, clipUTF8(first, 120))
+	}
+	if b.Len() == 0 {
+		return "(no tools available)"
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// formatMaxSteps reports the per-turn model-call budget; <= 0 means unlimited.
+func formatMaxSteps(n int) string {
+	if n <= 0 {
+		return "unlimited (0)"
+	}
+	return strconv.Itoa(n)
+}

@@ -1,0 +1,110 @@
+// Package core is the runtime host of the majortom agent: it wires the cortex session/factory,
+// the session lifecycle, and the host adapters.
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+
+	"github.com/xichan96/majortom/internal/app/agent/adapters/audit"
+	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
+	"github.com/xichan96/majortom/internal/app/agent/policy"
+	"github.com/xichan96/majortom/internal/app/agent/tools"
+	"github.com/xichan96/majortom/internal/appdto"
+)
+
+type (
+	Msg              = store.Msg
+	ToolCall         = store.ToolCall
+	Attachment       = store.Attachment
+	Usage            = store.Usage
+	SessionData      = store.SessionData
+	SessionMeta      = store.SessionMeta
+	GoalState        = appdto.GoalState
+	PlanStep         = appdto.PlanStep
+	UpdatePlanArgs   = appdto.UpdatePlanArgs
+	SubagentInfo     = appdto.SubagentInfo
+	SubagentEnvelope = appdto.SubagentEnvelope
+
+	ApprovalRequest  = policy.ApprovalRequest
+	ApprovalDecision = policy.ApprovalDecision
+	ApprovalMode     = policy.ApprovalMode
+	Approver         = policy.Approver
+	ScopedApprover   = policy.ScopedApprover
+	CLIPrompt        = policy.CLIPrompt
+	ApprovalPolicy   = policy.ApprovalPolicy
+	AuditLogger      = audit.AuditLogger
+	AuditEntry       = audit.AuditEntry
+)
+
+const (
+	ApprovalManual = policy.ApprovalManual
+	ApprovalAuto   = policy.ApprovalAuto
+)
+
+// Event is an event emitted while the agent runs (consumed by the TUI / plain-text / web output).
+type Event struct {
+	Type       string // assistant_delta / assistant / tool_call / tool_result / notice / plan
+	ToolCallID string
+	ToolName   string
+	Summary    string
+	Content    string
+	IsError    bool
+}
+
+// QuestionOption / QuestionItem / QuestionRequest are host DTOs for structured questions.
+type QuestionOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+	Preview     string `json:"preview,omitempty"`
+}
+
+type QuestionItem struct {
+	ID          string           `json:"id"`
+	Header      string           `json:"header"`
+	Question    string           `json:"question"`
+	Options     []QuestionOption `json:"options,omitempty"`
+	MultiSelect bool             `json:"multiSelect,omitempty"`
+	IsSecret    bool             `json:"isSecret,omitempty"`
+}
+
+type QuestionRequest struct {
+	Questions []QuestionItem
+}
+
+// Questioner is implemented by the host UI (TUI / web dialog).
+type Questioner interface {
+	Ask(ctx context.Context, req QuestionRequest) (map[string]string, error)
+}
+
+// SubagentManager is the narrow interface the tool/UI layer uses for read-only subagents.
+type SubagentManager interface {
+	Execute(ctx context.Context, raw json.RawMessage) (string, bool)
+	Snapshot() []SubagentInfo
+	Cancel(id string) (string, bool)
+	FormatText() string
+}
+
+// PlanManager is the narrow interface of the plan/goal manager.
+type PlanManager interface {
+	UpdatePlan(args UpdatePlanArgs) (*GoalState, error)
+}
+
+// Toolbox keeps the original host wiring surface (the TUI / web / CLI use it to inject the approver, questioner, and view state).
+type Toolbox struct {
+	Store             *store.Store
+	Approver          Approver
+	Questioner        Questioner
+	Subagents         SubagentManager
+	Workspace         string
+	Policy            *ApprovalPolicy
+	Audit             *AuditLogger
+	AuditSession      string
+	AuditRole         string
+	PermissionProfile string
+	Goal              PlanManager
+	PlanMode          bool
+	MCP               *tools.MCPManager
+	Out               io.Writer
+}

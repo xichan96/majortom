@@ -1,0 +1,67 @@
+package core
+
+import (
+	"github.com/xichan96/majortom/internal/config"
+	"strings"
+)
+
+type (
+	Config          = config.Config
+	ModelConfig     = config.ModelConfig
+	MCPServerConfig = config.MCPServerConfig
+	HookConfig      = config.HookConfig
+)
+
+// Entry points that bridge to the majortom config (thin wrappers; the config itself lives in internal/config).
+func DefaultConfigPath() string              { return config.DefaultConfigPath() }
+func DefaultDataDir() string                 { return config.DefaultDataDir() }
+func LoadConfig(path string) (Config, error) { return config.LoadConfig(path) }
+func MajortomHome() string                   { return config.MajortomHome() }
+func EnsureMajortomHome() error              { return config.EnsureMajortomHome() }
+func SampleConfig() string                   { return config.SampleConfig() }
+func FallbackAPIKey(provider string) string  { return config.FallbackAPIKey(provider) }
+func NormalizeProviderURL(provider, baseURL string) string {
+	return config.NormalizeProviderURL(provider, baseURL)
+}
+
+// defaultToolParallelism bounds concurrent read-only tool execution.
+const defaultToolParallelism = 10
+
+var (
+	builtinToolNames = []string{
+		"Read", "Write", "Edit", "Bash", "Glob", "Grep",
+		"question", "job_output", "job_kill", "WebFetch", "WebSearch",
+		"todo", "skill", "mcp_client",
+	}
+	hostToolNames = []string{
+		"memory", "update_plan", "get_time", "delegate_to_agent",
+	}
+)
+
+func providerBaseURL(provider, baseURL string) string {
+	b := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if strings.EqualFold(provider, "anthropic") {
+		// cortex's anthropic provider appends /v1/messages itself.
+		b = strings.TrimSuffix(b, "/v1")
+	}
+	return strings.TrimRight(b, "/")
+}
+
+func providerAPIKey(cfg config.Config) string {
+	key := strings.TrimSpace(cfg.APIKey)
+	if key == "" && len(cfg.APIKeys) > 0 {
+		key = strings.TrimSpace(cfg.APIKeys[0])
+	}
+	if key == "" {
+		// cortex's built-in provider constructors require a non-empty key; local compatible endpoints may not need one.
+		key = "local-no-key"
+	}
+	return key
+}
+
+func providerName(cfg config.Config) string {
+	if strings.EqualFold(strings.TrimSpace(cfg.Provider), "anthropic") {
+		return "anthropic"
+	}
+	return "openai"
+}

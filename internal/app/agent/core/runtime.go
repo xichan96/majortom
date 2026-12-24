@@ -1,0 +1,662 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	cortexsubagent "github.com/xichan96/cortex/agent/subagent"
+	cortexsession "github.com/xichan96/cortex/session"
+	sessionagent "github.com/xichan96/cortex/session/agent"
+	sessionfactory "github.com/xichan96/cortex/session/factory"
+
+	"github.com/xichan96/majortom/internal/app/agent/adapters/audit"
+	"github.com/xichan96/majortom/internal/app/agent/adapters/hooks"
+	"github.com/xichan96/majortom/internal/app/agent/adapters/instructions"
+	"github.com/xichan96/majortom/internal/app/agent/adapters/memory"
+	"github.com/xichan96/majortom/internal/app/agent/adapters/skills"
+	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
+	"github.com/xichan96/majortom/internal/app/agent/policy"
+	"github.com/xichan96/majortom/internal/app/agent/prompt"
+	"github.com/xichan96/majortom/internal/app/agent/role"
+	"github.com/xichan96/majortom/internal/app/agent/telemetry"
+	"github.com/xichan96/majortom/internal/app/agent/tools"
+	"github.com/xichan96/majortom/internal/app/agent/usage"
+	"github.com/xichan96/majortom/internal/config"
+	"github.com/xichan96/majortom/internal/pkg/util"
+)
+
+const (
+	subagentDelegateToolName        = "delegate_to_agent"
+	subagentMaxConcurrentPerSession = 3
+	subagentTaskTimeout             = 3 * time.Minute
+)
+
+var readonlySubagentTools = []string{
+	"Read", "Glob", "Grep", "WebFetch", "WebSearch",
+}
+
+// Options are the parameters for building a Runtime.
+type Options struct {
+	Config     config.Config
+	ConfigPath string
+	Workspace  string
+	Out        io.Writer
+	Approver   policy.Approver
+}
+
+// Runtime is the assembled majortom runtime (shared by the TUI / plain-text REPL / web service).
+type Runtime struct {
+	Config       Config
+	ConfigPath   string
+	Workspace    string
+	Store        *store.Store
+	Toolbox      *Toolbox
+	Agent        *Agent
+	SessionLog   *SessionLog
+	Skills       []skills.Skill
+	Roles        []role.Role
+	ActiveRole   string
+	Policy       *policy.ApprovalPolicy
+	Instructions instructions.InstructionState
+	Hooks        *hooks.HookRunner
+	Audit        *audit.AuditLogger
+	Goal         *GoalManager
+	planMode     bool
+
+	mu            sync.Mutex
+	bridge        *policy.ApprovalBridge
+	routing       *store.RoutingStore
+	factory       sessionfactory.Factory
+	sessionID     string
+	cortexSession *cortexsession.Session
+	baseCtx       context.Context
+	cancel        context.CancelFunc
+	hub           *subagentHub
+	memorySvc     *memory.Service
+	mcp           *tools.MCPManager
+	telemetry     *telemetry.Recorder
+	toolDedup     atomic.Pointer[toolDedupState]
+	planStopped   bool
+}
+
+// NewRuntime assembles the majortom runtime: policy, audit, hooks, skills/roles, cortex factory.
+func NewRuntime(opts Options) (*Runtime, error) {
+	cfg := opts.Config
+	if strings.TrimSpace(cfg.DataDir) == "" {
+		cfg.DataDir = config.DefaultDataDir()
+	}
+	if cfg.MemoryWindow <= 0 {
+		cfg.MemoryWindow = 100
+	}
+	workspace := strings.TrimSpace(opts.Workspace)
+	if workspace == "" {
+		workspace, _ = os.Getwd()
+	}
+	if workspace == "" {
+		workspace = "."
+	}
+	out := opts.Out
+	if out == nil {
+		out = os.Stdout
+	}
+	st, err := store.NewStore(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	pol, err := policy.NewApprovalPolicy(cfg.ApprovalMode, opts.ConfigPath, workspace)
+	if err != nil {
+		return nil, err
+	}
+	baseCtx, cancel := context.WithCancel(context.Background())
+	rt := &Runtime{
+		Config:     cfg,
+		ConfigPath: opts.ConfigPath,
+		Workspace:  workspace,
+		Store:      st,
+		Policy:     pol,
+		baseCtx:    baseCtx,
+		cancel:     cancel,
+		routing:    store.NewRoutingStore(st.Dir, cfg.MemoryWindow),
+		memorySvc:  memory.New(st),
+	}
+	approver := opts.Approver
+	if approver == nil {
+		approver = &policy.CLIPrompt{Interactive: false, Out: out}
+	}
+	rt.Toolbox = &Toolbox{
+		Store:     st,
+		Approver:  approver,
+		Workspace: workspace,
+		Policy:    pol,
+		Out:       out,
+	}
+	rt.Agent = &Agent{rt: rt, Out: out, usage: &usage.Tracker{}}
+	rt.Goal = NewGoalManager(rt)
+	rt.Toolbox.Goal = rt.Goal
+
+	if !telemetryDisabled(cfg) {
+		if rec, err := telemetry.Open(telemetry.PathForDataDir(cfg.DataDir)); err == nil {
+			rt.telemetry = rec
+		}
+	}
+	rt.routing.Observe = rt.observeStorage
+	if strings.TrimSpace(cfg.BaseURL) != "" {
+		go prewarmGateway(rt.baseCtx, cfg.BaseURL)
+	}
+
+	rt.initExtras()
+	if len(cfg.MCP) > 0 {
+		rt.mcp = tools.NewMCPManager(cfg.MCP)
+		rt.mcp.Observe = func(op string, dur time.Duration, ok bool) {
+			if tr := rt.currentTurn(); tr != nil {
+				tr.AddMCP(op, dur, ok)
+			}
+		}
+		rt.Toolbox.MCP = rt.mcp
+	}
+	rt.bridge = &policy.ApprovalBridge{
+		Policy: pol,
+		Host: policy.BridgeHost{
+			Approver:          func() policy.Approver { return rt.Toolbox.Approver },
+			PermissionProfile: func() string { return rt.Toolbox.PermissionProfile },
+			PlanMode:          rt.PlanMode,
+			BeforeApproval: func(ctx context.Context, req policy.ApprovalRequest) (bool, *bool, string) {
+				if rt.Hooks == nil {
+					return false, nil, ""
+				}
+				start := time.Now()
+				hr := rt.Hooks.Run(ctx, hooks.HookBeforeApproval, map[string]any{
+					"title": req.Title, "device": req.Device, "detail": req.Detail,
+				})
+				if tr := rt.currentTurn(); tr != nil {
+					tr.AddHook(time.Since(start))
+				}
+				return hr.Block, hr.Allow, hr.Reason
+			},
+			Audit: func(tool, decision, detail string, isErr bool) {
+				if rt.Audit == nil {
+					return
+				}
+				rt.Audit.Log(audit.AuditEntry{
+					Event: "approval", Tool: tool, Session: rt.AuditSession(), Role: rt.ActiveRole,
+					Decision: decision, Detail: detail, Error: isErr,
+				})
+			},
+			ObservePolicy: func(name string, dur time.Duration, status string) {
+				if tr := rt.currentTurn(); tr != nil {
+					tr.AddPolicy(name, dur, status)
+				}
+			},
+			ObserveApproval: func(name string, dur time.Duration, status string) {
+				if tr := rt.currentTurn(); tr != nil {
+					tr.AddApproval(name, dur, status)
+				}
+			},
+		},
+	}
+
+	// Initial session: session log (a new one is created if the caller did not specify one)
+	rt.RefreshInstructions()
+	rt.RefreshSkills()
+	rt.RefreshRoles()
+	if sl := NewSessionLog(st); sl != nil {
+		rt.SessionLog = sl
+		rt.sessionID = sl.ID()
+		rt.Toolbox.AuditSession = sl.ID()
+	}
+	rt.applyModelMeta()
+	if err := rt.rebuildFactory(); err != nil {
+		rt.Close()
+		return nil, err
+	}
+	return rt, nil
+}
+
+// Close releases the factory, MCP connections, and the session log.
+func (rt *Runtime) Close() {
+	if rt == nil {
+		return
+	}
+	if rt.telemetry != nil {
+		rt.telemetry.Close()
+	}
+	if rt.Audit != nil {
+		rt.Audit.Close()
+	}
+	store.FlushAllSessions()
+	if rt.SessionLog != nil {
+		rt.SessionLog.Close()
+	}
+	if rt.Toolbox != nil && rt.Toolbox.MCP != nil {
+		rt.Toolbox.MCP.Close()
+	}
+	if rt.hub != nil {
+		rt.hub.close()
+	}
+	rt.mu.Lock()
+	f := rt.factory
+	rt.factory = nil
+	rt.cortexSession = nil
+	rt.mu.Unlock()
+	if f != nil {
+		f.CloseAll()
+		_ = f.Shutdown(context.Background())
+	}
+	if rt.cancel != nil {
+		rt.cancel()
+	}
+}
+
+func (rt *Runtime) initExtras() {
+	rt.Audit = audit.NewAuditLogger(audit.AuditPathFor(rt.Config))
+	if rt.Audit != nil {
+		rt.Audit.Observe = func(dur time.Duration, bytes int, isErr bool) {
+			if tr := rt.currentTurn(); tr != nil {
+				tr.AddAudit(dur)
+			}
+		}
+	}
+	rt.Hooks = hooks.NewHookRunner(rt.Config.Hooks, rt.workspaceDir(), rt.Audit)
+	if rt.Toolbox != nil {
+		rt.Toolbox.Audit = rt.Audit
+		rt.Toolbox.AuditRole = rt.ActiveRole
+	}
+	rt.ApplyPermissionProfile()
+}
+
+// InitExtras initializes hooks, audit, and the permission profile (kept for legacy callers).
+func (rt *Runtime) InitExtras() { rt.initExtras() }
+
+// workspaceDir returns the effective working directory.
+func (rt *Runtime) workspaceDir() string {
+	if strings.TrimSpace(rt.Workspace) != "" {
+		return rt.Workspace
+	}
+	if rt.Toolbox != nil && strings.TrimSpace(rt.Toolbox.Workspace) != "" {
+		return rt.Toolbox.Workspace
+	}
+	cwd, _ := os.Getwd()
+	return cwd
+}
+
+func (rt *Runtime) skillRoots() []string {
+	var dirs []string
+	if rt != nil {
+		if roleDirs := role.RoleSkillDirs(rt.ConfigPath, rt.ActiveRole); len(roleDirs) > 0 {
+			dirs = append(dirs, roleDirs...)
+		}
+	}
+	cfgPath := ""
+	if rt != nil {
+		cfgPath = rt.ConfigPath
+	}
+	dirs = append(dirs, skills.SkillSearchDirs(cfgPath)...)
+	return dirs
+}
+
+func (rt *Runtime) buildFactory() (sessionfactory.Factory, error) {
+	dinoCfg := buildSessionFactoryConfig(rt.Config, rt.workspaceDir(), rt.skillRoots())
+	dinoCfg.ToolPipeline.Executor = rt.toolExecutor()
+	opts := []sessionfactory.Option{
+		sessionfactory.WithMemoryProvider(rt.routing),
+		sessionfactory.WithSessionToolPolicy(func(string) *sessionfactory.SessionToolPolicy {
+			return rt.currentToolPolicy()
+		}),
+		sessionfactory.WithSessionTools(rt.sessionTools),
+		sessionfactory.WithSessionSystemPrompt(func(string) (string, bool) {
+			return prompt.Build(""), true
+		}),
+		sessionfactory.WithCommandPolicy(rt.bridge),
+		sessionfactory.WithUIBridge(rt.bridge),
+	}
+	f, err := sessionfactory.New(dinoCfg, opts...)
+	if err != nil {
+		return nil, err
+	}
+	rt.installSubagents(f)
+	return f, nil
+}
+
+func (rt *Runtime) installSubagents(f sessionfactory.Factory) {
+	hostFactory, ok := any(f).(sessionagent.SubagentManagerFactory)
+	if !ok {
+		return
+	}
+	backend, err := sessionagent.NewReadonlyBackend(hostFactory, readonlySubagentTools, 0)
+	if err != nil {
+		return
+	}
+	sa, err := cortexsubagent.New(cortexsubagent.Config{
+		Backend:                 backend,
+		ReadonlyTools:           readonlySubagentTools,
+		MaxConcurrentPerSession: subagentMaxConcurrentPerSession,
+		TaskTimeout:             subagentTaskTimeout,
+		SessionContext: func(string) context.Context {
+			return store.WithSessionID(rt.baseContext(), rt.ActiveSessionID())
+		},
+		ToolName:  subagentDelegateToolName,
+		ExtraHint: prompt.SubagentHint,
+	})
+	if err != nil {
+		return
+	}
+	rt.hub = newSubagentHub(rt, sa)
+	rt.Toolbox.Subagents = rt.hub
+}
+
+func (rt *Runtime) baseContext() context.Context {
+	if rt == nil {
+		return context.Background()
+	}
+	if rt.baseCtx != nil {
+		return rt.baseCtx
+	}
+	return context.Background()
+}
+
+func (rt *Runtime) rebuildFactory() error {
+	if rt.Config.Model == "" {
+		return errors.New("no model configured (set it in config.toml, --model, or MAJORTOM_MODEL)")
+	}
+	f, err := rt.buildFactory()
+	if err != nil {
+		return err
+	}
+	rt.mu.Lock()
+	old := rt.factory
+	rt.factory = f
+	rt.cortexSession = nil
+	rt.mu.Unlock()
+	if old != nil {
+		old.CloseAll()
+		_ = old.Shutdown(context.Background())
+	}
+	return nil
+}
+
+// ActiveSessionID returns the current session ID.
+func (rt *Runtime) ActiveSessionID() string {
+	if rt == nil {
+		return ""
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.sessionID != "" {
+		return rt.sessionID
+	}
+	if rt.SessionLog != nil {
+		return rt.SessionLog.ID()
+	}
+	return ""
+}
+
+func (rt *Runtime) setActiveSessionID(id string) {
+	rt.mu.Lock()
+	rt.sessionID = id
+	rt.mu.Unlock()
+}
+
+// closeActiveSession discards the cortex session object (history stays in the session file) so the next turn
+// recreates it with the current role/model/prompt.
+func (rt *Runtime) closeActiveSession() {
+	rt.mu.Lock()
+	f := rt.factory
+	sid := rt.sessionID
+	rt.cortexSession = nil
+	rt.mu.Unlock()
+	if f != nil && sid != "" {
+		f.CloseSession(sid)
+	}
+	if rt.hub != nil {
+		rt.hub.closeSession(sid)
+	}
+}
+
+func (rt *Runtime) ensureSession() (*cortexsession.Session, error) {
+	rt.mu.Lock()
+	f := rt.factory
+	sess := rt.cortexSession
+	sid := rt.sessionID
+	rt.mu.Unlock()
+	if f == nil {
+		if err := rt.rebuildFactory(); err != nil {
+			return nil, err
+		}
+		rt.mu.Lock()
+		f = rt.factory
+		rt.mu.Unlock()
+	}
+	if sid == "" {
+		if rt.SessionLog != nil {
+			sid = rt.SessionLog.ID()
+		} else if newID, err := store.NewSessionFile(rt.Store.Dir); err == nil {
+			sid = newID
+		} else {
+			sid = "default"
+		}
+		rt.setActiveSessionID(sid)
+	}
+	if sess != nil && sess.ID() == sid {
+		return sess, nil
+	}
+	if existing := f.GetSession(sid); existing != nil {
+		rt.mu.Lock()
+		rt.cortexSession = existing
+		rt.mu.Unlock()
+		return existing, nil
+	}
+	ctx := store.WithSessionID(rt.baseContext(), sid)
+	created, err := f.CreateSession(ctx, sid,
+		cortexsession.WithExtraSystemPrompt(rt.sessionExtra()),
+		cortexsession.WithQuestionBlocking(true, 5*60*1e9),
+	)
+	if err != nil {
+		return nil, err
+	}
+	rt.mu.Lock()
+	rt.cortexSession = created
+	rt.mu.Unlock()
+	return created, nil
+}
+
+func (rt *Runtime) sessionExtra() string {
+	roleName, rolePrompt := rt.ActiveRole, ""
+	var roleSkills []string
+	if r, ok := rt.ActiveRoleInfo(); ok {
+		roleName = r.Name
+		rolePrompt = r.Prompt
+		roleSkills = r.Skills
+	}
+	planCtx := ""
+	if rt.Goal != nil {
+		planCtx = rt.Goal.RenderPlanContext()
+	}
+	return prompt.SessionExtra(roleName, rolePrompt, roleSkills, rt.RulesPrompt(), rt.PlanMode(), planCtx)
+}
+
+func (rt *Runtime) afterGoalUpdate(state *GoalState) {
+	if state == nil {
+		return
+	}
+	if rt.Agent != nil {
+		rt.Agent.emit(Event{Type: "plan", Content: state.FormatMarkdown()})
+	}
+	if rt.PlanMode() && state.Status == "awaiting_approval" {
+		rt.mu.Lock()
+		rt.planStopped = true
+		sess := rt.cortexSession
+		rt.mu.Unlock()
+		if sess != nil {
+			sess.CancelCurrentTurn()
+		}
+	}
+}
+
+func (rt *Runtime) consumePlanStopped() bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	v := rt.planStopped
+	rt.planStopped = false
+	return v
+}
+
+// RunHook lets the runtime fire a lifecycle hook.
+func (rt *Runtime) RunHook(ctx context.Context, event string, payload map[string]any) hooks.HookResult {
+	if rt == nil || rt.Hooks == nil {
+		return hooks.HookResult{}
+	}
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	if _, ok := payload["role"]; !ok && rt.ActiveRole != "" {
+		payload["role"] = rt.ActiveRole
+	}
+	if _, ok := payload["session"]; !ok && rt.SessionLog != nil {
+		payload["session"] = rt.SessionLog.ID()
+	}
+	if _, ok := payload["workspace"]; !ok {
+		payload["workspace"] = rt.workspaceDir()
+	}
+	return rt.Hooks.Run(ctx, event, payload)
+}
+
+// AuditSession returns the current audit session ID.
+func (rt *Runtime) AuditSession() string {
+	if rt == nil || rt.Toolbox == nil {
+		return ""
+	}
+	return rt.Toolbox.AuditSession
+}
+
+func (rt *Runtime) logAudit(e audit.AuditEntry) {
+	if rt == nil || rt.Audit == nil {
+		return
+	}
+	if e.Session == "" {
+		e.Session = rt.AuditSession()
+	}
+	if e.Role == "" {
+		e.Role = rt.ActiveRole
+	}
+	rt.Audit.Log(e)
+}
+
+// ---------- permission profile ----------
+
+func normalizePermissionProfile(p string) string {
+	switch strings.ToLower(strings.TrimSpace(p)) {
+	case "readonly", "ask", "auto", "full":
+		return strings.ToLower(strings.TrimSpace(p))
+	default:
+		return ""
+	}
+}
+
+// EffectivePermissionProfile returns the effective permission profile: role override > workspace prefix override > global config.
+func (rt *Runtime) EffectivePermissionProfile() string {
+	if rt == nil {
+		return ""
+	}
+	if p := normalizePermissionProfile(rt.Config.RolePermissions[rt.ActiveRole]); p != "" {
+		return p
+	}
+	ws := rt.workspaceDir()
+	bestLen := -1
+	best := ""
+	for rawPath, prof := range rt.Config.WorkspacePermissions {
+		p := normalizePermissionProfile(prof)
+		if p == "" {
+			continue
+		}
+		path := util.ExpandHomePath(strings.TrimSpace(rawPath))
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+		if path == "" {
+			continue
+		}
+		if ws == path || strings.HasPrefix(ws, strings.TrimRight(path, string(filepath.Separator))+string(filepath.Separator)) {
+			if len(path) > bestLen {
+				bestLen = len(path)
+				best = p
+			}
+		}
+	}
+	if best != "" {
+		return best
+	}
+	return normalizePermissionProfile(rt.Config.PermissionProfile)
+}
+
+// ApplyPermissionProfile syncs the effective permission profile to the Toolbox.
+func (rt *Runtime) ApplyPermissionProfile() {
+	if rt == nil || rt.Toolbox == nil {
+		return
+	}
+	rt.Toolbox.PermissionProfile = rt.EffectivePermissionProfile()
+}
+
+// SetPermissionProfile sets the global permission profile and applies it immediately.
+func (rt *Runtime) SetPermissionProfile(profile string) error {
+	raw := strings.ToLower(strings.TrimSpace(profile))
+	if raw != "" && normalizePermissionProfile(raw) == "" {
+		return fmt.Errorf("unknown permission profile %q (expected readonly / ask / auto / full)", profile)
+	}
+	rt.Config.PermissionProfile = normalizePermissionProfile(raw)
+	rt.ApplyPermissionProfile()
+	return nil
+}
+
+// PermissionSummary returns the /permission output.
+func (rt *Runtime) PermissionSummary() string {
+	effective := rt.EffectivePermissionProfile()
+	if effective == "" {
+		effective = "follow approval_mode (delegates to the approval mode)"
+	}
+	lines := []string{
+		fmt.Sprintf("effective permission profile: %s", effective),
+		fmt.Sprintf("global permission_profile: %s", orDash(rt.Config.PermissionProfile)),
+	}
+	if p := rt.Config.RolePermissions[rt.ActiveRole]; p != "" {
+		lines = append(lines, fmt.Sprintf("role @%s override: %s", rt.ActiveRole, p))
+	}
+	if len(rt.Config.WorkspacePermissions) > 0 {
+		lines = append(lines, "workspace override rules:")
+		for k, v := range rt.Config.WorkspacePermissions {
+			lines = append(lines, fmt.Sprintf("  %s -> %s", k, v))
+		}
+	}
+	lines = append(lines, "profile notes: readonly=allow read-only commands, deny the rest; ask=manual confirmation; auto=allow/prompt run automatically, forbidden is denied; full=allow everything (use with care)")
+	lines = append(lines, "usage: /permission [readonly|ask|auto|full]")
+	return strings.Join(lines, "\n")
+}
+
+func orDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "-"
+	}
+	return s
+}
+
+// PermissionCommand handles the /permission [profile] command.
+func (rt *Runtime) PermissionCommand(rest string) string {
+	rest = strings.TrimSpace(rest)
+	if rest == "" {
+		return rt.PermissionSummary()
+	}
+	if err := rt.SetPermissionProfile(rest); err != nil {
+		return "error: " + err.Error()
+	}
+	return "permission profile switched to: " + normalizePermissionProfile(rest) + "\n" + rt.PermissionSummary()
+}
+
+// SkillDirs returns the skill search directories currently in effect.
+func (rt *Runtime) SkillDirs() []string { return rt.skillRoots() }
