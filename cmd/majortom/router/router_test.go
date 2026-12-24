@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
@@ -127,10 +127,18 @@ func TestServerChatAndCommand(t *testing.T) {
 }
 
 func TestServerInitCommandPromptsAgent(t *testing.T) {
-	var gotRequest atomic.Value
+	// readyMsg() calls ListModels -> GET /v1/models on every ready send; the
+	// mock server answers those with an SSE body that is not a model list, so
+	// the result is never cached. Only POST bodies are chat completions.
+	var mu sync.Mutex
+	var requests []string
 	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		gotRequest.Store(string(raw))
+		if r.Method == http.MethodPost {
+			mu.Lock()
+			requests = append(requests, string(raw))
+			mu.Unlock()
+		}
 		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "init done"}}}})
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: " + string(b) + "\n\ndata: [DONE]\n\n"))
@@ -171,8 +179,19 @@ func TestServerInitCommandPromptsAgent(t *testing.T) {
 	readType("ready")
 	_ = conn.WriteJSON(map[string]any{"type": "command", "text": "/init"})
 	readType("done")
-	req, _ := gotRequest.Load().(string)
-	if !strings.Contains(req, "AGENTS.md") || !strings.Contains(req, "target file") {
-		t.Fatalf("/init did not send init prompt to model: %s", req)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(requests) == 0 {
+		t.Fatal("/init did not send any prompt to the model")
+	}
+	found := false
+	for _, req := range requests {
+		if strings.Contains(req, "AGENTS.md") && strings.Contains(req, "target file") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("/init did not send init prompt to model: %q", requests)
 	}
 }
