@@ -655,3 +655,124 @@ func TestQuestionPanelRendersSelectedMarker(t *testing.T) {
 		t.Fatalf("hint should mention arrow selection:\n%s", out)
 	}
 }
+
+// termDisplayWidth expands tabs the way a real terminal does (tabstop 8) and
+// returns the resulting cell width, so tests can catch width drift between the
+// TUI's own measurement and the terminal's rendering.
+func termDisplayWidth(s string) int {
+	col := 0
+	for _, r := range s {
+		if r == '\t' {
+			col += 8 - col%8
+			continue
+		}
+		col += ansi.StringWidth(string(r))
+	}
+	return col
+}
+
+func TestToolMessageTabsExpandedBeforeWrap(t *testing.T) {
+	st := stylesFromDefault()
+	content := strings.Join([]string{
+		"22\tfunc TestServerChatAndT(t *testing.T) {",
+		"23\t\tllm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+		"24\t\t\tt.Logf(\"LLM request %s\", r.URL.Path)",
+		"25\t\t\tb, _ := json.Marshal(map[string]any{\"choices\": []any{map[string]any{\"delta\": map[string]any{\"content\": \"hello from server\"}}}})",
+		"26\t\t\tw.Header().Set(\"Content-Type\", \"text/event-stream\")",
+		"27\t\t\t_, _ = w.Write([]byte(\"data: \" + string(b) + \"\\n\\ndata: [DONE]\\n\\n\"))",
+		"28\t\t})",
+		"29\t\tdefer llm.Close()",
+	}, "\n")
+	msg := chatMessage{
+		Role: "tool", ToolName: "Read",
+		ToolSummary: "Read(file_path=cmd/majortom/router/router_test.go)",
+		Content:     content, ToolStatus: "success",
+	}
+	for _, width := range []int{60, 80, 100, 120, 140} {
+		out := wrapTerminalLines(renderToolMessage(msg, width, "", &st), width)
+		plain := ansi.Strip(out)
+		if strings.Contains(plain, "\t") {
+			t.Fatalf("width=%d: rendered output still contains raw tabs:\n%q", width, plain)
+		}
+		for _, ln := range strings.Split(plain, "\n") {
+			if w := ansi.StringWidth(ln); w > width {
+				t.Fatalf("width=%d: ansi width %d exceeds width: %q", width, w, ln)
+			}
+			if w := termDisplayWidth(ln); w > width {
+				t.Fatalf("width=%d: terminal width %d exceeds width: %q", width, w, ln)
+			}
+		}
+	}
+}
+
+func TestToolMessageTabIndentIsConsistent(t *testing.T) {
+	st := stylesFromDefault()
+	msg := chatMessage{
+		Role: "tool", ToolName: "Read",
+		ToolSummary: "Read(file_path=/tmp/main.go)",
+		Content:     "1\tpackage main\n2\t\n3\tfunc main() {\n4\t\tx := 1\n5\t}",
+		ToolStatus:  "success",
+	}
+	out := ansi.Strip(renderToolMessage(msg, 100, "", &st))
+	lines := strings.Split(out, "\n")
+	if len(lines) < 2 {
+		t.Fatalf("expected header + body:\n%s", out)
+	}
+	colOf := func(substr string) int {
+		for _, ln := range lines[1:] {
+			if idx := strings.Index(ln, substr); idx >= 0 {
+				return ansi.StringWidth(ln[:idx])
+			}
+		}
+		return -1
+	}
+	base := colOf("package")
+	if base < 0 {
+		t.Fatalf("package line not found:\n%s", out)
+	}
+	// Same depth → same column; one tab deeper → exactly tabStop columns more.
+	if got := colOf("func main"); got != base {
+		t.Fatalf("top-level func col = %d, want %d:\n%s", got, base, out)
+	}
+	if got := colOf("x := 1"); got != base+tabStop {
+		t.Fatalf("indented line col = %d, want %d (base %d + tabStop %d):\n%s", got, base+tabStop, base, tabStop, out)
+	}
+	if got := colOf("}"); got != base {
+		t.Fatalf("closing brace col = %d, want %d:\n%s", got, base, out)
+	}
+}
+
+func TestToolMessageWideLineNumbersAlign(t *testing.T) {
+	st := stylesFromDefault()
+	msg := chatMessage{
+		Role: "tool", ToolName: "Read",
+		ToolSummary: "Read(file_path=/tmp/main.go)",
+		Content:     "8\tpackage main\n9\tfunc a() {}\n10\tfunc b() {}\n100\tfunc c() {}",
+		ToolStatus:  "success",
+	}
+	out := ansi.Strip(renderToolMessage(msg, 100, "", &st))
+	cols := map[int]bool{}
+	for _, ln := range strings.Split(out, "\n")[1:] {
+		for _, tok := range []string{"package", "func"} {
+			if idx := strings.Index(ln, tok); idx >= 0 {
+				cols[ansi.StringWidth(ln[:idx])] = true
+				break
+			}
+		}
+	}
+	if len(cols) != 1 {
+		t.Fatalf("line numbers of different digit widths should right-align, got columns %v:\n%s", cols, out)
+	}
+}
+
+func TestWrapTerminalLinesExpandsTabs(t *testing.T) {
+	out := wrapTerminalLines("ab\tcd\tEFGH\tijkl", 20)
+	if strings.Contains(out, "\t") {
+		t.Fatalf("wrapTerminalLines should expand tabs: %q", out)
+	}
+	for _, ln := range strings.Split(out, "\n") {
+		if termDisplayWidth(ln) > 20 {
+			t.Fatalf("terminal width exceeds limit: %q", ln)
+		}
+	}
+}
