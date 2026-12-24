@@ -941,7 +941,6 @@ func renderModelPicker(p modelPicker, width int, s styles.Styles) string {
 		if remain < 8 {
 			remain = contentWidth - 4
 			meta = ""
-			metaW = 0
 		}
 		row := truncateDisplay(name, remain)
 		if meta != "" {
@@ -1144,10 +1143,6 @@ func renderAgentsPanel(tasks []agent.SubagentInfo, selected int, expanded bool, 
 
 // renderShellResult renders ! shell command output (no tool header, directly as a │ output pipe).
 func renderShellResult(content string, isError bool, width int, s *styles.Styles) string {
-	bodyWidth := width - 4
-	if bodyWidth < 20 {
-		bodyWidth = 20
-	}
 	text := strings.TrimSpace(content)
 	if text == "" {
 		text = "(no output)"

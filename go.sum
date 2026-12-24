@@ -175,12 +175,6 @@ github.com/u-root/uio v0.0.0-20240224005618-d2acac8f3701 h1:pyC9PaHYZFgEKFdlp3G8
 github.com/u-root/uio v0.0.0-20240224005618-d2acac8f3701/go.mod h1:P3a5rG4X7tI17Nn3aOIAYr5HbIMukwXG0urG0WuL8OA=
 github.com/ugorji/go/codec v1.2.11 h1:BMaWp1Bb6fHwEtbplGBGJ498wD+LKlNSl25MjdZY4dU=
 github.com/ugorji/go/codec v1.2.11/go.mod h1:UNopzCgEMSXjBc6AOMqYvWC1ktqTAfzJZUZgYf6w6lg=
-github.com/xichan96/cortex v1.75.5 h1:kwXal+w727wssX78WFJX2TNWptUL2Bm+KAbcZcjxtqY=
-github.com/xichan96/cortex v1.75.5/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
-github.com/xichan96/cortex v1.75.6 h1:6MccwSyWxSvITxh7WQNrllCXOlfcXMfeiDgpfdRjimE=
-github.com/xichan96/cortex v1.75.6/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
-github.com/xichan96/cortex v1.75.7 h1:CUJuRQulzcw/cJsuaQagkCScdtCAZ4DkAoq04s1+vSc=
-github.com/xichan96/cortex v1.75.7/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
 github.com/xichan96/cortex v1.75.8 h1:v6Kc542TuCkCiX6cEqqSLaLo6RHvAwukUcv32J838bE=
 github.com/xichan96/cortex v1.75.8/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
 github.com/xo/terminfo v1.3.1 h1:4ZwPCuu4PEFw0PkNp3Hv/x3gqvgLCzYhurszsj101cM=

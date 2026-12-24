@@ -43,22 +43,6 @@ func (g *GoalState) Clone() *GoalState {
 	return &cp
 }
 
-func normalizeGoalStatus(s string) string {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "planning", "awaiting_approval", "executing", "blocked", "completed", "cancelled", "paused":
-		return strings.ToLower(strings.TrimSpace(s))
-	}
-	return ""
-}
-
-func normalizeStepStatus(s string) string {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "pending", "in_progress", "completed", "blocked", "cancelled":
-		return strings.ToLower(strings.TrimSpace(s))
-	}
-	return "pending"
-}
-
 func stepIcon(status string) string {
 	switch status {
 	case "completed":

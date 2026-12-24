@@ -126,20 +126,6 @@ func (p *sessionPicker) visible() []agent.SessionMeta {
 	})
 }
 
-func (p *sessionPicker) clamp() {
-	n := len(p.visible())
-	if n == 0 {
-		p.selected = 0
-		return
-	}
-	if p.selected < 0 {
-		p.selected = 0
-	}
-	if p.selected >= n {
-		p.selected = n - 1
-	}
-}
-
 func (p *sessionPicker) selectedSession() (agent.SessionMeta, bool) {
 	v := p.visible()
 	if p.selected < 0 || p.selected >= len(v) {
@@ -1072,7 +1058,7 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if strings.HasSuffix(val, "\\") && !strings.HasSuffix(val, "\\\\") {
 			// Strip the trailing backslash, then insert a newline via the textarea's newline key
 			var cmd tea.Cmd
-			m.input, cmd = m.input.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+			m.input, _ = m.input.Update(tea.KeyMsg{Type: tea.KeyBackspace})
 			m.input, cmd = m.input.Update(tea.KeyMsg{Type: tea.KeyEnter})
 			m.refreshBottom()
 			return m, cmd

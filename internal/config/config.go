@@ -83,10 +83,6 @@ const (
 	defaultReserveTokens = 16384
 )
 
-func defaultConfigDir() string {
-	return MajortomHome()
-}
-
 // DefaultConfigPath 返回 majortom 配置文件路径：
 // MAJORTOM_CONFIG → ~/.majortom/config.toml。
 func DefaultConfigPath() string {
