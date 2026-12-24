@@ -42,6 +42,7 @@ why the fork exists.
 | an HTTP route | `cmd/majortom/router/router.go`, the handler in `cmd/majortom/handler/`, `README.md` route list, and a test in `cmd/majortom/router/router_test.go` |
 | a WS message type | `cmd/majortom/handler/agent_ws.go`, `frontend/src/types.ts`, the handler in `frontend/src/App.tsx`, and `tui/remote.go` |
 | a config key | `internal/app/agent/config*.go`, the sample in `majortom init` (`cmd/majortom/run/local.go` usage text), `README.md` |
+| a project-level config file | its loader in `internal/config/` (`.mjt/` files), the trust gate in `internal/app/agent/core/` (`mcpServerConfigs`), `README.md` |
 | an agent tool | the tool package under `internal/app/agent/tools/` or cortex, the approval rules in `internal/app/agent/policy/`, and a test with a fake provider |
 | a slash command | `tui/input.go` (suggestions), `cmd/majortom/handler/agent_ws.go` (dispatch), `frontend/src/components/Composer.tsx` (menu), the usage text in `cmd/majortom/run/local.go` |
 | a lifecycle hook event | `internal/app/agent/adapters/hooks/hooks.go`, the call sites in `core/`, and the hook docs in `README.md` |

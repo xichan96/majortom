@@ -153,8 +153,8 @@ func NewRuntime(opts Options) (*Runtime, error) {
 	}
 
 	rt.initExtras()
-	if len(cfg.MCP) > 0 {
-		rt.mcp = tools.NewMCPManager(cfg.MCP)
+	if servers := rt.mcpServerConfigs(); len(servers) > 0 {
+		rt.mcp = tools.NewMCPManager(servers)
 		rt.mcp.Observe = func(op string, dur time.Duration, ok bool) {
 			if tr := rt.currentTurn(); tr != nil {
 				tr.AddMCP(op, dur, ok)

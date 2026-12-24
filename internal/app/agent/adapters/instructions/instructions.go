@@ -50,7 +50,7 @@ func truthyEnv(v string) bool {
 }
 
 // ProjectConfigDir is the project-level config directory (holds the /init rules file).
-const ProjectConfigDir = ".mjt"
+const ProjectConfigDir = config.ProjectConfigDir
 
 // ProjectRoot walks up looking for .git and returns the repository root; if none is found it returns workspace itself.
 func ProjectRoot(workspace string) string {

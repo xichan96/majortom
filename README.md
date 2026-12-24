@@ -59,6 +59,11 @@ Generic built-in tools (provided by cortex): `Bash`, `Read`/`Write`/`Edit`/`Glob
 majortom adds: `memory` (local experience/preferences), `update_plan` (goals and plans), `get_time`,
 `delegate_to_agent` (read-only subagent), and `mcp__*` (stdio MCP servers).
 
+MCP servers come from `[[mcp_servers]]` in `~/.majortom/config.toml` plus the project-level
+`.mjt/.mcp.json` (`{"mcpServers": {"<name>": {"type": "stdio", "command": "...", "args": [...]}}}`).
+The project file spawns a repository-controlled command, so it only loads when the project is trusted
+(`/trust on`); a `config.toml` server with the same name wins.
+
 ## Role packs
 
 Role directories: `~/.majortom/agents/<role>/role.md` (or a single-file `<name>.md`), `~/.majortom/roles`,
