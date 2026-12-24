@@ -24,10 +24,10 @@ jobs:
 
     steps:
       - name: Check out code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: "1.26.12"
           cache: true
@@ -45,3 +45,34 @@ jobs:
       - name: Report failure
         if: failure()
         run: echo "::error title=Nightly race stress failed::Inspect the stress log for races, leaks, or flakes."
+
+  # Advisories are published against code that did not change, so the audit
+  # runs on a schedule instead of gating every PR: a new advisory shows up as a
+  # failed nightly, never as a surprise red build on an unrelated change.
+  dep-audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install production dependencies
+        working-directory: frontend
+        run: npm ci --omit=dev
+
+      - name: npm audit (production dependencies)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Report failure
+        if: failure()
+        run: echo "::error title=Dependency audit failed::A production dependency has a high/critical advisory; bump it or record the exception in the issue tracker."
