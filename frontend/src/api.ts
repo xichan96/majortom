@@ -170,6 +170,13 @@ export async function fetchFileList(root: string, dir = ''): Promise<FileListing
   return jsonOrThrow<FileListing>(r, t('加载目录失败'))
 }
 
+/** 列出任意绝对路径目录（root=abs 伪根），供工作目录选择器逐级浏览。 */
+export async function fetchDirList(absDir: string): Promise<FileListing> {
+  const q = new URLSearchParams({ root: 'abs', dir: absDir })
+  const r = await fetch('/api/files/list?' + q.toString())
+  return jsonOrThrow<FileListing>(r, t('加载目录失败'))
+}
+
 /** 读取一个文件的内容。 */
 export async function fetchFileContent(root: string, path: string): Promise<FileContent> {
   const q = new URLSearchParams({ root, path })

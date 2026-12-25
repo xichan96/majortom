@@ -37,4 +37,9 @@ describe('工作目录切换', () => {
     expect(html).not.toContain('上级目录')
     expect(html.split('/tmp/other').length - 1).toBe(1)
   })
+
+  it('弹层提供逐级浏览目录的入口', () => {
+    const html = plain(renderToString(<CwdPopover current="/Users/a/project" recents={[]} onPick={() => undefined} />))
+    expect(html).toContain('浏览选择目录')
+  })
 })

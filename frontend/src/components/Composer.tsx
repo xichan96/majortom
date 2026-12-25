@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowUp, Check, CornerDownLeft, Loader2, Paperclip, Square, X } from 'lucide-react'
+import { fetchDirList } from '../api'
 import { MAX_IMAGES_PER_MESSAGE, compressImageFile, splitDataUrl } from '../imageInput'
 import { t } from '../i18n'
-import type { Attachment, ComposerCommand, ModelInfo, NamedInfo, QueueItem } from '../types'
+import type { Attachment, ComposerCommand, FileEntry, ModelInfo, NamedInfo, QueueItem } from '../types'
 import { FolderIcon } from './FileIcon'
 
 const COMMANDS: ComposerCommand[] = [
@@ -82,12 +83,80 @@ function saveRecentDirs(dirs: string[]): void {
   }
 }
 
+// DirPicker 让用户逐级浏览文件系统来选工作目录，而不是只能手敲路径：
+// 从当前目录（或输入框里的路径）出发，点目录进入，点「选择当前目录」确认。
+function DirPicker({ start, onPick, onCancel }: { start: string; onPick: (dir: string) => void; onCancel: () => void }) {
+  const [dir, setDir] = useState(start || '/')
+  const [dirs, setDirs] = useState<FileEntry[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!dir) return
+    let alive = true
+    setLoading(true)
+    void fetchDirList(dir)
+      .then((listing) => {
+        if (!alive) return
+        setDirs(listing.entries.filter((e) => e.is_dir))
+        setError('')
+      })
+      .catch((e) => {
+        if (!alive) return
+        setDirs([])
+        setError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [dir])
+
+  const parent = parentDir(dir)
+  return (
+    <div className="cwd-picker">
+      <div className="cwd-picker-head">
+        <button type="button" className="pop-item cwd-picker-up" disabled={parent === dir} onClick={() => setDir(parent)} title={parent}>
+          <span className="pop-key"><ArrowUp /></span>
+          <span className="pop-label">{t('上级目录')}</span>
+        </button>
+        <button type="button" className="btn btn-sm btn-solid" onClick={() => onPick(dir)}>{t('选择当前目录')}</button>
+      </div>
+      <div className="cwd-picker-path" title={dir}><FolderIcon open /><span>{dir}</span></div>
+      <div className="cwd-picker-list">
+        {loading && <div className="field-hint">{t('加载中…')}</div>}
+        {!loading && error && <div className="field-hint">{error}</div>}
+        {!loading && !error && dirs.length === 0 && <div className="field-hint">{t('（无子目录）')}</div>}
+        {!loading && !error && dirs.map((d) => (
+          <button type="button" key={d.path} className="pop-item" onClick={() => setDir(d.path)} title={d.path}>
+            <span className="pop-key"><FolderIcon /></span>
+            <span className="pop-label">{d.name}</span>
+          </button>
+        ))}
+      </div>
+      <button type="button" className="pop-item" onClick={onCancel}>
+        <span className="pop-key">×</span>
+        <span className="pop-label">{t('取消浏览')}</span>
+      </button>
+    </div>
+  )
+}
+
 // CwdPopover lets the user switch the session's working directory without leaving the web UI:
-// type an absolute (or ~-relative) path, jump to the parent, or pick a recently used directory.
+// type an absolute (or ~-relative) path, browse the filesystem, jump to the parent, or pick a
+// recently used directory.
 export function CwdPopover({ current, recents, onPick }: { current?: string; recents: string[]; onPick: (dir: string) => void }) {
   const [draft, setDraft] = useState(current || '')
+  const [browsing, setBrowsing] = useState(false)
   useEffect(() => { setDraft(current || '') }, [current])
+  useEffect(() => { setBrowsing(false) }, [current])
   const parent = current ? parentDir(current) : ''
+  if (browsing) {
+    return (
+      <div className="popover cwd-popover">
+        <div className="pop-group">{t('选择工作目录')}</div>
+        <DirPicker start={draft.trim() || current || '/'} onPick={onPick} onCancel={() => setBrowsing(false)} />
+      </div>
+    )
+  }
   return (
     <div className="popover cwd-popover">
       <div className="pop-group">{t('工作目录')}</div>
@@ -101,6 +170,10 @@ export function CwdPopover({ current, recents, onPick }: { current?: string; rec
         />
         <button type="submit" className="btn btn-sm btn-solid" disabled={!draft.trim()}>{t('切换')}</button>
       </form>
+      <button type="button" className="pop-item" onClick={() => setBrowsing(true)}>
+        <span className="pop-key"><FolderIcon open /></span>
+        <span className="pop-label">{t('浏览选择目录…')}</span>
+      </button>
       {current && parent !== current && (
         <button type="button" className="pop-item" onClick={() => onPick(parent)}>
           <span className="pop-key"><ArrowUp /></span>
