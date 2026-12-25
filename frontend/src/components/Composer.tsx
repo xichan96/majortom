@@ -406,9 +406,9 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
             {streaming ? t('Enter 加入队列') : t('Enter 发送 · Shift+Enter 换行')}
           </span>
           {streaming ? (
-            <button type="button" className="send-btn stop" title={t('中断当前任务')} aria-label={t('中断当前任务')} onClick={onStop}><Square /></button>
+            <button type="button" className="send-btn stop" title={t('中断当前任务')} aria-label={t('中断当前任务')} onClick={onStop}><Square fill="currentColor" strokeWidth={0} /></button>
           ) : (
-            <button type="button" className="send-btn" title={t('发送')} aria-label={t('发送')} disabled={!text.trim()} onClick={submit}><ArrowUp /></button>
+            <button type="button" className="send-btn" title={t('发送')} aria-label={t('发送')} disabled={!text.trim()} onClick={submit}><ArrowUp strokeWidth={2.4} /></button>
           )}
         </div>
       </div>
