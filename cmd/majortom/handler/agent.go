@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/xichan96/majortom/internal/app/agent"
+	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 )
 
 // ListSessionsAPI lists recent sessions.
@@ -39,7 +40,7 @@ func (h *Handler) DeleteSessionAPI(c *gin.Context) {
 	id := c.Param("id")
 	if err := agent.DeleteSession(h.rt.Store, id); err != nil {
 		status := http.StatusBadRequest
-		if errors.Is(err, agent.ErrSessionNotFound) {
+		if errors.Is(err, store.ErrSessionNotFound) {
 			status = http.StatusNotFound
 		}
 		c.JSON(status, gin.H{"error": err.Error()})
@@ -63,7 +64,7 @@ func (h *Handler) RenameSessionAPI(c *gin.Context) {
 	title, err := agent.RenameSession(h.rt.Store, id, req.Title)
 	if err != nil {
 		status := http.StatusBadRequest
-		if errors.Is(err, agent.ErrSessionNotFound) {
+		if errors.Is(err, store.ErrSessionNotFound) {
 			status = http.StatusNotFound
 		}
 		c.JSON(status, gin.H{"error": err.Error()})

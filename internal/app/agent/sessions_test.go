@@ -5,6 +5,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 )
 
 func TestSessionSaveListResume(t *testing.T) {
@@ -30,22 +32,22 @@ func TestSessionSaveListResume(t *testing.T) {
 	sl.SaveHistory(history)
 	sl.Close()
 
-	sessions := ListSessions(st, 10)
+	sessions := store.ListSessions(st.Dir, 10)
 	if len(sessions) != 1 || sessions[0].ID != id || sessions[0].Turns != 1 {
 		t.Fatalf("unexpected sessions: %+v", sessions)
 	}
 	if !strings.Contains(sessions[0].Preview, "检查 web-01 磁盘") {
 		t.Fatalf("unexpected preview: %q", sessions[0].Preview)
 	}
-	list := FormatSessionList(sessions, id)
+	list := store.FormatSessionList(sessions, id)
 	if !strings.Contains(list, id) || !strings.Contains(list, "[current]") {
 		t.Fatalf("unexpected list: %s", list)
 	}
-	ref, err := ResolveSessionRef(st, "1")
+	ref, err := store.ResolveSessionRef(st.Dir, "1")
 	if err != nil || ref != id {
 		t.Fatalf("resolve by index: %q %v", ref, err)
 	}
-	if _, err := ResolveSessionRef(st, "../etc"); err == nil {
+	if _, err := store.ResolveSessionRef(st.Dir, "../etc"); err == nil {
 		t.Fatal("expected invalid id error")
 	}
 	rt := &Runtime{Store: st, SessionLog: NewSessionLog(st), Agent: &Agent{}}
@@ -59,7 +61,7 @@ func TestSessionSaveListResume(t *testing.T) {
 	if rt.SessionLog.ID() != id || rt.ActiveSessionID() != id {
 		t.Fatalf("session not switched: %s / %s", rt.SessionLog.ID(), rt.ActiveSessionID())
 	}
-	if _, err := LoadSession(st, "no-such"); err == nil {
+	if _, err := store.LoadSession(st.Dir, "no-such"); err == nil {
 		t.Fatal("expected not found error")
 	}
 }

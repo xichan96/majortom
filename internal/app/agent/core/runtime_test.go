@@ -97,12 +97,12 @@ func TestTurnHistoryAndResume(t *testing.T) {
 	if len(rt.Agent.History) == 0 || rt.ActiveSessionID() != sid {
 		t.Fatalf("resume failed: active=%s history=%d", rt.ActiveSessionID(), len(rt.Agent.History))
 	}
-	sessions := ListSessions(rt.Store, 10)
+	sessions := store.ListSessions(rt.Store.Dir, 10)
 	if len(sessions) == 0 || sessions[0].ID != sid {
 		t.Fatalf("unexpected sessions: %+v", sessions)
 	}
-	if !strings.Contains(FormatSessionList(sessions, sid), "[current]") {
-		t.Fatalf("format list missing current: %s", FormatSessionList(sessions, sid))
+	if !strings.Contains(store.FormatSessionList(sessions, sid), "[current]") {
+		t.Fatalf("format list missing current: %s", store.FormatSessionList(sessions, sid))
 	}
 	// clear history
 	rt.Agent.ClearHistory()
@@ -155,7 +155,7 @@ func TestGoalPlanLifecycleAndPersistence(t *testing.T) {
 	if state.Status != "awaiting_approval" || len(state.Steps) != 2 {
 		t.Fatalf("unexpected goal: %+v", state)
 	}
-	data, err := LoadSession(rt.Store, rt.ActiveSessionID())
+	data, err := store.LoadSession(rt.Store.Dir, rt.ActiveSessionID())
 	if err != nil || data.Goal == nil || data.Goal.Goal != "fix nginx 502" {
 		t.Fatalf("goal not persisted: %+v err=%v", data.Goal, err)
 	}
