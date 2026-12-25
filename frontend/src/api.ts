@@ -9,11 +9,29 @@ function normSession(s: SessionMeta): SessionMeta {
   }
 }
 
+/** 解析会话更新时间；无法解析（缺失/非法）排到最后。 */
+function updatedTime(s: SessionMeta): number {
+  const raw = (s.Updated || s.updated || '').trim()
+  if (!raw) return Number.NEGATIVE_INFINITY
+  const ms = Date.parse(raw)
+  return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms
+}
+
+/** 会话列表按更新时间倒序：最近更新的排最上面；时间相同或缺失时保持原有顺序。 */
+export function sortSessionsByUpdated(list: SessionMeta[]): SessionMeta[] {
+  return [...list].sort((a, b) => {
+    const ta = updatedTime(a)
+    const tb = updatedTime(b)
+    if (ta === tb) return 0
+    return tb - ta
+  })
+}
+
 export async function fetchSessions(): Promise<SessionMeta[]> {
   const r = await fetch('/api/sessions')
   if (!r.ok) throw new Error(`加载会话失败 (${r.status})`)
   const j = await r.json()
-  return ((j.sessions || []) as SessionMeta[]).map(normSession)
+  return sortSessionsByUpdated(((j.sessions || []) as SessionMeta[]).map(normSession))
 }
 
 export async function createSession(): Promise<string> {

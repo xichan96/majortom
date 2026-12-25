@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSession, deleteSession, fetchHistory, fetchSessions, renameSession } from './api'
+import { createSession, deleteSession, fetchHistory, fetchSessions, renameSession, sortSessionsByUpdated } from './api'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -46,9 +46,40 @@ describe('fetchSessions', () => {
     expect(got.map((s) => s.Title)).toEqual(['巡检', '部署'])
   })
 
+  it('sorts sessions by updated time, newest first', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          sessions: [
+            { ID: 'old', Updated: '2026-12-24T10:00:00Z', Preview: 'old' },
+            { ID: 'newest', Updated: '2026-12-25T12:00:00Z', Preview: 'newest' },
+            { ID: 'middle', Updated: '2026-12-25T08:00:00Z', Preview: 'middle' },
+            { ID: 'missing', Updated: '', Preview: 'missing' },
+          ],
+        }),
+      ),
+    )
+
+    const got = await fetchSessions()
+    expect(got.map((s) => s.ID)).toEqual(['newest', 'middle', 'old', 'missing'])
+  })
+
   it('throws with the status when the server rejects', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 500 })))
     await expect(fetchSessions()).rejects.toThrow('500')
+  })
+})
+
+describe('sortSessionsByUpdated', () => {
+  it('keeps relative order for equal or invalid timestamps', () => {
+    const list = [
+      { ID: 'a', Updated: '', Preview: 'a' },
+      { ID: 'b', Updated: 'not-a-date', Preview: 'b' },
+      { ID: 'c', Updated: '2026-12-24T10:00:00Z', Preview: 'c' },
+      { ID: 'd', Updated: '2026-12-24T10:00:00Z', Preview: 'd' },
+    ]
+    expect(sortSessionsByUpdated(list).map((s) => s.ID)).toEqual(['c', 'd', 'a', 'b'])
   })
 })
 
