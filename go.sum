@@ -175,8 +175,8 @@ github.com/u-root/uio v0.0.0-20240224005618-d2acac8f3701 h1:pyC9PaHYZFgEKFdlp3G8
 github.com/u-root/uio v0.0.0-20240224005618-d2acac8f3701/go.mod h1:P3a5rG4X7tI17Nn3aOIAYr5HbIMukwXG0urG0WuL8OA=
 github.com/ugorji/go/codec v1.2.11 h1:BMaWp1Bb6fHwEtbplGBGJ498wD+LKlNSl25MjdZY4dU=
 github.com/ugorji/go/codec v1.2.11/go.mod h1:UNopzCgEMSXjBc6AOMqYvWC1ktqTAfzJZUZgYf6w6lg=
-github.com/xichan96/cortex v1.75.9 h1:OBDMjPW2Q+b6R+HYtRlwGdmkyYaUiKQSaeIAMyxJt40=
-github.com/xichan96/cortex v1.75.9/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
+github.com/xichan96/cortex v1.75.10 h1:PHZOBxHbBI73rRpYMmpWk5UxNlG6+G6pHvUox4GCA1c=
+github.com/xichan96/cortex v1.75.10/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
 github.com/xo/terminfo v1.3.1 h1:4ZwPCuu4PEFw0PkNp3Hv/x3gqvgLCzYhurszsj101cM=
 github.com/xo/terminfo v1.3.1/go.mod h1:lGzkSo8Fe7IRh/w+Gqz7n5mDog4FVXCj3gy/DYTBqio=
 github.com/yosida95/uritemplate/v3 v3.0.2 h1:Ed3Oyj9yrmi9087+NczuL5BwkIc4wvTb5zIM+UJPGz4=

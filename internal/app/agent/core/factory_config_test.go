@@ -32,6 +32,15 @@ func TestFactoryConfigCarriesModelMaxOutput(t *testing.T) {
 	if got.ThinkingLevel != "high" {
 		t.Fatalf("ThinkingLevel = %q, want high", got.ThinkingLevel)
 	}
+
+	// "off" must reach cortex as an explicit level so the Anthropic provider
+	// sends thinking:{type:"disabled"} instead of omitting the field (gateways
+	// default to long hidden reasoning when it is absent).
+	def.ReasoningEffort = "off"
+	got = buildSessionFactoryConfig(def, t.TempDir(), nil)
+	if got.ThinkingLevel != "off" {
+		t.Fatalf("ThinkingLevel = %q, want off", got.ThinkingLevel)
+	}
 }
 
 func TestQuestionToolHasNoTimeout(t *testing.T) {

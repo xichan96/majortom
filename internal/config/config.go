@@ -286,6 +286,8 @@ compact_ratio = 0.75
 # max_tokens = 16384
 # reserve_tokens = 16384
 # 推理强度（可选 off/low/medium/high/xhigh，不同模型支持不同）
+# off 会向服务端显式发送 thinking disabled；推理模型网关在省略该字段时
+# 默认开启超长隐藏思考，耗时可能相差数倍，建议按需显式设为 off。
 # reasoning_effort = ""
 # 信任当前项目并加载项目级 .mjt/AGENTS.md / .majortom/rules（也可在 TUI 里 /trust on）
 # trust_project = false
