@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	cortextypes "github.com/xichan96/cortex/agent/types"
+
 	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 	"github.com/xichan96/majortom/internal/app/agent/telemetry"
 	"github.com/xichan96/majortom/internal/config"
@@ -113,6 +115,28 @@ func TestTurnHistoryAndResume(t *testing.T) {
 	}
 	if err := rt.SetProvider("anthropic", "claude-x"); err != nil || rt.Config.Provider != "anthropic" || rt.Config.Model != "claude-x" {
 		t.Fatalf("SetProvider: %v %+v", err, rt.Config)
+	}
+}
+
+func TestClearHistoryResetsUsage(t *testing.T) {
+	rt := newTestRuntime(t, "")
+	rt.Agent.usage.Add(cortextypes.Usage{PromptTokens: 804000, CompletionTokens: 23000, TotalTokens: 827000, LastPromptTokens: 24000})
+	rt.Agent.syncUsage()
+	if rt.Agent.PromptTokens == 0 || rt.Agent.LastPromptTokens == 0 {
+		t.Fatalf("usage not recorded: pt=%d last=%d", rt.Agent.PromptTokens, rt.Agent.LastPromptTokens)
+	}
+
+	// 模拟 /clear：上下文清空后底栏的 ↑/↓ 累计与 ctx 百分比都要归零。
+	rt.Agent.ClearHistory()
+	if rt.Agent.PromptTokens != 0 || rt.Agent.CompletionTokens != 0 || rt.Agent.TotalTokens != 0 || rt.Agent.LastPromptTokens != 0 || rt.Agent.CostUSD != 0 {
+		t.Fatalf("usage not reset after clear: pt=%d ct=%d total=%d last=%d cost=%v",
+			rt.Agent.PromptTokens, rt.Agent.CompletionTokens, rt.Agent.TotalTokens, rt.Agent.LastPromptTokens, rt.Agent.CostUSD)
+	}
+	if len(rt.Agent.History) != 0 {
+		t.Fatal("history not cleared")
+	}
+	if s := rt.Agent.UsageSummary(); !strings.Contains(s, "prompt=0") {
+		t.Fatalf("usage summary not reset: %s", s)
 	}
 }
 
@@ -324,7 +348,7 @@ func TestToolCallLoopAndPlanModeStop(t *testing.T) {
 	if st == nil || len(st.Steps) != 2 || st.Status != "executing" {
 		t.Fatalf("unexpected goal: %+v", st)
 	}
-	foundPlan, foundFinal, foundToolResult := false, false, false
+	foundPlan, foundFinal, foundToolResult, foundToolInput := false, false, false, false
 	for _, ev := range events {
 		switch ev.Type {
 		case "plan":
@@ -335,11 +359,19 @@ func TestToolCallLoopAndPlanModeStop(t *testing.T) {
 			if strings.Contains(ev.Content, "Plan updated") {
 				foundFinal = true
 			}
+		case "tool_call":
+			// The web console renders tool args, so tool_call must carry the raw arguments JSON.
+			if ev.ToolName == "update_plan" && strings.Contains(ev.ToolInput, "investigate disk") {
+				foundToolInput = true
+			}
 		case "tool_result":
 			if ev.ToolName == "update_plan" && ev.Summary != "" {
 				foundToolResult = true
 			}
 		}
+	}
+	if !foundToolInput {
+		t.Fatalf("tool_call event missing ToolInput: %+v", events)
 	}
 	if !foundPlan || !foundFinal || !foundToolResult {
 		t.Fatalf("missing events: plan=%v final=%v toolResult=%v events=%+v", foundPlan, foundFinal, foundToolResult, events)

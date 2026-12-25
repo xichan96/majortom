@@ -38,6 +38,17 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			sessions.GET("", h.ListSessionsAPI)
 			sessions.POST("", h.CreateSessionAPI)
 			sessions.GET("/:id", h.GetSessionAPI)
+			sessions.GET("/:id/traces", h.SessionTracesAPI)
+			sessions.PATCH("/:id", h.RenameSessionAPI)
+			sessions.DELETE("/:id", h.DeleteSessionAPI)
+		}
+		settings := api.Group("/settings", middleware.BodyLimit(maxJSONBodyBytes))
+		{
+			settings.GET("", h.GetSettingsAPI)
+			settings.PUT("", h.PutSettingsAPI)
+			settings.POST("/test", h.TestConnectionAPI)
+			settings.POST("/roles", h.SaveRoleAPI)
+			settings.DELETE("/roles/:name", h.DeleteRoleAPI)
 		}
 		api.GET("/v1/ws", h.AgentWSAPI)
 	}

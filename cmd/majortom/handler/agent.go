@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -15,9 +16,7 @@ func (h *Handler) ListSessionsAPI(c *gin.Context) {
 
 // CreateSessionAPI creates an empty session.
 func (h *Handler) CreateSessionAPI(c *gin.Context) {
-	h.runMu.Lock()
 	id, err := agent.NewEmptySession(h.rt.Store)
-	h.runMu.Unlock()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -33,4 +32,42 @@ func (h *Handler) GetSessionAPI(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, data)
+}
+
+// DeleteSessionAPI deletes a persisted session (history and Markdown log) and drops its live runtime.
+func (h *Handler) DeleteSessionAPI(c *gin.Context) {
+	id := c.Param("id")
+	if err := agent.DeleteSession(h.rt.Store, id); err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, agent.ErrSessionNotFound) {
+			status = http.StatusNotFound
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	h.dropSession(id)
+	c.JSON(http.StatusOK, gin.H{"deleted": id})
+}
+
+// RenameSessionAPI serves PATCH /api/sessions/:id: set (or clear, with an empty title) the
+// user-visible session title. History and list ordering are untouched.
+func (h *Handler) RenameSessionAPI(c *gin.Context) {
+	var req struct {
+		Title string `json:"title"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体不是有效的 JSON: " + err.Error()})
+		return
+	}
+	id := c.Param("id")
+	title, err := agent.RenameSession(h.rt.Store, id, req.Title)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, agent.ErrSessionNotFound) {
+			status = http.StatusNotFound
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": id, "title": title})
 }

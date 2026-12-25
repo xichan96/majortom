@@ -18,7 +18,6 @@ import (
 	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 	"github.com/xichan96/majortom/internal/app/agent/telemetry"
 	"github.com/xichan96/majortom/internal/app/agent/usage"
-	"github.com/xichan96/majortom/internal/pkg/toolfmt"
 )
 
 // Agent is the session facade consumed by hosts (TUI / Web / CLI): it hands a turn of input to the cortex session
@@ -84,12 +83,42 @@ func (a *Agent) syncUsage() {
 	a.PromptTokens, a.CompletionTokens, a.TotalTokens, a.LastPromptTokens, a.CostUSD = p, c, t, lp, cost
 }
 
+// Steer injects a user message into the turn that is currently running. The
+// message is appended to the conversation before the model's next iteration
+// (or continues the turn when the model was about to stop) without cancelling
+// in-flight model calls or tool execution. It returns an error when no turn is
+// active, so hosts can queue the message as a new turn instead.
+func (a *Agent) Steer(text string, attachments []Attachment) error {
+	if a == nil || a.rt == nil {
+		return errors.New("agent runtime not initialized")
+	}
+	if strings.TrimSpace(text) == "" {
+		return errors.New("empty input")
+	}
+	sess, err := a.rt.ensureSession()
+	if err != nil {
+		return err
+	}
+	if err := sess.TrySteer(cortexInput(text, attachments)); err != nil {
+		return err
+	}
+	a.rt.writeSessionLog("user", text)
+	return nil
+}
+
 // RunTurn handles one turn of user input until the model stops calling tools.
 func (a *Agent) RunTurn(ctx context.Context, input string) error {
 	return a.RunTurnWithAttachments(ctx, input, nil)
 }
 
 // RunTurnWithAttachments is RunTurn with optional attachments such as images.
+//
+// core is the single owner of turn identity (docs/internals/inspector.md §3.1):
+// the turn_id is generated here, independently of the telemetry switch, and is
+// stamped on the store messages written during the turn, on the telemetry
+// spans, and on the live trace stream. Turns of one session are serialized by
+// the per-session turn gate, so a second entry point waits instead of
+// overwriting the running turn.
 func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attachments []Attachment) (retErr error) {
 	if a == nil || a.rt == nil {
 		return errors.New("agent runtime not initialized")
@@ -99,14 +128,41 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 	if err != nil {
 		return err
 	}
-	dedup := newToolDedupState(rt.workspaceDir(), sess.ID())
+	sessionID := sess.ID()
+
+	// Serialize turns of one session. The Web host also holds its own slot lock;
+	// this gate is the guarantee that lives with the turn identity.
+	gate := gateFor(sessionID)
+	gate.mu.Lock()
+	defer gate.mu.Unlock()
+
+	turnID := newTurnID()
+	startedAt := time.Now()
+	meta := rt.beginTurn(turnID, startedAt)
+	defer rt.endTurn(turnID)
+
+	// The store scope is the only proof of ownership for message stamping; it is
+	// closed on every exit path, including errors, cancellation and panics.
+	token, scopeErr := store.BeginSessionTurn(sessionID, turnID)
+	if scopeErr == nil {
+		defer store.EndSessionTurn(sessionID, token)
+	}
+
+	// turn_started travels through the trace hub even when telemetry is off, so
+	// the Inspector still knows which turn is running (open_spans stays empty).
+	if hub := rt.TraceHub(); hub != nil {
+		hub.TurnStarted(sessionID, turnID, meta.ordinal, startedAt.UnixMicro())
+		defer hub.TurnFinished(sessionID, turnID)
+	}
+
+	dedup := newToolDedupState(rt.workspaceDir(), sessionID)
 	rt.toolDedup.Store(dedup)
 	defer rt.toolDedup.CompareAndSwap(dedup, nil)
 
 	var assistant strings.Builder
 	var turn *telemetry.Turn
 	if rt.telemetry != nil {
-		turn = rt.telemetry.NewTurn(sess.ID(), rt.Config.Model, len(input))
+		turn = rt.telemetry.NewTurn(sessionID, rt.Config.Model, len(input), turnID)
 		defer func() {
 			if turn == nil {
 				return
@@ -177,6 +233,14 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 				}
 				a.finishTurn(rt, assistant.String(), &assistantEmitted)
 				if st.runErr != nil {
+					// An interrupted turn must surface ctx.Err() (context.Canceled) so hosts can
+					// tell a user interrupt apart from a model failure: aborting the stream makes
+					// the provider return its own error ("stream canceled") or leaves the turn
+					// with no body text at all, both of which would otherwise be reported as a
+					// real failure.
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
 					return st.runErr
 				}
 				if ctx.Err() != nil {
@@ -294,7 +358,7 @@ func (a *Agent) handleEvent(ctx context.Context, rt *Runtime, sess *cortexsessio
 		if tr := rt.currentTurn(); tr != nil {
 			tr.NoteToolCall(ev.ToolCallID, ev.ToolName, now)
 		}
-		a.emit(Event{Type: "tool_call", ToolCallID: ev.ToolCallID, ToolName: ev.ToolName, Summary: summary})
+		a.emit(Event{Type: "tool_call", ToolCallID: ev.ToolCallID, ToolName: ev.ToolName, Summary: summary, ToolInput: toolArgsForUI(ev.ToolInput)})
 		rt.writeSessionLog("tool call", summary)
 	case cortexsession.EventTypeToolResult:
 		content := formatToolOutput(ev.ToolOutput)
@@ -602,71 +666,6 @@ func estimateMsgsTokens(msgs []Msg) int {
 	return total
 }
 
-// formatToolOutput turns tool output into text. Structured results are rendered as readable multi-line text
-// rather than dumping a compact JSON blob at the user.
-func formatToolOutput(out interface{}) string {
-	return toolfmt.FormatOutput(out)
-}
-
-func formatArgsMap(input map[string]interface{}) string {
-	if len(input) == 0 {
-		return "{}"
-	}
-	raw, err := toolfmt.MarshalJSON(input)
-	if err != nil {
-		return "{}"
-	}
-	return raw
-}
-
-func summarizeToolInput(name string, args map[string]interface{}) string {
-	if name == "" {
-		return ""
-	}
-	parts := []string{}
-	for _, k := range []string{"command", "file_path", "path", "pattern", "query", "url", "skill_name", "description", "goal", "action", "task"} {
-		if v, ok := args[k]; ok && v != nil {
-			s := sanitizeSummaryText(fmt.Sprint(v))
-			if s == "" {
-				continue
-			}
-			parts = append(parts, fmt.Sprintf("%s=%s", k, clipRunes(s, 120)))
-		}
-	}
-	if len(parts) == 0 && len(args) > 0 {
-		parts = append(parts, clipRunes(sanitizeSummaryText(formatArgsMap(args)), 120))
-	}
-	return fmt.Sprintf("%s(%s)", name, strings.Join(parts, ", "))
-}
-
-// sanitizeSummaryText flattens tool arguments into a single line so multi-line commands/heredocs do not break TUI card layout.
-func sanitizeSummaryText(s string) string {
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.ReplaceAll(s, "\r", "\n")
-	s = strings.ReplaceAll(s, "\t", " ")
-	lines := strings.Split(s, "\n")
-	for i, ln := range lines {
-		ln = strings.TrimSpace(ln)
-		if ln == "" {
-			lines[i] = ""
-			continue
-		}
-		lines[i] = ln
-	}
-	// ⏎ preserves the newline meaning while the whole summary stays one line.
-	out := strings.Join(lines, " ⏎ ")
-	return strings.Join(strings.Fields(out), " ")
-}
-
-// SummarizeToolCall returns a single-line summary of a tool call.
-func SummarizeToolCall(tc ToolCall) string {
-	var args map[string]interface{}
-	if len(tc.Arguments) > 0 {
-		_ = json.Unmarshal(tc.Arguments, &args)
-	}
-	return summarizeToolInput(tc.Name, args)
-}
-
 // ClearHistory clears the current session context (keeping the session file and the note store).
 func (a *Agent) ClearHistory() {
 	if a == nil || a.rt == nil {
@@ -686,6 +685,12 @@ func (a *Agent) ClearHistory() {
 		}
 	}
 	a.History = nil
+	if a.usage != nil {
+		a.usage.Reset()
+		a.syncUsage()
+	} else {
+		a.PromptTokens, a.CompletionTokens, a.TotalTokens, a.LastPromptTokens, a.CostUSD = 0, 0, 0, 0, 0
+	}
 }
 
 // UsageSummary returns cumulative token usage and estimated cost.

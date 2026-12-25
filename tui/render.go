@@ -113,24 +113,6 @@ func trimRenderedLines(out string) string {
 	return strings.Join(lines, "\n")
 }
 
-// wrapTerminalLines hard-wraps lines by terminal display width so over-wide lines (such as Markdown tables)
-// are not auto-wrapped or truncated by the terminal and break line positioning in classic inline mode.
-func wrapTerminalLines(out string, width int) string {
-	if width <= 0 {
-		return out
-	}
-	lines := strings.Split(out, "\n")
-	for i, ln := range lines {
-		if isInlineImageLine(ln) {
-			continue
-		}
-		if ansi.StringWidth(ln) > width {
-			lines[i] = ansi.Hardwrap(ln, width, true)
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
 func cappedMessageWidth(width int) int {
 	w := width - 8
 	if w > maxTextWidth {
@@ -326,6 +308,8 @@ func renderToolMessage(msg chatMessage, width int, spinnerView string, s *styles
 			src = hlLines[i]
 			styled = hlStyled[i]
 		}
+		// Expand tabs before wrapping so the measured width matches what the terminal shows.
+		src = expandTabsANSI(src, tabStop)
 		// Prefer word boundaries (keeping indentation), falling back to a hard break only for tokens wider than avail.
 		for _, p := range strings.Split(ansi.Wrap(src, avail, ""), "\n") {
 			pieces = append(pieces, p)
@@ -817,7 +801,7 @@ func renderSessionPicker(p sessionPicker, width int, s styles.Styles) string {
 				ts = sm.Updated.Local().Format("2006-01-02 15:04:05")
 			}
 		}
-		line := fmt.Sprintf("%d. %s  %d turns  %s", i+1, ts, sm.Turns, sm.Preview)
+		line := fmt.Sprintf("%d. %s  %d turns  %s", i+1, ts, sm.Turns, sm.DisplayTitle())
 		if sm.ID == p.currentID {
 			line += " [current]"
 		}
@@ -964,6 +948,7 @@ func wrapTextWidth(s string, width int) []string {
 	if width < 1 {
 		width = 1
 	}
+	s = expandTabsANSI(s, tabStop)
 	wrapped := ansi.Wordwrap(s, width, " ,.;-+|/")
 	var out []string
 	for _, ln := range strings.Split(wrapped, "\n") {
@@ -1160,6 +1145,7 @@ func renderShellResult(content string, isError bool, width int, s *styles.Styles
 	const maxLines = 30
 	var lines []string
 	for _, raw := range strings.Split(text, "\n") {
+		raw = expandTabsANSI(raw, tabStop)
 		for _, piece := range strings.Split(ansi.Wrap(raw, avail, ""), "\n") {
 			lines = append(lines, piece)
 		}

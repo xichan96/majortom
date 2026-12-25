@@ -119,6 +119,38 @@ func SaveSessionGoal(root, id string, goal *appdto.GoalState) error {
 	return cachedSaveSessionGoal(root, id, goal)
 }
 
+// SaveSessionWorkspace updates only the Workspace field of the session, keeping the message history.
+func SaveSessionWorkspace(root, id, workspace string) error {
+	return cachedSaveSessionWorkspace(root, id, workspace)
+}
+
+// maxSessionTitleRunes caps a user-assigned session title (ellipsis included).
+const maxSessionTitleRunes = 80
+
+// RenameSession sets the user-visible title of a session; an empty title clears it so the list
+// falls back to the derived preview. History and the Updated timestamp stay untouched, so
+// renaming does not reorder the session list. It returns the normalised title.
+func RenameSession(root, id, title string) (string, error) {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return "", err
+	}
+	if !SessionExists(root, clean) {
+		return "", fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+	}
+	title = strings.Join(strings.Fields(title), " ")
+	if r := []rune(title); len(r) > maxSessionTitleRunes {
+		title = string(r[:maxSessionTitleRunes-1]) + "…"
+	}
+	if err := cachedSaveSessionTitle(root, clean, title); err != nil {
+		if errors.Is(err, ErrSessionNotFound) || strings.Contains(err.Error(), "session not found") {
+			return "", fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+		}
+		return "", err
+	}
+	return title, nil
+}
+
 // SessionExists reports whether a session file exists.
 func SessionExists(root, id string) bool {
 	path, err := sessionFilePath(root, id)
@@ -129,13 +161,47 @@ func SessionExists(root, id string) bool {
 	return err == nil
 }
 
+// ErrSessionNotFound is returned when the requested session has no persisted file.
+var ErrSessionNotFound = errors.New("session not found")
+
+// DeleteSession removes a session's persisted files (JSON history and Markdown log) and drops its
+// cached state, so a pending write-behind flush cannot resurrect the deleted file.
+func DeleteSession(root, id string) error {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return err
+	}
+	path, err := sessionFilePath(root, clean)
+	if err != nil {
+		return err
+	}
+	evictSessionCache(path)
+	if err := os.Remove(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+		}
+		// Unexpected I/O failure: the file is still there, so let it stay usable.
+		unforgetSessionCache(path)
+		return err
+	}
+	if err := os.Remove(strings.TrimSuffix(path, ".json") + ".md"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// sessionPreview builds the one-line preview shown in the session list. Expanded skill
+// prompts (`<skill name="x">…`) are folded back to `/<name> <request>` so the list shows what
+// the user asked for instead of the skill body (or a bare "(skill invocation)").
 func sessionPreview(content string) string {
 	content = strings.TrimSpace(content)
-	if strings.Contains(content, "<skill name=") {
-		if idx := strings.Index(content, "User request: "); idx >= 0 {
-			content = strings.TrimSpace(content[idx+len("User request: "):])
-		} else {
-			content = "(skill invocation)"
+	if text, ok := inputEnvelopeText(content); ok {
+		content = text
+	}
+	if name, request, ok := splitSkillPrompt(content); ok {
+		content = "/" + name
+		if request != "" {
+			content += " " + request
 		}
 	}
 	content = strings.Join(strings.Fields(content), " ")
@@ -144,6 +210,67 @@ func sessionPreview(content string) string {
 		content = string(r[:60]) + "…"
 	}
 	return content
+}
+
+// inputEnvelopeText unwraps the `Input: {...}` envelope cortex's memory adapter writes for
+// messages that carry structured parts (text + images). Without unwrapping, the session list
+// preview shows raw JSON (or just the truncated blob) instead of what the user typed.
+func inputEnvelopeText(content string) (string, bool) {
+	const prefix = "Input: "
+	if !strings.HasPrefix(content, prefix) {
+		return "", false
+	}
+	var env struct {
+		Input string `json:"input"`
+		Parts []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"parts"`
+	}
+	if json.Unmarshal([]byte(strings.TrimPrefix(content, prefix)), &env) != nil {
+		return "", false
+	}
+	parts := make([]string, 0, len(env.Parts)+1)
+	for _, p := range env.Parts {
+		if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
+			parts = append(parts, p.Text)
+		}
+	}
+	if strings.TrimSpace(env.Input) != "" {
+		parts = append(parts, env.Input)
+	}
+	if len(parts) == 0 {
+		// 只有图片的消息：别把整段 base64 JSON 当预览。
+		if strings.Contains(content, `"image_data"`) {
+			return "[图片]", true
+		}
+		return "", false
+	}
+	return strings.Join(parts, " "), true
+}
+
+// splitSkillPrompt extracts the skill name and the trailing user request from an expanded
+// skill prompt. The request trailer exists in two spellings (English and older Chinese prompts);
+// the last occurrence wins so sample text inside the skill body is not mistaken for it.
+func splitSkillPrompt(content string) (name, request string, ok bool) {
+	const marker = `<skill name="`
+	idx := strings.Index(content, marker)
+	if idx < 0 {
+		return "", "", false
+	}
+	rest := content[idx+len(marker):]
+	end := strings.Index(rest, `"`)
+	if end <= 0 {
+		return "", "", false
+	}
+	name = rest[:end]
+	for _, req := range []string{"User request: ", "用户请求："} {
+		if at := strings.LastIndex(content, req); at >= 0 {
+			request = strings.TrimSpace(content[at+len(req):])
+			break
+		}
+	}
+	return name, request, true
 }
 
 // ListSessions lists recent sessions (newest update first).
@@ -166,7 +293,7 @@ func ListSessions(root string, limit int) []SessionMeta {
 		if err != nil || len(data.Messages) == 0 {
 			continue
 		}
-		meta := SessionMeta{ID: id}
+		meta := SessionMeta{ID: id, Title: data.Title}
 		if t, err := time.Parse(time.RFC3339, data.Updated); err == nil {
 			meta.Updated = t
 		} else if info, err := e.Info(); err == nil {
@@ -213,7 +340,7 @@ func FormatSessionList(sessions []SessionMeta, currentID string) string {
 		if !s.Updated.IsZero() {
 			ts = s.Updated.Local().Format("2006-01-02 15:04:05")
 		}
-		fmt.Fprintf(&b, "  %d. %s  %s  %d turns  %s%s\n", i+1, s.ID, ts, s.Turns, s.Preview, cur)
+		fmt.Fprintf(&b, "  %d. %s  %s  %d turns  %s%s\n", i+1, s.ID, ts, s.Turns, s.DisplayTitle(), cur)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -405,6 +532,11 @@ func MsgToCortex(m Msg) cortextypes.Message { return msgToCortex(m) }
 func (r *RoutingStore) AddMessage(ctx context.Context, msg chatstore.Message) error {
 	m := cortexToMsg(msg)
 	if err := r.update(ctx, "session_add_message", func(d *SessionData) {
+		// Stamp the turn identity inside the storage lock that appends the
+		// message, so a concurrent EndSessionTurn cannot tear the pair apart.
+		if id, ok := SessionFor(ctx); ok {
+			m.TurnID = CurrentSessionTurnID(id)
+		}
 		d.Messages = append(d.Messages, m)
 	}); err != nil {
 		return err

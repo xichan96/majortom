@@ -288,34 +288,55 @@ func writePermFile(path string, perms map[string]string) {
 func (p *ApprovalPolicy) alwaysPermPath() string {
 	return filepath.Join(p.configDir, "permissions.json")
 }
-func (p *ApprovalPolicy) workspacePermPath() string {
-	if strings.TrimSpace(p.workspace) == "" {
+
+// workspacePermPathFor returns <workspace>/.majortom/permissions.json for cwd, falling back to
+// the policy's startup workspace when cwd is empty (a session can switch its workspace via /cd,
+// so the workspace-scoped permission file must follow the session's current directory).
+func (p *ApprovalPolicy) workspacePermPathFor(cwd string) string {
+	ws := strings.TrimSpace(cwd)
+	if ws == "" {
+		ws = strings.TrimSpace(p.workspace)
+	}
+	if ws == "" {
 		return ""
 	}
-	return filepath.Join(p.workspace, ".majortom", "permissions.json")
+	return filepath.Join(util.ExpandHomePath(ws), ".majortom", "permissions.json")
 }
 
-func (p *ApprovalPolicy) remembered(key string) bool {
+// rememberedFor reports whether key is already allowed for the session, the workspace cwd
+// ("" = the policy's startup workspace), or always.
+func (p *ApprovalPolicy) rememberedFor(sessionID, key, cwd string) bool {
 	p.mu.RLock()
-	scope := p.sessionPerm[key]
+	scope := p.sessionPerm[sessionScopeKey(sessionID, key)]
 	p.mu.RUnlock()
 	if scope != "" {
 		return true
 	}
-	if wp := p.workspacePermPath(); wp != "" && readPermFile(wp)[key] != "" {
+	if wp := p.workspacePermPathFor(cwd); wp != "" && readPermFile(wp)[key] != "" {
 		return true
 	}
 	return readPermFile(p.alwaysPermPath())[key] != ""
 }
 
-func (p *ApprovalPolicy) remember(key, scope string) {
+// sessionScopeKey namespaces a "session" scoped permission by session id: one policy is shared by
+// every session the process serves, and an approval granted in one session must not leak into
+// another.
+func sessionScopeKey(sessionID, key string) string {
+	if strings.TrimSpace(sessionID) == "" {
+		return key
+	}
+	return sessionID + "\x00" + key
+}
+
+// rememberIn records an approval for session / workspace (cwd, "" = startup workspace) / always.
+func (p *ApprovalPolicy) rememberIn(sessionID, key, scope, cwd string) {
 	switch scope {
 	case "session":
 		p.mu.Lock()
-		p.sessionPerm[key] = scope
+		p.sessionPerm[sessionScopeKey(sessionID, key)] = scope
 		p.mu.Unlock()
 	case "workspace":
-		wp := p.workspacePermPath()
+		wp := p.workspacePermPathFor(cwd)
 		if wp == "" {
 			return
 		}
@@ -338,6 +359,9 @@ type ApprovalRequest struct {
 	Detail        string
 	DefaultDeny   bool // dangerous/forbidden operation: the UI selects deny by default
 	AllowRemember bool // whether session/workspace/always remember choices are offered
+	// CallID is the tool call id associated with this approval (empty for
+	// shell commands outside a traced tool call).
+	CallID string
 }
 
 // ApprovalDecision is the approval result with a memory scope (scope: once/session/workspace/always).

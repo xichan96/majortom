@@ -7,13 +7,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 )
 
 // SessionLog manages the Markdown log file of the current session; structured history is persisted by adapters/store.
+// mu guards the writer: a turn goroutine appends entries while a closing runtime
+// flushes the file, so Write / Switch / Close must not race.
 type SessionLog struct {
+	mu  sync.Mutex
 	f   *os.File
 	w   *bufio.Writer
 	dir string
@@ -44,18 +48,26 @@ func (s *SessionLog) ID() string {
 	if s == nil {
 		return ""
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.id
 }
 
 // SaveHistory writes the structured conversation history to <sessions>/<id>.json.
 func (s *SessionLog) SaveHistory(history []Msg) {
-	if s == nil || s.dir == "" || s.id == "" {
+	if s == nil {
 		return
 	}
-	root := filepath.Dir(s.dir)
-	data, err := store.LoadSession(root, s.id)
+	s.mu.Lock()
+	dir, id := s.dir, s.id
+	s.mu.Unlock()
+	if dir == "" || id == "" {
+		return
+	}
+	root := filepath.Dir(dir)
+	data, err := store.LoadSession(root, id)
 	if err != nil {
-		data = SessionData{ID: s.id}
+		data = SessionData{ID: id}
 	}
 	data.Messages = append([]Msg(nil), history...)
 	_ = store.SaveSession(root, data)
@@ -63,11 +75,17 @@ func (s *SessionLog) SaveHistory(history []Msg) {
 
 // SaveGoal persists the goal/plan state of the current session (keeping the existing message history).
 func (s *SessionLog) SaveGoal(goal *GoalState) {
-	if s == nil || s.dir == "" || s.id == "" {
+	if s == nil {
 		return
 	}
-	root := filepath.Dir(s.dir)
-	_ = store.SaveSessionGoal(root, s.id, goal)
+	s.mu.Lock()
+	dir, id := s.dir, s.id
+	s.mu.Unlock()
+	if dir == "" || id == "" {
+		return
+	}
+	root := filepath.Dir(dir)
+	_ = store.SaveSessionGoal(root, id, goal)
 }
 
 // Switch switches to an existing session (appending to its Markdown log).
@@ -83,6 +101,8 @@ func (s *SessionLog) Switch(st *store.Store, id string) error {
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.w != nil {
 		_ = s.w.Flush()
 	}
@@ -99,7 +119,12 @@ func (s *SessionLog) Switch(st *store.Store, id string) error {
 
 // Write appends one entry.
 func (s *SessionLog) Write(role, content string) {
-	if s == nil || s.w == nil || strings.TrimSpace(content) == "" {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.w == nil || strings.TrimSpace(content) == "" {
 		return
 	}
 	_, _ = fmt.Fprintf(s.w, "## %s\n\n%s\n\n", role, content)
@@ -110,6 +135,8 @@ func (s *SessionLog) Close() {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.w != nil {
 		_ = s.w.Flush()
 		s.w = nil
@@ -158,6 +185,9 @@ func (rt *Runtime) ResumeSession(id string) (SessionData, error) {
 	if rt.Goal != nil {
 		rt.Goal.Load(data.Goal)
 	}
+	if strings.TrimSpace(data.Workspace) != "" {
+		rt.restoreStoredWorkspace(data.Workspace)
+	}
 	return data, nil
 }
 
@@ -179,6 +209,22 @@ func LoadSession(st *store.Store, id string) (SessionData, error) {
 		return SessionData{}, errors.New("note store not initialized")
 	}
 	return store.LoadSession(st.Dir, id)
+}
+
+// DeleteSession removes a session and its persisted history (JSON history + Markdown log).
+func DeleteSession(st *store.Store, id string) error {
+	if st == nil {
+		return errors.New("note store not initialized")
+	}
+	return store.DeleteSession(st.Dir, id)
+}
+
+// RenameSession sets (or clears, with an empty title) the user-visible session title.
+func RenameSession(st *store.Store, id, title string) (string, error) {
+	if st == nil {
+		return "", errors.New("note store not initialized")
+	}
+	return store.RenameSession(st.Dir, id, title)
 }
 
 // FormatSessionList formats the session list.

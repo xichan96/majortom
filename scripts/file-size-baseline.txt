@@ -10,7 +10,6 @@
 #   * Never raise a ceiling and never add a new entry to accept a violation.
 #   * When you split a file below 800 lines, delete its line here.
 #   * When the file shrinks, lower its ceiling in the same commit.
-1803 tui/model.go
-1182 tui/render.go
-1011 tui/remote.go
-930 internal/app/agent/telemetry/telemetry.go
+1168 tui/render.go
+1008 tui/remote.go
+521 internal/app/agent/telemetry/telemetry.go

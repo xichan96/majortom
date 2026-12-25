@@ -19,22 +19,25 @@ func TestInitPromptAndTarget(t *testing.T) {
 	}
 	rt := &Runtime{ConfigPath: filepath.Join(cfgDir, "ops.toml"), Workspace: ws}
 
-	wantAgents := filepath.Join(repo, "AGENTS.md")
+	wantAgents := filepath.Join(repo, ".mjt", "AGENTS.md")
 	if got := rt.InitTarget(); got != wantAgents {
 		t.Fatalf("InitTarget() = %q, want %q", got, wantAgents)
 	}
 	prompt := rt.InitPrompt()
-	if !strings.Contains(prompt, "AGENTS.md") || !strings.Contains(prompt, "does not exist yet") {
+	if !strings.Contains(prompt, ".mjt/AGENTS.md") || !strings.Contains(prompt, "does not exist yet") {
 		t.Fatalf("unexpected init prompt:\n%s", prompt)
 	}
-	if strings.Contains(prompt, filepath.ToSlash(ws)+"/AGENTS.md") && !strings.Contains(prompt, filepath.ToSlash(wantAgents)) {
-		t.Fatalf("target should resolve to project root:\n%s", prompt)
+	if strings.Contains(prompt, filepath.ToSlash(repo)+"/AGENTS.md") {
+		t.Fatalf("target should live inside .mjt/, not at the project root:\n%s", prompt)
 	}
 	if rt.InitNotice() == "" {
 		t.Fatal("expected untrusted notice")
 	}
 
-	// Rewriting an existing AGENTS.md updates it in place
+	// Rewriting an existing .mjt/AGENTS.md updates it in place
+	if err := os.MkdirAll(filepath.Dir(wantAgents), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(wantAgents, []byte("# agents\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

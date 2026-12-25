@@ -14,7 +14,7 @@ const HomeDirName = ".majortom"
 const globalRulesTemplate = `# 全局规则
 
 在此写入对所有项目生效的指令与偏好。
-项目级规则放在项目根目录的 AGENTS.md（可在交互界面执行 /init 生成）。
+项目级规则放在项目根目录的 .mjt/AGENTS.md（可在交互界面执行 /init 生成）。
 `
 
 // MajortomHome 返回 majortom 主目录：MAJORTOM_HOME 环境变量优先，

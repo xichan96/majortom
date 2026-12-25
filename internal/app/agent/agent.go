@@ -52,10 +52,15 @@ type (
 	Agent            = core.Agent
 	SessionLog       = core.SessionLog
 	GoalManager      = core.GoalManager
+	// Live trace stream (docs/internals/inspector.md §4.3).
+	TraceHub        = core.TraceHub
+	TraceSubscriber = core.TraceSubscriber
+	ActiveTurn      = core.ActiveTurn
 )
 
 var (
 	NewRuntime           = core.NewRuntime
+	NewSessionRuntime    = core.NewSessionRuntime
 	DefaultConfigPath    = core.DefaultConfigPath
 	DefaultDataDir       = core.DefaultDataDir
 	LoadConfig           = core.LoadConfig
@@ -67,6 +72,8 @@ var (
 	NewEmptySession      = core.NewEmptySession
 	ListSessions         = core.ListSessions
 	LoadSession          = core.LoadSession
+	DeleteSession        = core.DeleteSession
+	RenameSession        = core.RenameSession
 	FormatSessionList    = core.FormatSessionList
 	ResolveSessionRef    = core.ResolveSessionRef
 	SummarizeToolCall    = core.SummarizeToolCall
@@ -150,14 +157,19 @@ var (
 	SetProjectTrust          = instructions.SetProjectTrust
 	BuildInstructions        = instructions.BuildInstructions
 	FormatInstructionSummary = instructions.FormatInstructionSummary
+	GlobalRulesPath          = instructions.GlobalRulesPath
+	SaveGlobalRules          = instructions.SaveGlobalRules
+	RoleRolesDirFor          = role.RolesDirFor
+	ValidRoleName            = role.ValidName
 )
 
 // ---- note store ----
 
 var (
-	NewStore       = store.NewStore
-	FormatNoteList = store.FormatNoteList
-	AuditPathFor   = audit.AuditPathFor
+	NewStore           = store.NewStore
+	FormatNoteList     = store.FormatNoteList
+	AuditPathFor       = audit.AuditPathFor
+	ErrSessionNotFound = store.ErrSessionNotFound
 )
 
 // ---- tools ----

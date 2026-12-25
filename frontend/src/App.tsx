@@ -1,51 +1,43 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createSession, fetchHistory, fetchSessions } from './api'
+import { Activity, Check, Circle, CircleAlert, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Target } from 'lucide-react'
+import { createSession, deleteSession, fetchHistory, fetchSessions, renameSession } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
 import { Markdown } from './components/Markdown'
 import { QuestionCard } from './components/QuestionCard'
-import { ToolCard } from './components/ToolCard'
+import { SessionItem, sessionTitle } from './components/SessionItem'
+import { SettingsModal } from './components/settings/SettingsModal'
+import { ToolGroup } from './components/ToolGroup'
+import { UsageBadge } from './components/UsageBadge'
+import { mapHistory } from './history'
+import { groupTimeline } from './toolGroups'
+import { InspectorPanel } from './inspector/InspectorPanel'
+import { InspectorResizer } from './inspector/InspectorResizer'
+import { resizerEnabled } from './inspector/breakpoints'
+import { toolIndexKey, type ToolIndex, type ToolIndexEntry } from './inspector/model'
+import { useInspector } from './inspector/useInspector'
+import { useInspectorLayout } from './inspector/useInspectorLayout'
+import type { LiveRow, TraceMessage, TraceSubscribed } from './inspector/types'
 import type {
-  AgentTask, ApprovalReq, Attachment, GoalState, Item, QueueItem, QuestionReq, RawMsg, Ready, SessionMeta,
+  ApprovalReq, Attachment, GoalState, Item, QueueItem, QuestionReq, Ready, SessionMeta,
 } from './types'
 
 let seq = 0
 const uid = () => `m${Date.now()}_${++seq}`
 
-function formatTime(s?: string): string {
-  if (!s) return ''
-  const d = new Date(s)
-  if (Number.isNaN(d.getTime())) return s.slice(0, 10)
-  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+// isSteerableChat mirrors the server rule: plain chat can be injected into a
+// running turn; "!", "/" commands and "@role" need a turn boundary.
+const isSteerableChat = (text: string) => {
+  if (text.startsWith('@') || text.startsWith('!')) return false
+  return !text.startsWith('/') || text.startsWith('/dev')
 }
 
-function mapHistory(raw: RawMsg[]): Item[] {
-  const out: Item[] = []
-  const toolIndex = new Map<string, number>()
-  for (const m of raw) {
-    const role = m.Role || m.role || ''
-    const content = m.Content ?? m.content ?? ''
-    if (role === 'user') {
-      out.push({ kind: 'user', id: uid(), content, attachments: m.Attachments })
-    } else if (role === 'assistant') {
-      if (content) out.push({ kind: 'assistant', id: uid(), content })
-      for (const tc of m.ToolCalls || []) {
-        const id = tc.ID || uid()
-        const args = typeof tc.Arguments === 'string' ? tc.Arguments : JSON.stringify(tc.Arguments || {})
-        toolIndex.set(id, out.length)
-        out.push({ kind: 'tool', id, name: tc.Name || 'tool', summary: args, status: 'completed' })
-      }
-    } else if (role === 'tool') {
-      const id = m.ToolCallID || ''
-      const idx = toolIndex.get(id)
-      if (idx !== undefined && out[idx]?.kind === 'tool') {
-        out[idx] = { kind: 'tool', id, name: m.ToolName || (out[idx] as { name?: string }).name || 'tool', summary: (out[idx] as { summary?: string }).summary, content, status: m.IsError ? 'failed' : 'completed' }
-      } else {
-        out.push({ kind: 'tool', id: id || uid(), name: m.ToolName || 'tool', summary: '', content, status: m.IsError ? 'failed' : 'completed' })
-      }
-    }
-  }
-  return out
+/** 计划步骤状态图标：全部走 Lucide 线性描边，颜色跟随所在步骤状态。 */
+function PlanStepIcon({ status }: { status?: string }) {
+  if (status === 'completed') return <Check />
+  if (status === 'in_progress') return <LoaderCircle className="plan-step-spin" />
+  if (status === 'blocked') return <CircleAlert />
+  return <Circle />
 }
 
 const STARTERS = [
@@ -62,6 +54,11 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [sid, setSid] = useState('')
   const [drawer, setDrawer] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('majortom_sidebar_collapsed') === '1' } catch { return false }
+  })
+  const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 860px)').matches : false))
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
   const [conn, setConn] = useState<'connecting' | 'open' | 'reconnecting'>('connecting')
   const [ready, setReady] = useState<Ready | null>(null)
@@ -71,11 +68,14 @@ export default function App() {
   const [questions, setQuestions] = useState<QuestionReq[]>([])
   const [goal, setGoal] = useState<GoalState | null>(null)
   const [queue, setQueue] = useState<QueueItem[]>([])
-  const [agents, setAgents] = useState<AgentTask[]>([])
-  const [agentsOpen, setAgentsOpen] = useState(false)
   const [toasts, setToasts] = useState<{ id: number; text: string; error?: boolean }[]>([])
+  // 工具索引独立于 timeline：按 `${turnId}:${callId}` 建 Map，assistant_delta 不触发重算
+  const [toolIndex, setToolIndex] = useState<ToolIndex>(() => new Map())
 
   const wsRef = useRef<WebSocket | null>(null)
+  /** 记录已发送 subscribe_trace 的 WebSocket 实例：ready 每回合都会来一次，
+   *  但连接级订阅跨回合持续，只需在每个新连接上订阅一次，避免每回合重建 epoch。 */
+  const subscribedSocketRef = useRef<WebSocket | null>(null)
   const sidRef = useRef('')
   const streamingRef = useRef(false)
   const queueRef = useRef<QueueItem[]>([])
@@ -88,12 +88,37 @@ export default function App() {
   const handlerRef = useRef<(m: Record<string, unknown>) => void>(() => {})
   const connectSocketRef = useRef<(id: string) => void>(() => {})
   const toastSeq = useRef(0)
+  const inspectorLayout = useInspectorLayout()
+  const inspector = useInspector({ sessionId: sid, toolIndex, enabled: inspectorLayout.prefs.open })
+  const inspectorRef = useRef(inspector)
+  inspectorRef.current = inspector
 
   const toast = useCallback((text: string, error = false) => {
     const id = ++toastSeq.current
     setToasts((prev) => [...prev, { id, text, error }])
     window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3200)
   }, [])
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 860px)')
+    const onChange = () => setIsMobile(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  const sidebarOpen = isMobile ? drawer : !sidebarCollapsed
+  const sidebarToggleLabel = sidebarOpen ? '收起会话列表' : '展开会话列表'
+  const toggleSidebar = () => {
+    if (isMobile) {
+      setDrawer((v) => !v)
+      return
+    }
+    setSidebarCollapsed((v) => {
+      const next = !v
+      try { localStorage.setItem('majortom_sidebar_collapsed', next ? '1' : '0') } catch { /* ignore */ }
+      return next
+    })
+  }
 
   const setStreamingBoth = (v: boolean) => { streamingRef.current = v; setStreaming(v) }
 
@@ -124,7 +149,10 @@ export default function App() {
   }, [transmit])
 
   const handleSend = useCallback((text: string, attachments: Attachment[]) => {
-    if (streamingRef.current) {
+    // While a turn is streaming, plain chat is sent right away so the server
+    // can inject it into the running turn (mid-turn steering); commands, shell
+    // and @role switches still wait in the local queue for the turn to finish.
+    if (streamingRef.current && !isSteerableChat(text)) {
       const item: QueueItem = { id: uid(), text, attachments }
       queueRef.current = [...queueRef.current, item]
       setQueue(queueRef.current)
@@ -152,6 +180,22 @@ export default function App() {
       setStreamingBoth(false)
       setTimeline((prev) => prev.map((it) => (it.kind === 'assistant' && it.streaming ? { ...it, streaming: false } : it)))
       void refreshSessions()
+      // Inspector：ready 后订阅该会话的 trace 广播（连接级订阅，跨回合持续）。
+      // ready 在每回合结束也会重发；同一条连接只订阅一次。
+      const ws = wsRef.current
+      if (ws && subscribedSocketRef.current !== ws) {
+        try {
+          ws.send(JSON.stringify({ type: 'subscribe_trace' }))
+          subscribedSocketRef.current = ws
+        } catch { /* ignore */ }
+      }
+    } else if (type === 'trace_subscribed') {
+      inspectorRef.current.handleTraceSubscribed(m as unknown as TraceSubscribed)
+      void inspectorRef.current.refreshToolIndex().then((index) => {
+        if (index.size > 0) setToolIndex(index)
+      })
+    } else if (type === 'trace' || type === 'turn_started') {
+      inspectorRef.current.handleTraceMessage(m as unknown as TraceMessage)
     } else if (type === 'event') {
       const kind = String(m.kind || '')
       const content = String(m.content || '')
@@ -174,16 +218,65 @@ export default function App() {
       } else if (kind === 'notice') {
         setTimeline((prev) => [...prev, { kind: 'notice', id: uid(), content }])
       } else if (kind === 'tool_call') {
-        setTimeline((prev) => [...prev, { kind: 'tool', id: String(m.tool_call_id || uid()), name: String(m.tool_name || 'tool'), summary: String(m.summary || ''), status: 'running' }])
+        const callId = String(m.tool_call_id || uid())
+        const turnId = typeof m.turn_id === 'string' ? m.turn_id : undefined
+        const args = typeof m.args === 'string' ? m.args : undefined
+        const name = String(m.tool_name || 'tool')
+        setTimeline((prev) => [...prev, {
+          kind: 'tool', id: callId, name,
+          summary: String(m.summary || ''), args,
+          status: 'running', startedAt: Date.now(), turnId,
+        }])
+        if (turnId) {
+          setToolIndex((prev) => {
+            const next = new Map(prev)
+            next.set(toolIndexKey(turnId, callId), { name, args, summary: String(m.summary || ''), status: 'running', startedAt: Date.now() })
+            return next
+          })
+          const live: LiveRow = {
+            turnId, kind: 'tool', key: callId, name,
+            tsUs: Math.round(Date.now() * 1000), status: 'running', args, provisional: true,
+          }
+          inspectorRef.current.pushLive(live)
+        }
       } else if (kind === 'tool_result') {
         const id = String(m.tool_call_id || '')
         const isErr = Boolean(m.is_error)
+        const turnId = typeof m.turn_id === 'string' ? m.turn_id : undefined
+        if (turnId) {
+          setToolIndex((prev) => {
+            const next = new Map(prev)
+            const key = toolIndexKey(turnId, id)
+            const prevEntry: ToolIndexEntry = next.get(key) ?? {}
+            next.set(key, {
+              ...prevEntry,
+              name: String(m.tool_name || prevEntry.name || 'tool'),
+              summary: String(m.summary || prevEntry.summary || ''),
+              content,
+              status: isErr ? 'failed' : 'completed',
+              endedAt: Date.now(),
+            })
+            return next
+          })
+          inspectorRef.current.pushLive({
+            turnId, kind: 'tool', key: id, name: String(m.tool_name || 'tool'),
+            tsUs: Math.round(Date.now() * 1000), status: isErr ? 'error' : 'ok',
+            content, provisional: true,
+          })
+        }
         setTimeline((prev) => {
           let found = false
           const next = prev.map((it) => {
             if (it.kind === 'tool' && it.id === id) {
               found = true
-              return { ...it, name: String(m.tool_name || it.name), summary: String(m.summary || it.summary || ''), content, status: isErr ? 'failed' : 'completed' } as Item
+              return {
+                ...it,
+                name: String(m.tool_name || it.name),
+                summary: String(m.summary || it.summary || ''),
+                content,
+                status: isErr ? 'failed' : 'completed',
+                endedAt: Date.now(),
+              } as Item
             }
             return it
           })
@@ -210,12 +303,30 @@ export default function App() {
       setTimeline((prev) => prev.map((it) => (it.kind === 'assistant' && it.streaming ? { ...it, streaming: false } : it)))
       void refreshSessions()
       drainQueue()
+      // Inspector：done 不立刻取消 running 行，等 turn end summary（有界超时兜底）
+      inspectorRef.current.handleDone(typeof m.turn_id === 'string' ? m.turn_id : undefined)
     } else if (type === 'approval_request') {
       setApprovals((prev) => [...prev, m as unknown as ApprovalReq])
+      const turnId = typeof m.turn_id === 'string' ? m.turn_id : undefined
+      if (turnId) {
+        const callId = typeof m.call_id === 'string' && m.call_id ? m.call_id : ''
+        inspectorRef.current.pushLive({
+          turnId, kind: 'approval',
+          key: callId || String(m.request_id || uid()),
+          name: String(m.title || 'Approval'), tsUs: Math.round(Date.now() * 1000),
+          status: 'running', provisional: true,
+        })
+      }
     } else if (type === 'question_request') {
       setQuestions((prev) => [...prev, m as unknown as QuestionReq])
-    } else if (type === 'agents') {
-      setAgents((m.tasks as AgentTask[]) || [])
+      const turnId = typeof m.turn_id === 'string' ? m.turn_id : undefined
+      if (turnId) {
+        inspectorRef.current.pushLive({
+          turnId, kind: 'approval', key: String(m.request_id || uid()),
+          name: 'Question', tsUs: Math.round(Date.now() * 1000),
+          status: 'running', provisional: true,
+        })
+      }
     }
   }
 
@@ -239,6 +350,8 @@ export default function App() {
       if (manualCloseRef.current) return
       setConn('reconnecting')
       setStreamingBoth(false)
+      // WS 断开：立即把 running 行标为未完成，重连后由 ready 流程刷新 / 快照恢复
+      inspectorRef.current.handleSocketClosed()
       const delay = Math.min(15000, 1000 * Math.pow(2, retryRef.current++))
       timerRef.current = window.setTimeout(() => connectSocketRef.current(sidRef.current), delay)
     }
@@ -254,7 +367,20 @@ export default function App() {
     stickRef.current = true
     try {
       const { messages } = await fetchHistory(id)
-      if (sidRef.current === id) setTimeline(mapHistory(messages))
+      if (sidRef.current === id) {
+        const items = mapHistory(messages)
+        setTimeline(items)
+        // 工具索引：只收带 turnId 的条目（旧历史没有 turn_id，不猜测归属）
+        const index: ToolIndex = new Map()
+        for (const it of items) {
+          if (it.kind !== 'tool' || !it.turnId) continue
+          index.set(toolIndexKey(it.turnId, it.id), {
+            name: it.name, args: it.args, content: it.content, summary: it.summary,
+            status: it.status, startedAt: it.startedAt, endedAt: it.endedAt,
+          })
+        }
+        setToolIndex(index)
+      }
     } catch { /* ignore */ }
     connectSocketRef.current(id)
   }, [])
@@ -290,17 +416,36 @@ export default function App() {
   }, [timeline, streaming])
 
   useEffect(() => {
-    const title = sessions.find((s) => s.ID === sid)?.Preview || (sid ? `会话 ${sid}` : '新会话')
-    document.title = `majortom · ${title}`
+    const title = sessions.find((s) => s.ID === sid)
+    const label = title ? sessionTitle(title) : ''
+    document.title = `majortom · ${label || (sid ? `会话 ${sid}` : '新会话')}`
   }, [sessions, sid])
+
+  // ⌘/Ctrl + , 打开设置（方案 C 居中模态）；Esc 的关闭由模态自己处理。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+        e.preventDefault()
+        setSettingsOpen((v) => !v)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
 
   const filteredSessions = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return sessions
-    return sessions.filter((s) => `${s.ID} ${s.Preview}`.toLowerCase().includes(q))
+    return sessions.filter((s) => `${s.ID} ${s.Title || ''} ${s.Preview}`.toLowerCase().includes(q))
   }, [sessions, search])
 
-  const curTitle = sessions.find((s) => s.ID === sid)?.Preview || (sid ? `会话 ${sid}` : '新会话')
+  const curSession = sessions.find((s) => s.ID === sid)
+  const curTitle = curSession ? sessionTitle(curSession) : (sid ? `会话 ${sid}` : '新会话')
+  const nodes = useMemo(() => groupTimeline(timeline), [timeline])
+  // 轮次还在进行时，最后一段工具轨迹保持「执行中」：工具间隙（等模型下一步）也不折叠，
+  // 直到 done / ready 结束本轮才收起。
+  const lastNode = nodes[nodes.length - 1]
+  const liveToolsKey = streaming && lastNode?.type === 'tools' ? lastNode.key : ''
 
   const respondApproval = (requestId: string, allowed: boolean, scope: 'once' | 'session' | 'always') => {
     wsRef.current?.send(JSON.stringify({ type: 'approval_response', request_id: requestId, decision: { allowed, scope: allowed ? scope : 'once' } }))
@@ -318,61 +463,94 @@ export default function App() {
       await connectSession(id)
     } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
   }
+  // 删除会话记录（确认步骤在「⋯」菜单里完成，见 SessionItem）。
+  const removeSession = async (id: string) => {
+    try {
+      await deleteSession(id)
+      toast('已删除会话记录')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), true)
+      return
+    }
+    let remaining: SessionMeta[] = []
+    try { remaining = await fetchSessions(); setSessions(remaining) } catch { /* ignore */ }
+    if (id !== sidRef.current) return
+    // 删掉的是当前会话：切到最新的剩余会话，没有就新建一个。
+    try {
+      const target = remaining[0]?.ID || (await createSession())
+      if (target) await connectSession(target)
+    } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
+  }
+  // 重命名会话：空标题清空自定义名称，列表回退到派生预览。
+  const renameSessionById = async (id: string, title: string) => {
+    try {
+      const saved = await renameSession(id, title)
+      setSessions((prev) => prev.map((s) => (s.ID === id ? { ...s, Title: saved } : s)))
+      toast(saved ? '已重命名会话' : '已恢复默认名称')
+    } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
+  }
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
     setTheme(next)
     document.documentElement.dataset.theme = next
     localStorage.setItem('majortom_theme', next)
   }
-  const openAgents = () => {
-    const next = !agentsOpen
-    setAgentsOpen(next)
-    if (next) wsRef.current?.send(JSON.stringify({ type: 'agents_list' }))
-  }
-  const cancelAgent = (taskId: string) => { wsRef.current?.send(JSON.stringify({ type: 'agents_cancel', task_id: taskId })) }
-
-  const usageText = useMemo(() => {
-    if (!ready) return ''
-    const parts: string[] = []
-    if (ready.context_window) parts.push(`ctx ${Math.round(((ready.context_tokens || 0) / ready.context_window) * 100)}%`)
-    const total = (ready.prompt_tokens || 0) + (ready.completion_tokens || 0)
-    if (total) parts.push(`${total} tok`)
-    if (ready.cost_usd && ready.cost_usd > 0) parts.push(`$${ready.cost_usd.toFixed(4)}`)
-    return parts.join(' · ')
+  const usageBadge = useMemo(() => {
+    if (!ready) return null
+    const tokens = (ready.prompt_tokens || 0) + (ready.completion_tokens || 0)
+    if (tokens <= 0) return null
+    return {
+      tokens,
+      promptTokens: ready.prompt_tokens ?? null,
+      completionTokens: ready.completion_tokens ?? null,
+      costUsd: ready.cost_usd ?? null,
+    }
   }, [ready])
+  const contextText = ready?.context_window
+    ? `ctx ${Math.round(((ready.context_tokens || 0) / ready.context_window) * 100)}%`
+    : ''
 
-  const runningAgents = ready?.agents_running || agents.filter((a) => a.status === 'running').length
   const showPlan = goal && goal.goal && !['completed', 'cancelled'].includes(goal.status || '')
 
   return (
-    <div className={`agent-page${drawer ? ' drawer-open' : ''}`}>
+    <div className={`agent-page${drawer ? ' drawer-open' : ''}${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       <div className={`sidebar-backdrop${drawer ? ' show' : ''}`} onClick={() => setDrawer(false)} />
       <aside className="agent-sidebar">
         <div className="agent-sidebar-head">
           <span className="agent-sidebar-title">智能体会话</span>
-          <button type="button" className="btn btn-solid btn-sm" onClick={newSession}>＋ 新会话</button>
+          <button type="button" className="btn btn-solid btn-sm" onClick={newSession}><Plus /> 新会话</button>
         </div>
         <div className="agent-sidebar-search">
-          <span className="search-icon">⌕</span>
+          <span className="search-icon"><Search /></span>
           <input type="search" placeholder="搜索会话…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <div className="agent-sidebar-list">
           {filteredSessions.length === 0 && <div className="sidebar-empty">暂无历史会话</div>}
-          {filteredSessions.map((s) => {
-            const id = s.ID || ''
-            return (
-              <button type="button" key={id} className={`session-item${id === sid ? ' active' : ''}`} onClick={() => { setDrawer(false); void connectSession(id) }}>
-                <span className="s-preview">{s.Preview || '（无预览）'}</span>
-                <span className="s-meta"><span>{formatTime(s.Updated)}</span><span>{s.Turns || 0} 轮</span></span>
-              </button>
-            )
-          })}
+          {filteredSessions.map((s) => (
+            <SessionItem
+              key={s.ID || ''}
+              s={s}
+              active={(s.ID || '') === sid}
+              onOpen={(id) => { setDrawer(false); void connectSession(id) }}
+              onRename={(id, title) => void renameSessionById(id, title)}
+              onDelete={(id) => void removeSession(id)}
+            />
+          ))}
         </div>
       </aside>
 
       <main className="agent-main">
         <header className="agent-titlebar">
-          <button type="button" className="icon-btn mobile-only" aria-label="会话列表" onClick={() => setDrawer((v) => !v)}>☰</button>
+          <button
+            type="button"
+            className="icon-btn sidebar-toggle"
+            title={sidebarToggleLabel}
+            aria-label={sidebarToggleLabel}
+            aria-expanded={sidebarOpen}
+            onClick={toggleSidebar}
+          >
+            {sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
+          </button>
           <div className="agent-title-copy">
             <div className="eyebrow"><span className="logo-dot" /> majortom 智能体</div>
             <h1>{curTitle}</h1>
@@ -384,136 +562,157 @@ export default function App() {
           {(ready?.plan_mode || showPlan) && (
             <span className="chip chip-mint">计划模式{goal?.goal ? ` · ${goal.goal.slice(0, 16)}` : ''}</span>
           )}
-          {usageText && <span className="chip chip-usage" title={ready?.usage || ''}>{usageText}</span>}
-          <button type="button" className="icon-btn" title="子代理任务" onClick={openAgents}>
-            ◈{runningAgents > 0 && <span className="badge">{runningAgents}</span>}
+          {contextText && <span className="chip chip-usage" title={ready?.usage || ''}>{contextText}</span>}
+          <UsageBadge usage={usageBadge} />
+          <button
+            type="button"
+            className="icon-btn insp-toggle"
+            title="工具调用检查器"
+            aria-label="工具调用检查器"
+            aria-pressed={inspectorLayout.prefs.open}
+            onClick={inspectorLayout.toggleOpen}
+          >
+            <Activity />
           </button>
-          <button type="button" className="icon-btn" title="切换主题" onClick={toggleTheme}>{theme === 'dark' ? '☀' : '☾'}</button>
+          <button type="button" className="icon-btn" title="设置（⌘/Ctrl + ,）" aria-label="设置" onClick={() => setSettingsOpen(true)}><Settings /></button>
+          <button type="button" className="icon-btn" title="切换主题" aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'} onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}</button>
         </header>
 
-        <section
-          className="agent-messages"
-          ref={messagesRef}
-          onScroll={(e) => { const el = e.currentTarget; stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90 }}
-          onClick={(e) => {
-            const btn = (e.target as HTMLElement).closest('[data-copy-code]') as HTMLButtonElement | null
-            if (!btn) return
-            const code = btn.closest('.codeblock')?.querySelector('pre')?.textContent || ''
-            void navigator.clipboard?.writeText(code).then(() => toast('已复制代码'))
-          }}
-        >
-          {timeline.length === 0 && (
-            <div className="agent-empty">
-              <strong>欢迎使用 majortom 智能体</strong>
-              <p>输入任务开始对话；支持 / 斜杠命令与技能、@ 角色切换、! 直接执行本地 shell，以及图片附件。</p>
-              <div className="starters">
-                {STARTERS.map((s) => (
-                  <button type="button" key={s} className="starter" onClick={() => handleSend(s, [])}>{s}</button>
-                ))}
-              </div>
-            </div>
-          )}
-          {timeline.map((it) => {
-            if (it.kind === 'user') {
-              return (
-                <div className="agent-row agent-row-user" key={it.id}>
-                  <span className="agent-row-label">你</span>
-                  <div className="bubble">
-                    {it.content}
-                    {it.attachments && it.attachments.length > 0 && (
-                      <div className="msg-attachments">
-                        {it.attachments.map((a, i) => <img key={i} src={`data:${a.mime_type};base64,${a.data}`} alt="附件" />)}
-                      </div>
-                    )}
+        <div className={`agent-content ${inspectorLayout.classes}`} ref={inspectorLayout.contentRef}>
+          <div className="agent-chat">
+            <section
+              className="agent-messages"
+              ref={messagesRef}
+              onScroll={(e) => { const el = e.currentTarget; stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90 }}
+              onClick={(e) => {
+                const btn = (e.target as HTMLElement).closest('[data-copy-code]') as HTMLButtonElement | null
+                if (!btn) return
+                const code = btn.closest('.codeblock')?.querySelector('pre')?.textContent || ''
+                void navigator.clipboard?.writeText(code).then(() => toast('已复制代码'))
+              }}
+            >
+              {timeline.length === 0 && (
+                <div className="agent-empty">
+                  <strong>欢迎使用 majortom 智能体</strong>
+                  <p>输入任务开始对话；支持 / 斜杠命令与技能、@ 角色切换、! 直接执行本地 shell，以及图片附件。</p>
+                  <div className="starters">
+                    {STARTERS.map((s) => (
+                      <button type="button" key={s} className="starter" onClick={() => handleSend(s, [])}>{s}</button>
+                    ))}
                   </div>
                 </div>
-              )
-            }
-            if (it.kind === 'assistant') {
-              return (
-                <div className="agent-row agent-row-agent" key={it.id}>
-                  <span className="agent-row-label">智能体</span>
-                  <div className={`bubble${it.streaming ? ' streaming' : ''}`}><Markdown content={it.content} /></div>
-                </div>
-              )
-            }
-            if (it.kind === 'tool') {
-              return <ToolCard key={it.id} name={it.name} summary={it.summary} content={it.content} status={it.status} />
-            }
-            return <div key={it.id} className={`notice${it.error ? ' error' : ''}`}>{it.content}</div>
-          })}
-        </section>
-
-        <section className="agent-pending">
-          {showPlan && goal && (
-            <div className="plan-card">
-              <div className="plan-head">◆ 目标：{goal.goal} <span className="chip">{goal.status || 'planning'}</span>
-                {goal.budget_steps ? <span className="chip">预算 {goal.used_steps || 0}/{goal.budget_steps}</span> : null}
-              </div>
-              {goal.steps && goal.steps.length > 0 && (
-                <div className="plan-steps">
-                  {goal.steps.map((st, i) => (
-                    <div key={i} className={`plan-step${st.status === 'completed' ? ' done' : st.status === 'blocked' ? ' blocked' : ''}`}>
-                      <span>{st.status === 'completed' ? '✓' : st.status === 'in_progress' ? '↻' : st.status === 'blocked' ? '!' : '○'}</span>
-                      <span>{st.title}{st.detail ? ` — ${st.detail}` : ''}</span>
+              )}
+              {nodes.map((node) => {
+                if (node.type === 'tools') {
+                  return <ToolGroup key={node.key} tools={node.tools} live={node.key === liveToolsKey} />
+                }
+                const it = node.item
+                if (it.kind === 'user') {
+                  return (
+                    <div className="agent-row agent-row-user" key={it.id}>
+                      <span className="agent-row-label">你</span>
+                      <div className="bubble">
+                        {it.content}
+                        {it.attachments && it.attachments.length > 0 && (
+                          <div className="msg-attachments">
+                            {it.attachments.map((a, i) => <img key={i} src={`data:${a.mime_type};base64,${a.data}`} alt="附件" />)}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  ))}
-                </div>
-              )}
-              {(goal.status === 'awaiting_approval' || goal.status === 'planning' || goal.status === 'blocked') && (
-                <div className="plan-actions">
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => handleCommand('/plan cancel')}>取消计划</button>
-                  <button type="button" className="btn btn-sm btn-solid" onClick={() => handleCommand('/plan approve')}>批准并执行</button>
-                </div>
-              )}
-            </div>
-          )}
-          <div className="agent-approvals">
-            {approvals.map((a) => <ApprovalCard key={a.request_id} approval={a} onRespond={respondApproval} />)}
-          </div>
-          <div className="agent-approvals">
-            {questions.map((q) => <QuestionCard key={q.request_id} question={q} onSubmit={respondQuestion} />)}
-          </div>
-        </section>
+                  )
+                }
+                if (it.kind === 'assistant') {
+                  return (
+                    <div className="agent-row agent-row-agent" key={it.id}>
+                      <span className="agent-row-label">智能体</span>
+                      <div className={`bubble${it.streaming ? ' streaming' : ''}`}><Markdown content={it.content} /></div>
+                    </div>
+                  )
+                }
+                return <div key={it.id} className={`notice${it.error ? ' error' : ''}`}>{it.content}</div>
+              })}
+            </section>
 
-        <Composer
-          disabled={!sid}
-          streaming={streaming}
-          ready={ready}
-          queue={queue}
-          onSend={handleSend}
-          onStop={stop}
-          onCommand={handleCommand}
-          onRemoveQueued={(id) => { queueRef.current = queueRef.current.filter((q) => q.id !== id); setQueue(queueRef.current) }}
-        />
+            <section className="agent-pending">
+              {showPlan && goal && (
+                <div className="plan-card">
+                  <div className="plan-head"><Target className="plan-target-icon" /> 目标：{goal.goal} <span className="chip">{goal.status || 'planning'}</span>
+                    {goal.budget_steps ? <span className="chip">预算 {goal.used_steps || 0}/{goal.budget_steps}</span> : null}
+                  </div>
+                  {goal.steps && goal.steps.length > 0 && (
+                    <div className="plan-steps">
+                      {goal.steps.map((st, i) => (
+                        <div key={i} className={`plan-step${st.status === 'completed' ? ' done' : st.status === 'blocked' ? ' blocked' : ''}`}>
+                          <span className="plan-step-icon"><PlanStepIcon status={st.status} /></span>
+                          <span>{st.title}{st.detail ? ` — ${st.detail}` : ''}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {(goal.status === 'awaiting_approval' || goal.status === 'planning' || goal.status === 'blocked') && (
+                    <div className="plan-actions">
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => handleCommand('/plan cancel')}>取消计划</button>
+                      <button type="button" className="btn btn-sm btn-solid" onClick={() => handleCommand('/plan approve')}>批准并执行</button>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="agent-approvals">
+                {approvals.map((a) => <ApprovalCard key={a.request_id} approval={a} onRespond={respondApproval} />)}
+              </div>
+              <div className="agent-approvals">
+                {questions.map((q) => <QuestionCard key={q.request_id} question={q} onSubmit={respondQuestion} />)}
+              </div>
+            </section>
+
+            <Composer
+              disabled={!sid}
+              streaming={streaming}
+              ready={ready}
+              queue={queue}
+              onSend={handleSend}
+              onStop={stop}
+              onCommand={handleCommand}
+              onRemoveQueued={(id) => { queueRef.current = queueRef.current.filter((q) => q.id !== id); setQueue(queueRef.current) }}
+            />
+          </div>
+          {inspectorLayout.prefs.open && (
+            <>
+              {resizerEnabled(inspectorLayout.layoutMode, inspectorLayout.prefs.dock) && (
+                <InspectorResizer
+                  dock={inspectorLayout.prefs.dock}
+                  size={inspectorLayout.size}
+                  contentWidth={inspectorLayout.contentWidth}
+                  contentHeight={inspectorLayout.contentHeight}
+                  onResize={inspectorLayout.setSize}
+                  onReset={inspectorLayout.resetSize}
+                  targetRef={inspectorLayout.contentRef}
+                />
+              )}
+              <InspectorPanel
+                sessionId={sid}
+                model={inspector.model}
+                state={inspector.state}
+                dock={inspectorLayout.prefs.dock}
+                layout={inspectorLayout.layoutMode}
+                onDockChange={inspectorLayout.setDock}
+                onClose={() => inspectorLayout.setOpen(false)}
+                onRetry={() => void inspector.refresh()}
+                turns={inspector.turns}
+                selectedTurnId={inspector.selectedTurnId}
+                onSelectTurn={inspector.selectTurn}
+              />
+            </>
+          )}
+        </div>
       </main>
 
-      <aside className={`agents-panel${agentsOpen ? ' open' : ''}`}>
-        <div className="agents-panel-head">
-          <strong>子代理任务</strong>
-          <span className="spacer" />
-          <button type="button" className="icon-btn sm" title="刷新" onClick={() => wsRef.current?.send(JSON.stringify({ type: 'agents_list' }))}>↻</button>
-          <button type="button" className="icon-btn sm" title="关闭" onClick={() => setAgentsOpen(false)}>×</button>
-        </div>
-        <div className="agents-panel-body">
-          {agents.length === 0 && <div className="agents-empty">暂无子代理任务</div>}
-          {agents.map((t) => (
-            <div className="agent-task" key={t.task_id}>
-              <div className="agent-task-head">
-                <span className={`agent-tool-state ${t.status === 'running' ? 'running' : t.status === 'completed' ? 'completed' : 'failed'}`}>
-                  <i className="dot" />{t.status || 'unknown'}
-                </span>
-                <span className="agent-task-name">{t.task_name || t.task_id}</span>
-                <span className="spacer" />
-                {t.status === 'running' && <button type="button" className="btn btn-sm btn-ghost" onClick={() => cancelAgent(t.task_id)}>取消</button>}
-              </div>
-              <div className="agent-task-meta">@{t.agent || 'general'}{t.duration_ms ? ` · ${Math.round(t.duration_ms / 1000)}s` : ''}{t.progress ? ` · ${t.progress}` : ''}</div>
-              {(t.worktree_branch || t.diff_stat) && <div className="agent-task-meta">{t.worktree_branch} {t.diff_stat}</div>}
-              {(t.output || t.error) && <pre className="agent-task-body">{t.error || t.output}</pre>}
-            </div>
-          ))}
-        </div>
-      </aside>
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onCommand={(text) => { void handleCommand(text) }}
+      />
 
       <div className="toasts">
         {toasts.map((t) => <div key={t.id} className={`toast${t.error ? ' error' : ''}`}>{t.text}</div>)}

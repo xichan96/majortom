@@ -1,0 +1,385 @@
+/* ============================================================
+   Inspector（工具调用检查器）
+   布局模式由 JS ResizeObserver 计算后通过 class 应用：
+   .agent-content.layout-{wide|medium|narrow}.dock-{right|bottom}
+     + .is-overlay（右侧浮层） / .is-sheet（窄屏全高 sheet） / .detail-sheet（底部 sheet 详情）
+   断点常量只在 frontend/src/inspector/breakpoints.ts 里，CSS 不写阈值。
+   ============================================================ */
+
+.agent-content {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: row;
+}
+.agent-content.dock-bottom { flex-direction: column; }
+
+.agent-chat {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 抽屉外壳 ---------- */
+.inspector {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  width: var(--inspector-size, clamp(560px, 48cqw, 700px));
+}
+.agent-content.dock-bottom .inspector {
+  width: 100%;
+  align-self: stretch;
+  height: var(--inspector-size, clamp(300px, 42%, 420px));
+  max-height: 100%;
+  border-left: 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  /* 宽度自适应：列表占剩余空间，概览/参数/结果栏在右侧按比例伸缩 */
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 38%);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+.agent-content.dock-bottom .insp-head { grid-column: 1 / -1; grid-row: 1; }
+.agent-content.dock-bottom .insp-stats { grid-column: 1 / -1; grid-row: 2; }
+.agent-content.dock-bottom .insp-toolbar { grid-column: 1 / -1; grid-row: 3; }
+.agent-content.dock-bottom .insp-content { grid-column: 1; grid-row: 4; min-height: 0; min-width: 0; }
+.agent-content.dock-bottom .inspector > .insp-detail {
+  grid-column: 2;
+  grid-row: 4;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  border-top: 0;
+  border-left: 1px solid var(--line-strong);
+}
+/* medium / narrow 底部停靠：列表全宽，详情在 Inspector 内替换列表（sheet） */
+.agent-content.detail-sheet.dock-bottom .inspector {
+  grid-template-columns: minmax(0, 1fr);
+}
+.agent-content.detail-sheet.dock-bottom .insp-content { grid-column: 1; }
+.agent-content.detail-sheet.dock-bottom .insp-detail {
+  grid-column: 1;
+  grid-row: 4;
+  border-left: 0;
+}
+
+/* 右侧浮层（medium / narrow 右侧停靠）：相对 .agent-content 定位 */
+.agent-content.is-overlay .inspector {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(680px, 92%);
+  max-width: 92%;
+  z-index: 40;
+  box-shadow: var(--shadow-float);
+}
+/* 窄屏统一全高 sheet：覆盖 .agent-content，外层页面已用 dvh 适配虚拟键盘 */
+.agent-content.is-sheet .inspector {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  z-index: 40;
+  border: 0;
+  box-shadow: var(--shadow-float);
+}
+.agent-content.is-sheet.dock-bottom .inspector {
+  display: flex;
+  flex-direction: column;
+  grid-template-columns: none;
+  grid-template-rows: none;
+}
+.agent-content.is-sheet.dock-bottom .insp-content { grid-column: auto; grid-row: auto; }
+
+/* ---------- 标题栏 ---------- */
+.insp-head { padding: 9px 12px 8px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.insp-head-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.insp-title {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700;
+  color: var(--text); white-space: nowrap;
+}
+.insp-title svg { width: 15px; height: 15px; color: var(--accent-blue); }
+.insp-turn-select {
+  height: 20px; max-width: 150px; padding: 0 6px; border: 1px solid transparent;
+  border-radius: 999px; background: var(--mint-soft); color: var(--mint-strong);
+  font: inherit; font-size: 9px; font-weight: 650; cursor: pointer; outline: none;
+}
+.insp-turn-select:hover, .insp-turn-select:focus-visible { border-color: color-mix(in srgb, var(--mint-strong) 40%, transparent); }
+.insp-turn-select option { background: var(--surface); color: var(--text); }
+.insp-sub { margin-top: 2px; color: var(--muted-2); font-size: 9.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insp-dock-seg {
+  display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--surface-2); gap: 2px; flex: 0 0 auto;
+}
+.insp-dock-seg button {
+  display: inline-grid; place-items: center; width: 24px; height: 22px; padding: 0;
+  border: 0; border-radius: 5px; background: none; color: var(--muted); cursor: pointer;
+}
+.insp-dock-seg button svg { width: 13px; height: 13px; }
+.insp-dock-seg button:hover { color: var(--text); }
+.insp-dock-seg button.on { background: var(--surface); color: var(--accent-blue); box-shadow: var(--shadow-card); }
+.insp-export { position: relative; display: inline-flex; }
+.insp-export .icon-btn:disabled { opacity: .4; cursor: default; }
+.insp-export-menu {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 60; display: flex; flex-direction: column;
+  gap: 2px; min-width: 132px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 9px;
+  background: var(--card); box-shadow: var(--shadow-float);
+}
+.insp-export-menu button {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px; border: 0;
+  border-radius: 6px; background: none; color: var(--text-soft); font: inherit; font-size: 11px;
+  text-align: left; cursor: pointer; white-space: nowrap;
+}
+.insp-export-menu button:hover, .insp-export-menu button:focus-visible { background: var(--surface-3); color: var(--text); outline: none; }
+.insp-export-menu button svg { width: 12px; height: 12px; color: var(--muted-2); }
+
+/* ---------- 统计条 ---------- */
+.insp-stats {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px;
+  background: var(--line); border-bottom: 1px solid var(--line);
+}
+.insp-stat { background: var(--surface-2); padding: 6px 9px; min-width: 0; }
+.insp-stat-label {
+  display: block; color: var(--muted-2); font-size: 8px; font-weight: 700;
+  letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
+}
+.insp-stat b {
+  display: block; color: var(--text); font: 650 10.5px var(--font-mono);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.insp-stat b.is-failed { color: var(--danger-text); }
+.insp-stat b.is-warn { color: var(--warn-text); }
+.agent-content.layout-medium .insp-stats,
+.agent-content.layout-narrow .insp-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* ---------- 工具栏 ---------- */
+.insp-toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.insp-filters { display: flex; gap: 4px; flex-wrap: wrap; }
+.insp-fchip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit;
+  font-size: 10px; cursor: pointer; white-space: nowrap;
+}
+.insp-fchip em { font-style: normal; font-family: var(--font-mono); font-size: 8.5px; color: var(--muted-2); }
+.insp-fchip:hover { border-color: var(--line-strong); color: var(--text); }
+.insp-fchip.on {
+  border-color: color-mix(in srgb, var(--accent-blue) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent-blue) 8%, var(--surface)); color: var(--text);
+}
+.insp-fchip.on em { color: var(--accent-blue); }
+.insp-fchip[data-filter="failed"].on { border-color: color-mix(in srgb, var(--coral) 45%, var(--line)); background: var(--coral-soft); }
+.insp-fchip[data-filter="failed"].on em { color: var(--danger-text); }
+.insp-search {
+  display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  color: var(--muted-2); flex: 1 1 150px; min-width: 120px; max-width: 210px; margin-left: auto;
+}
+.insp-search svg { width: 12px; height: 12px; }
+.insp-search input {
+  border: 0; background: none; outline: none; color: var(--text); font: inherit;
+  font-size: 10.5px; width: 100%; min-width: 0;
+}
+
+.insp-error {
+  display: flex; align-items: center; gap: 7px; padding: 6px 12px;
+  border-bottom: 1px solid var(--line); background: var(--coral-soft); color: var(--danger-text);
+  font-size: 10.5px;
+}
+.insp-error svg { width: 13px; height: 13px; }
+.insp-error .btn { margin-left: auto; }
+
+/* ---------- 内容区 ---------- */
+.insp-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.insp-list-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.insp-notice {
+  padding: 5px 12px; border-bottom: 1px solid var(--line); background: var(--amber-soft);
+  color: var(--warn-text); font-size: 9.5px;
+}
+.insp-list-head,
+.insp-row {
+  display: grid;
+  grid-template-columns: 18px minmax(82px, 0.7fr) minmax(125px, 1.45fr) 56px 62px minmax(118px, 1.15fr);
+  align-items: center; gap: 7px; padding: 0 12px;
+}
+.insp-list-head {
+  height: 26px; border-bottom: 1px solid var(--line); background: var(--surface-2);
+  color: var(--muted-2); font-size: 8.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+}
+.insp-list-head > span:nth-child(4), .insp-list-head > span:nth-child(5) { text-align: right; }
+.insp-time-head {
+  display: flex; justify-content: space-between; padding: 0 1px;
+  font: 500 8px var(--font-mono); letter-spacing: 0; text-transform: none;
+}
+.insp-list { flex: 1; min-height: 0; overflow: auto; }
+.insp-list-empty { padding: 24px; text-align: center; color: var(--muted-2); font-size: 11px; }
+.insp-row {
+  width: 100%; height: 33px; border: 0; border-bottom: 1px solid var(--line);
+  background: none; cursor: pointer; font-size: 11px; text-align: left; color: inherit;
+}
+.insp-row:hover { background: var(--hover-bg); }
+.insp-row:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+.insp-row.selected {
+  background: color-mix(in srgb, var(--accent-blue) 7%, var(--surface));
+  box-shadow: inset 2px 0 0 var(--accent-blue);
+}
+.insp-row.is-failed .insp-name-text { color: var(--danger-text); }
+.insp-st { display: grid; place-items: center; }
+.insp-st svg { width: 13px; height: 13px; }
+.insp-st.ok { color: var(--mint-strong); }
+.insp-st.failed { color: var(--coral); }
+.insp-st.cancelled { color: var(--muted-2); }
+.insp-st.running { color: var(--accent-blue); }
+.insp-spin { animation: spin 1s linear infinite; }
+.insp-name { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.insp-name-text {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 650 10px var(--font-mono); color: var(--text);
+}
+.insp-kind-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 6px; background: var(--mint-strong); }
+.insp-kind-dot.k-llm { background: var(--accent-blue); }
+.insp-kind-dot.k-approval { background: var(--amber); }
+.insp-kind-dot.k-mcp { background: #8b6bd8; }
+.insp-kind-dot.k-tool { background: var(--mint-strong); }
+.insp-target { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-soft); }
+.insp-target .file-icon { width: 13px; height: 13px; }
+.insp-target-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insp-target-text.is-mono { font: 9.5px var(--font-mono); }
+.insp-dur, .insp-size {
+  font: 9.5px var(--font-mono); color: var(--muted); white-space: nowrap; text-align: right;
+}
+.insp-dur.is-slow { color: var(--warn-text); }
+.insp-wf { position: relative; height: 18px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.insp-wf::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+  background-size: 12.5% 100%; opacity: .85;
+}
+.insp-wf-bar {
+  position: absolute; top: 5px; height: 8px; border-radius: 4px;
+  background: var(--mint-strong); min-width: 2px;
+}
+.insp-wf-bar.k-llm { background: var(--accent-blue); }
+.insp-wf-bar.k-approval { background: var(--amber); }
+.insp-wf-bar.k-mcp { background: #8b6bd8; }
+.insp-wf-bar.is-failed { background: var(--coral); }
+
+/* ---------- 详情面板 ---------- */
+.insp-detail {
+  flex: 0 0 auto; height: 280px; min-height: 170px; display: flex; flex-direction: column;
+  border-top: 1px solid var(--line-strong); background: var(--surface-2);
+}
+.insp-detail-empty {
+  flex: 1; display: grid; place-items: center; color: var(--muted-2);
+  font-size: 11px; padding: 16px; text-align: center;
+}
+.insp-detail-head {
+  display: flex; align-items: center; gap: 7px; padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--line); background: var(--surface); min-width: 0;
+}
+.insp-detail-name { flex: 0 0 auto; color: var(--text); font: 650 10.5px var(--font-mono); }
+.insp-detail-target {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font: 9.5px var(--font-mono);
+}
+.insp-tabs {
+  display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--surface-2); gap: 2px; flex: 0 0 auto;
+}
+.insp-tabs button {
+  border: 0; background: none; padding: 2px 7px; border-radius: 5px;
+  color: var(--muted); font: inherit; font-size: 9.5px; cursor: pointer;
+}
+.insp-tabs button.on { background: var(--surface); color: var(--text); font-weight: 650; }
+.insp-copy-live {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.insp-detail-body { flex: 1; min-height: 0; overflow: auto; padding: 9px 12px 12px; }
+.insp-dgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+.insp-dgrid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.insp-dstat {
+  min-width: 0; padding: 5px 7px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--card);
+}
+.insp-dstat span {
+  display: block; color: var(--muted-2); font-size: 8px; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase;
+}
+.insp-dstat b {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text); font: 650 10px var(--font-mono);
+}
+.insp-dstat b.is-failed { color: var(--danger-text); }
+.insp-section-title {
+  margin: 0 0 5px; color: var(--muted-2); font-size: 8.5px; font-weight: 700;
+  letter-spacing: .05em; text-transform: uppercase;
+}
+.insp-section-gap { margin-top: 10px; }
+.insp-muted { color: var(--muted-2); font-size: 10px; }
+.insp-phase {
+  display: grid; grid-template-columns: 74px minmax(0, 1fr) 58px; gap: 8px;
+  align-items: center; margin-bottom: 5px; font-size: 10px;
+}
+.insp-phase-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); }
+.insp-phase-value { text-align: right; white-space: nowrap; color: var(--muted); font: 9.5px var(--font-mono); }
+.insp-pbar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.insp-pbar i { display: block; height: 100%; border-radius: 4px; background: var(--mint-strong); }
+.insp-pbar i.tone-blue { background: var(--accent-blue); }
+.insp-pbar i.tone-amber { background: var(--amber); }
+.insp-pbar i.tone-coral { background: var(--coral); }
+.insp-pbar i.tone-muted { background: var(--muted-2); }
+.insp-code { min-width: 0; }
+.insp-back { flex: 0 0 auto; }
+
+/* ---------- 分隔把柄 ---------- */
+.insp-resizer {
+  position: relative; z-index: 6; flex: 0 0 6px; width: 6px; cursor: col-resize;
+  touch-action: none; background: transparent; outline: none;
+}
+.insp-resizer::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 1px;
+  background: var(--line-strong); transition: background .12s, width .12s, left .12s, opacity .12s;
+}
+.insp-resizer::after {
+  content: ""; position: absolute; left: 2px; top: 50%; width: 2px; height: 24px;
+  transform: translateY(-50%); border-radius: 999px; background: var(--line-strong);
+  opacity: .85; transition: background .12s, opacity .12s, left .12s, width .12s;
+}
+.insp-resizer:hover::before, .insp-resizer:focus-visible::before, .insp-resizer.dragging::before {
+  left: 1px; width: 3px; background: var(--accent-blue); opacity: .5;
+}
+.insp-resizer:hover::after, .insp-resizer:focus-visible::after, .insp-resizer.dragging::after {
+  left: 1.5px; width: 3px; background: var(--accent-blue); opacity: 1;
+}
+.agent-content.dock-bottom .insp-resizer { width: auto; height: 6px; flex: 0 0 6px; cursor: row-resize; }
+.agent-content.dock-bottom .insp-resizer::before { left: 0; right: 0; top: 2px; bottom: auto; width: auto; height: 1px; }
+.agent-content.dock-bottom .insp-resizer::after { left: 50%; top: 2px; width: 24px; height: 2px; transform: translateX(-50%); }
+.agent-content.dock-bottom .insp-resizer:hover::before,
+.agent-content.dock-bottom .insp-resizer:focus-visible::before,
+.agent-content.dock-bottom .insp-resizer.dragging::before { left: 0; right: 0; top: 1px; width: auto; height: 3px; }
+.agent-content.dock-bottom .insp-resizer:hover::after,
+.agent-content.dock-bottom .insp-resizer:focus-visible::after,
+.agent-content.dock-bottom .insp-resizer.dragging::after { top: 1.5px; height: 3px; }
+/* 浮层 / sheet 模式隐藏把柄并禁止拖拽 */
+.agent-content.is-overlay .insp-resizer,
+.agent-content.is-sheet .insp-resizer { display: none; }
+
+body.is-resizing { user-select: none; }
+body.is-resizing.resizing-col, body.is-resizing.resizing-col * { cursor: col-resize !important; }
+body.is-resizing.resizing-row, body.is-resizing.resizing-row * { cursor: row-resize !important; }

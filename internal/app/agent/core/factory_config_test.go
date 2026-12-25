@@ -32,6 +32,29 @@ func TestFactoryConfigCarriesModelMaxOutput(t *testing.T) {
 	if got.ThinkingLevel != "high" {
 		t.Fatalf("ThinkingLevel = %q, want high", got.ThinkingLevel)
 	}
+
+	// "off" must reach cortex as an explicit level so the Anthropic provider
+	// sends thinking:{type:"disabled"} instead of omitting the field (gateways
+	// default to long hidden reasoning when it is absent).
+	def.ReasoningEffort = "off"
+	got = buildSessionFactoryConfig(def, t.TempDir(), nil)
+	if got.ThinkingLevel != "off" {
+		t.Fatalf("ThinkingLevel = %q, want off", got.ThinkingLevel)
+	}
+}
+
+func TestQuestionToolHasNoTimeout(t *testing.T) {
+	got := buildSessionFactoryConfig(Config{Provider: "openai", Model: "gpt-4o"}, t.TempDir(), nil)
+	if got.ApprovalTimeout != 0 {
+		t.Fatalf("ApprovalTimeout = %v, want 0 (no timeout)", got.ApprovalTimeout)
+	}
+	timeout, ok := got.ToolTimeouts["question"]
+	if !ok {
+		t.Fatal("question tool timeout is not configured; it would inherit the default tool timeout")
+	}
+	if timeout != 0 {
+		t.Fatalf("question tool timeout = %v, want 0 (no timeout)", timeout)
+	}
 }
 
 func TestEmptyReplyErrorClassification(t *testing.T) {

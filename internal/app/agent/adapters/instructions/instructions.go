@@ -49,6 +49,9 @@ func truthyEnv(v string) bool {
 	return false
 }
 
+// ProjectConfigDir is the project-level config directory (holds the /init rules file).
+const ProjectConfigDir = config.ProjectConfigDir
+
 // ProjectRoot walks up looking for .git and returns the repository root; if none is found it returns workspace itself.
 func ProjectRoot(workspace string) string {
 	abs := strings.TrimSpace(workspace)
@@ -221,7 +224,7 @@ func discoverProjectInstructionPaths(root, workspace string) []string {
 	}
 	// root -> workspace order; closer to the working directory means higher priority
 	for i := len(dirs) - 1; i >= 0; i-- {
-		for _, name := range []string{"AGENTS.md"} {
+		for _, name := range []string{"AGENTS.md", filepath.Join(ProjectConfigDir, "AGENTS.md")} {
 			p := filepath.Join(dirs[i], name)
 			if st, err := os.Stat(p); err == nil && !st.IsDir() {
 				add(p)
@@ -344,6 +347,6 @@ func FormatInstructionSummary(st InstructionState) string {
 			}
 		}
 	}
-	b.WriteString("Supported files: ~/.majortom/AGENTS.md, ~/.majortom/rules/*.md; AGENTS.md at the project root and subdirectories; <project root>/.majortom/rules/*.md")
+	b.WriteString("Supported files: ~/.majortom/AGENTS.md, ~/.majortom/rules/*.md; AGENTS.md or .mjt/AGENTS.md at the project root and subdirectories; <project root>/.majortom/rules/*.md")
 	return b.String()
 }

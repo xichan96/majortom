@@ -16,66 +16,68 @@ import (
 )
 
 // Config 是 majortom 的运行时配置。
+// toml 标签的 omitempty 只影响写回 config.toml（SaveConfig）时的取舍，不影响解码。
+// 注意：auto_compact / compact_ratio 不能加 omitempty，否则 false 会被读回成默认的 true。
 type Config struct {
 	Provider          string `toml:"provider"` // openai（OpenAI 兼容接口）或 anthropic
-	BaseURL           string `toml:"base_url"`
-	APIKey            string `toml:"api_key"`
+	BaseURL           string `toml:"base_url,omitempty"`
+	APIKey            string `toml:"api_key,omitempty"`
 	Model             string `toml:"model"`
 	MaxSteps          int    `toml:"max_steps"` // <= 0 表示单轮不限步数（默认）
-	DataDir           string `toml:"data_dir"`
-	ApprovalMode      string `toml:"approval_mode"`
-	MemoryWindow      int    `toml:"memory_window"`
-	CompressThreshold int    `toml:"compress_threshold"`
+	DataDir           string `toml:"data_dir,omitempty"`
+	ApprovalMode      string `toml:"approval_mode,omitempty"`
+	MemoryWindow      int    `toml:"memory_window,omitempty"`
+	CompressThreshold int    `toml:"compress_threshold,omitempty"`
 	// AutoCompact 默认开启：上下文占用达到 CompactRatio * context_window 时
 	// 自动合并/压缩历史（中段生成摘要，保留头部锚点与最近尾部）。
 	AutoCompact  bool              `toml:"auto_compact"`
 	CompactRatio float64           `toml:"compact_ratio"`
-	APIKeys      []string          `toml:"api_keys"`
-	ModelAliases map[string]string `toml:"model_aliases"`
-	MCP          []MCPServerConfig `toml:"mcp_servers"`
+	APIKeys      []string          `toml:"api_keys,omitempty"`
+	ModelAliases map[string]string `toml:"model_aliases,omitempty"`
+	MCP          []MCPServerConfig `toml:"mcp_servers,omitempty"`
 
 	// 项目/全局规则与信任
-	TrustProject bool `toml:"trust_project"`
+	TrustProject bool `toml:"trust_project,omitempty"`
 	// 模型元数据与推理/上下文控制
-	ContextWindow   int           `toml:"context_window"`
-	MaxTokens       int           `toml:"max_tokens"` // 单次回复最大输出 token；<=0 使用模型元数据
-	ReserveTokens   int           `toml:"reserve_tokens"`
-	ReasoningEffort string        `toml:"reasoning_effort"`
-	Models          []ModelConfig `toml:"models"`
+	ContextWindow   int           `toml:"context_window,omitempty"`
+	MaxTokens       int           `toml:"max_tokens,omitempty"` // 单次回复最大输出 token；<=0 使用模型元数据
+	ReserveTokens   int           `toml:"reserve_tokens,omitempty"`
+	ReasoningEffort string        `toml:"reasoning_effort,omitempty"`
+	Models          []ModelConfig `toml:"models,omitempty"`
 	// 权限画像、Hook 与审计
-	PermissionProfile    string            `toml:"permission_profile"` // readonly / ask / auto / full
-	RolePermissions      map[string]string `toml:"role_permissions"`
-	WorkspacePermissions map[string]string `toml:"workspace_permissions"`
-	AuditLog             string            `toml:"audit_log"`
-	Telemetry            string            `toml:"telemetry"` // ""/"on" 默认开启；"off" 关闭
-	Hooks                []HookConfig      `toml:"hooks"`
+	PermissionProfile    string            `toml:"permission_profile,omitempty"` // readonly / ask / auto / full
+	RolePermissions      map[string]string `toml:"role_permissions,omitempty"`
+	WorkspacePermissions map[string]string `toml:"workspace_permissions,omitempty"`
+	AuditLog             string            `toml:"audit_log,omitempty"`
+	Telemetry            string            `toml:"telemetry,omitempty"` // ""/"on" 默认开启；"off" 关闭
+	Hooks                []HookConfig      `toml:"hooks,omitempty"`
 }
 
 // MCPServerConfig 定义一个 MCP stdio 服务。
 type MCPServerConfig struct {
-	Name    string   `toml:"name"`
-	Command string   `toml:"command"`
-	Args    []string `toml:"args"`
+	Name    string   `toml:"name" json:"name"`
+	Command string   `toml:"command" json:"command"`
+	Args    []string `toml:"args,omitempty" json:"args,omitempty"`
 }
 
 // HookConfig 定义一个生命周期 Hook（通过 shell 命令执行，stdin/stdout 为 JSON）。
 type HookConfig struct {
-	Name           string `toml:"name"`
-	Event          string `toml:"event"` // before_tool / after_tool / before_approval / session_start / session_end
-	Command        string `toml:"command"`
-	TimeoutSeconds int    `toml:"timeout_seconds"`
-	FailClosed     bool   `toml:"fail_closed"`
+	Name           string `toml:"name" json:"name"`
+	Event          string `toml:"event" json:"event"` // before_tool / after_tool / before_approval / session_start / session_end
+	Command        string `toml:"command" json:"command"`
+	TimeoutSeconds int    `toml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	FailClosed     bool   `toml:"fail_closed,omitempty" json:"fail_closed,omitempty"`
 }
 
 // ModelConfig 是 config.toml 中自定义模型元数据。
 type ModelConfig struct {
-	Provider      string  `toml:"provider"`
-	Model         string  `toml:"model"`
-	ContextWindow int     `toml:"context_window"`
-	MaxOutput     int     `toml:"max_output"`
-	Reasoning     bool    `toml:"reasoning"`
-	InputPrice    float64 `toml:"input_price"`  // USD / 1M tokens
-	OutputPrice   float64 `toml:"output_price"` // USD / 1M tokens
+	Provider      string  `toml:"provider" json:"provider"`
+	Model         string  `toml:"model" json:"model"`
+	ContextWindow int     `toml:"context_window,omitempty" json:"context_window,omitempty"`
+	MaxOutput     int     `toml:"max_output,omitempty" json:"max_output,omitempty"`
+	Reasoning     bool    `toml:"reasoning,omitempty" json:"reasoning,omitempty"`
+	InputPrice    float64 `toml:"input_price,omitempty" json:"input_price,omitempty"`   // USD / 1M tokens
+	OutputPrice   float64 `toml:"output_price,omitempty" json:"output_price,omitempty"` // USD / 1M tokens
 }
 
 const (
@@ -100,9 +102,9 @@ func DefaultDataDir() string {
 	return MajortomHome()
 }
 
-// LoadConfig 读取配置文件（不存在时用默认值），再叠加环境变量覆盖。
-func LoadConfig(path string) (Config, error) {
-	cfg := Config{
+// defaultConfig 返回解码 config.toml 之前的内置默认值。
+func defaultConfig() Config {
+	return Config{
 		Provider:          "openai",
 		MaxSteps:          0, // unlimited by default; set max_steps > 0 to cap a turn
 		ApprovalMode:      "manual",
@@ -112,6 +114,13 @@ func LoadConfig(path string) (Config, error) {
 		AutoCompact:       true,
 		CompactRatio:      0.75,
 	}
+}
+
+// LoadFileConfig 只读取 config.toml 本身（默认值 + 文件），不叠加环境变量也不再做归一化。
+// 设置界面保存配置时以它为基底，这样环境变量带来的值（如 MAJORTOM_API_KEY）
+// 不会被固化写进文件，界面上未涉及的键也保持原样。
+func LoadFileConfig(path string) (Config, error) {
+	cfg := defaultConfig()
 	if strings.TrimSpace(path) == "" {
 		path = DefaultConfigPath()
 	}
@@ -122,45 +131,54 @@ func LoadConfig(path string) (Config, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return cfg, fmt.Errorf("读取配置文件 %s 失败: %w", path, err)
 	}
+	return cfg, nil
+}
 
-	// 环境变量覆盖（非空生效）：MAJORTOM_*。
-	if v := strings.TrimSpace(os.Getenv("MAJORTOM_PROVIDER")); v != "" {
-		cfg.Provider = v
+// LoadConfig 读取配置文件（不存在时用默认值），再叠加环境变量覆盖。
+func LoadConfig(path string) (Config, error) {
+	cfg, err := LoadFileConfig(path)
+	if err != nil {
+		return cfg, err
 	}
-	if v := strings.TrimSpace(os.Getenv("MAJORTOM_BASE_URL")); v != "" {
-		cfg.BaseURL = v
+	applyEnvOverrides(&cfg)
+	normalizeLoaded(&cfg)
+	return cfg, nil
+}
+
+// applyEnvOverrides 叠加 MAJORTOM_* 环境变量（非空才生效）。
+func applyEnvOverrides(cfg *Config) {
+	for _, e := range []struct {
+		name string
+		dst  *string
+	}{
+		{"MAJORTOM_PROVIDER", &cfg.Provider},
+		{"MAJORTOM_BASE_URL", &cfg.BaseURL},
+		{"MAJORTOM_API_KEY", &cfg.APIKey},
+		{"MAJORTOM_MODEL", &cfg.Model},
+		{"MAJORTOM_DATA_DIR", &cfg.DataDir},
+	} {
+		if v := strings.TrimSpace(os.Getenv(e.name)); v != "" {
+			*e.dst = v
+		}
 	}
-	if v := strings.TrimSpace(os.Getenv("MAJORTOM_API_KEY")); v != "" {
-		cfg.APIKey = v
-	}
-	if v := strings.TrimSpace(os.Getenv("MAJORTOM_MODEL")); v != "" {
-		cfg.Model = v
-	}
-	if v := strings.TrimSpace(os.Getenv("MAJORTOM_DATA_DIR")); v != "" {
-		cfg.DataDir = v
-	}
-	if v := strings.TrimSpace(os.Getenv("MAJORTOM_MAX_STEPS")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-			cfg.MaxSteps = n
+	for _, e := range []struct {
+		name string
+		dst  *int
+		min  int
+	}{
+		{"MAJORTOM_MAX_STEPS", &cfg.MaxSteps, 0},
+		{"MAJORTOM_MEMORY_WINDOW", &cfg.MemoryWindow, 1},
+		{"MAJORTOM_COMPRESS_THRESHOLD", &cfg.CompressThreshold, 1},
+		{"MAJORTOM_MAX_TOKENS", &cfg.MaxTokens, 1},
+	} {
+		if v := strings.TrimSpace(os.Getenv(e.name)); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n >= e.min {
+				*e.dst = n
+			}
 		}
 	}
 	if v := strings.TrimSpace(os.Getenv("MAJORTOM_APPROVAL_MODE")); v != "" {
 		cfg.ApprovalMode = strings.ToLower(v)
-	}
-	if v := strings.TrimSpace(os.Getenv("MAJORTOM_MEMORY_WINDOW")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			cfg.MemoryWindow = n
-		}
-	}
-	if v := strings.TrimSpace(os.Getenv("MAJORTOM_COMPRESS_THRESHOLD")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			cfg.CompressThreshold = n
-		}
-	}
-	if v := strings.TrimSpace(os.Getenv("MAJORTOM_MAX_TOKENS")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			cfg.MaxTokens = n
-		}
 	}
 	if v := strings.TrimSpace(os.Getenv("MAJORTOM_AUTO_COMPACT")); v != "" {
 		switch strings.ToLower(v) {
@@ -175,15 +193,11 @@ func LoadConfig(path string) (Config, error) {
 			cfg.CompactRatio = f
 		}
 	}
-	if cfg.MemoryWindow <= 0 {
-		cfg.MemoryWindow = defaultMemoryWindow
-	}
-	if cfg.ReserveTokens <= 0 {
-		cfg.ReserveTokens = defaultReserveTokens
-	}
-	if cfg.CompactRatio <= 0 || cfg.CompactRatio >= 1 {
-		cfg.CompactRatio = 0.75
-	}
+}
+
+// normalizeLoaded 校正读入/叠加环境变量后的取值并补齐默认值。
+func normalizeLoaded(cfg *Config) {
+	clampDefaults(cfg)
 	cfg.ReasoningEffort = strings.ToLower(strings.TrimSpace(cfg.ReasoningEffort))
 	cfg.PermissionProfile = strings.ToLower(strings.TrimSpace(cfg.PermissionProfile))
 	switch cfg.ReasoningEffort {
@@ -194,7 +208,32 @@ func LoadConfig(path string) (Config, error) {
 	if strings.TrimSpace(cfg.ApprovalMode) == "" {
 		cfg.ApprovalMode = "manual"
 	}
+	normalizeProvider(cfg)
+	if cfg.Model != "" && cfg.ModelAliases != nil {
+		if alias, ok := cfg.ModelAliases[cfg.Model]; ok && alias != "" {
+			cfg.Model = alias
+		}
+	}
+	if strings.TrimSpace(cfg.DataDir) == "" {
+		cfg.DataDir = DefaultDataDir()
+	}
+}
 
+// clampDefaults 把越界的数值字段拉回合法范围。
+func clampDefaults(cfg *Config) {
+	if cfg.MemoryWindow <= 0 {
+		cfg.MemoryWindow = defaultMemoryWindow
+	}
+	if cfg.ReserveTokens <= 0 {
+		cfg.ReserveTokens = defaultReserveTokens
+	}
+	if cfg.CompactRatio <= 0 || cfg.CompactRatio >= 1 {
+		cfg.CompactRatio = 0.75
+	}
+}
+
+// normalizeProvider 归一化 provider 与 base_url（含默认地址与网关前缀互转）。
+func normalizeProvider(cfg *Config) {
 	cfg.Provider = strings.ToLower(strings.TrimSpace(cfg.Provider))
 	if cfg.Provider == "" {
 		cfg.Provider = "openai"
@@ -214,15 +253,6 @@ func LoadConfig(path string) (Config, error) {
 	if cfg.MaxSteps < 0 {
 		cfg.MaxSteps = 0
 	}
-	if cfg.Model != "" && cfg.ModelAliases != nil {
-		if alias, ok := cfg.ModelAliases[cfg.Model]; ok && alias != "" {
-			cfg.Model = alias
-		}
-	}
-	if strings.TrimSpace(cfg.DataDir) == "" {
-		cfg.DataDir = DefaultDataDir()
-	}
-	return cfg, nil
 }
 
 func SampleConfig() string {
@@ -256,8 +286,10 @@ compact_ratio = 0.75
 # max_tokens = 16384
 # reserve_tokens = 16384
 # 推理强度（可选 off/low/medium/high/xhigh，不同模型支持不同）
+# off 会向服务端显式发送 thinking disabled；推理模型网关在省略该字段时
+# 默认开启超长隐藏思考，耗时可能相差数倍，建议按需显式设为 off。
 # reasoning_effort = ""
-# 信任当前项目并加载项目级 AGENTS.md / .majortom/rules（也可在 TUI 里 /trust on）
+# 信任当前项目并加载项目级 .mjt/AGENTS.md / .majortom/rules（也可在 TUI 里 /trust on）
 # trust_project = false
 # 权限画像（可选 readonly/ask/auto/full；留空跟随 approval_mode）
 # permission_profile = ""

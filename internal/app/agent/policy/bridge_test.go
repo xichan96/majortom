@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xichan96/cortex/agent/approval"
 )
@@ -122,6 +123,53 @@ func TestBridgeCommandProfilesAndPrompt(t *testing.T) {
 	}
 }
 
+func TestBridgeSessionScopedRememberIsolation(t *testing.T) {
+	// One ApprovalPolicy is shared by every session the process serves: a "session" scoped
+	// approval granted in session A must not be reused by session B.
+	dir := t.TempDir()
+	ap, err := NewApprovalPolicy("manual", dir+"/config.toml", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recordingApprover{approve: true, scope: "session"}
+	curSession := "sess-a"
+	b := &ApprovalBridge{
+		Policy: ap,
+		Host: BridgeHost{
+			Approver:          func() Approver { return rec },
+			PermissionProfile: func() string { return "" },
+			PlanMode:          func() bool { return false },
+			SessionID:         func() string { return curSession },
+		},
+	}
+	ctx := context.Background()
+
+	// First call in session A prompts and remembers the approval for session A.
+	if ok, reason := b.AuthorizeShell(ctx, "git commit -m test", ""); !ok {
+		t.Fatalf("session A first prompt: %s", reason)
+	}
+	if len(rec.calls) != 1 {
+		t.Fatalf("session A first call should prompt once, got %d", len(rec.calls))
+	}
+	// Session A second call is remembered: no prompt.
+	if ok, _ := b.AuthorizeShell(ctx, "git commit -m test", ""); !ok {
+		t.Fatal("session A second call should be allowed")
+	}
+	if len(rec.calls) != 1 {
+		t.Fatalf("session A remembered approval should not prompt again, got %d", len(rec.calls))
+	}
+	// Session B asks again: the approval must not leak across sessions.
+	curSession = "sess-b"
+	rec.approve = false
+	rec.scope = "once"
+	if ok, _ := b.AuthorizeShell(ctx, "git commit -m test", ""); ok {
+		t.Fatal("session B must not inherit session A's remembered approval")
+	}
+	if len(rec.calls) != 2 {
+		t.Fatalf("session B should prompt, got %d calls", len(rec.calls))
+	}
+}
+
 func TestBridgeWriteApprovalAndRemember(t *testing.T) {
 	b, _, rec := newTestBridge(t, "manual")
 	payload, _ := json.Marshal(map[string]any{"file_path": "a.txt", "content": "hi"})
@@ -148,5 +196,31 @@ func TestBridgeWriteApprovalAndRemember(t *testing.T) {
 		ID: "req-3", Kind: approval.KindApproval, SessionID: "s1", Title: "Write", Payload: payload,
 	}); err == nil {
 		t.Fatal("plan mode should block write")
+	}
+}
+
+func TestBridgeObservationCarriesCallID(t *testing.T) {
+	b, _, _ := newTestBridge(t, "manual")
+	var policyCallID, approvalCallID string
+	b.Host.ObservePolicy = func(name string, dur time.Duration, status, callID string) {
+		if name == "authorize_tool" {
+			policyCallID = callID
+		}
+	}
+	b.Host.ObserveApproval = func(name string, dur time.Duration, status, callID string) {
+		approvalCallID = callID
+	}
+	payload := json.RawMessage(`{"file_path":"/tmp/turn-id.txt","content":"x"}`)
+	resp, err := b.Request(context.Background(), approval.BridgeRequest{
+		ID: "call-42", Kind: approval.KindApproval, SessionID: "s1", Title: "Write", Payload: payload,
+	})
+	if err != nil || !resp.Approved {
+		t.Fatalf("Request = %+v, %v", resp, err)
+	}
+	if policyCallID != "call-42" {
+		t.Errorf("policy call id = %q, want call-42", policyCallID)
+	}
+	if approvalCallID != "call-42" {
+		t.Errorf("approval call id = %q, want call-42", approvalCallID)
 	}
 }

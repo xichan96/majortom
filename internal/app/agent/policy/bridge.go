@@ -20,12 +20,19 @@ type BridgeHost struct {
 	Approver          func() Approver
 	PermissionProfile func() string
 	PlanMode          func() bool
+	// SessionID identifies the session the bridge belongs to ("session" scoped permissions are
+	// remembered per session); optional, "" falls back to a single shared bucket.
+	SessionID func() string
+	// Workspace returns the session's current working directory (a session can switch it with
+	// /cd); optional, "" falls back to the shared policy's startup workspace.
+	Workspace func() string
 	// BeforeApproval runs the before_approval hook: block=true denies, allow=true lets it through.
 	BeforeApproval func(ctx context.Context, req ApprovalRequest) (block bool, allow *bool, reason string)
 	Audit          func(tool, decision, detail string, isErr bool)
 	// ObservePolicy/ObserveApproval are optional: record policy decisions and manual approval wait time.
-	ObservePolicy   func(name string, dur time.Duration, status string)
-	ObserveApproval func(name string, dur time.Duration, status string)
+	// callID is the tool call id when the bridge knows it (empty for command checks).
+	ObservePolicy   func(name string, dur time.Duration, status string, callID string)
+	ObserveApproval func(name string, dur time.Duration, status string, callID string)
 }
 
 // ApprovalBridge wires majortom's approval policy, permission profiles, and host UI into the cortex tool approval
@@ -62,6 +69,31 @@ func (b *ApprovalBridge) planMode() bool {
 	return b != nil && b.Host.PlanMode != nil && b.Host.PlanMode()
 }
 
+// sessionID returns the session the bridge serves (empty when the host does not track one).
+func (b *ApprovalBridge) sessionID() string {
+	if b == nil || b.Host.SessionID == nil {
+		return ""
+	}
+	return b.Host.SessionID()
+}
+
+// workspace returns the session's current working directory, or "" when the host does not track one.
+func (b *ApprovalBridge) workspace() string {
+	if b == nil || b.Host.Workspace == nil {
+		return ""
+	}
+	return strings.TrimSpace(b.Host.Workspace())
+}
+
+// effectiveCwd prefers the caller-supplied directory and falls back to the session workspace, so
+// policy evaluation and workspace-scoped permissions follow a /cd switch.
+func (b *ApprovalBridge) effectiveCwd(cwd string) string {
+	if strings.TrimSpace(cwd) != "" {
+		return cwd
+	}
+	return b.workspace()
+}
+
 func (b *ApprovalBridge) audit(tool, decision, detail string, isErr bool) {
 	if b != nil && b.Host.Audit != nil {
 		b.Host.Audit(tool, decision, detail, isErr)
@@ -73,7 +105,7 @@ func (b *ApprovalBridge) Check(ctx context.Context, sessionID, command string) (
 	start := time.Now()
 	decision, reason := b.commandDecision(command, "")
 	if b != nil && b.Host.ObservePolicy != nil {
-		b.Host.ObservePolicy("command_check", time.Since(start), decision)
+		b.Host.ObservePolicy("command_check", time.Since(start), decision, "")
 	}
 	switch decision {
 	case "allow":
@@ -90,6 +122,7 @@ func (b *ApprovalBridge) commandDecision(command, cwd string) (string, string) {
 	if b == nil || b.Policy == nil {
 		return "ask", "approval policy not initialized"
 	}
+	cwd = b.effectiveCwd(cwd)
 	if b.planMode() {
 		return "deny", "Plan mode is active, command execution is not allowed: " + util.ClipUTF8(command, 120) + "; use read-only tools to investigate and call update_plan to submit a plan, then wait for /plan approve"
 	}
@@ -124,7 +157,7 @@ func (b *ApprovalBridge) commandDecision(command, cwd string) (string, string) {
 		return "allow", ""
 	}
 	key := b.Policy.permKey(res, command)
-	if b.Policy.remembered(key) {
+	if b.Policy.rememberedFor(b.sessionID(), key, cwd) {
 		return "allow", ""
 	}
 	if res.Decision == DecisionForbidden {
@@ -137,6 +170,7 @@ func (b *ApprovalBridge) commandDecision(command, cwd string) (string, string) {
 
 // shellRequest builds the Bash approval request.
 func (b *ApprovalBridge) shellRequest(command, cwd string) (ApprovalRequest, string) {
+	cwd = b.effectiveCwd(cwd)
 	res := b.Policy.Evaluate(command, cwd)
 	detail := fmt.Sprintf("command: %s\n", command)
 	if strings.TrimSpace(cwd) != "" {
@@ -189,7 +223,8 @@ func (b *ApprovalBridge) Request(ctx context.Context, req approval.BridgeRequest
 		return approval.BridgeResponse{ID: req.ID, Cancelled: true}, nil
 	}
 	start := time.Now()
-	allowed, err := b.authorizeTool(ctx, req.Title, req.Payload)
+	callID := req.ID
+	allowed, err := b.authorizeTool(ctx, req.Title, req.Payload, callID)
 	if b != nil && b.Host.ObservePolicy != nil {
 		status := "allowed"
 		switch {
@@ -198,7 +233,7 @@ func (b *ApprovalBridge) Request(ctx context.Context, req approval.BridgeRequest
 		case !allowed:
 			status = "denied"
 		}
-		b.Host.ObservePolicy("authorize_tool", time.Since(start), status)
+		b.Host.ObservePolicy("authorize_tool", time.Since(start), status, callID)
 	}
 	if err != nil {
 		return approval.BridgeResponse{ID: req.ID}, err
@@ -206,7 +241,7 @@ func (b *ApprovalBridge) Request(ctx context.Context, req approval.BridgeRequest
 	return approval.BridgeResponse{ID: req.ID, Approved: allowed}, nil
 }
 
-func (b *ApprovalBridge) authorizeTool(ctx context.Context, toolName string, payload json.RawMessage) (bool, error) {
+func (b *ApprovalBridge) authorizeTool(ctx context.Context, toolName string, payload json.RawMessage, callID string) (bool, error) {
 	var args map[string]any
 	if len(payload) > 0 {
 		_ = json.Unmarshal(payload, &args)
@@ -222,13 +257,13 @@ func (b *ApprovalBridge) authorizeTool(ctx context.Context, toolName string, pay
 	}
 	switch toolName {
 	case "Bash", "command", "execute_command":
-		return b.authorizeCommand(ctx, stringArg(args, "command"), stringArg(args, "cwd"))
+		return b.authorizeCommand(ctx, stringArg(args, "command"), stringArg(args, "cwd"), callID)
 	case "Write", "Edit":
-		return b.authorizeWrite(ctx, toolName, args)
+		return b.authorizeWrite(ctx, toolName, args, callID)
 	default:
 		// Other tools go through manual approval by default (fail-closed).
 		detail := fmt.Sprintf("tool: %s\nargs: %s", toolName, util.ClipUTF8(string(payload), 1500))
-		decided, allowed, err := b.ask(ctx, ApprovalRequest{Title: "run tool " + toolName, Device: "local", Detail: detail, AllowRemember: true})
+		decided, allowed, err := b.ask(ctx, ApprovalRequest{Title: "run tool " + toolName, Device: "local", Detail: detail, AllowRemember: true}, callID)
 		if err != nil {
 			b.audit(toolName, "error", detail, true)
 			return false, err
@@ -255,7 +290,8 @@ func stringArg(args map[string]any, keys ...string) string {
 	return ""
 }
 
-func (b *ApprovalBridge) authorizeCommand(ctx context.Context, command, cwd string) (bool, error) {
+func (b *ApprovalBridge) authorizeCommand(ctx context.Context, command, cwd, callID string) (bool, error) {
+	cwd = b.effectiveCwd(cwd)
 	decision, reason := b.commandDecision(command, cwd)
 	switch decision {
 	case "allow":
@@ -273,17 +309,17 @@ func (b *ApprovalBridge) authorizeCommand(ctx context.Context, command, cwd stri
 			return false, errors.New("The command is marked forbidden by the approval policy; --yes does not auto-approve it:\n" + req.Detail)
 		}
 	}
-	decided, allowed, err := b.ask(ctx, req)
+	decided, allowed, err := b.ask(ctx, req, callID)
 	if err != nil {
 		return false, err
 	}
 	if allowed && key != "" && decided.Scope != "" {
-		b.Policy.remember(key, decided.Scope)
+		b.Policy.rememberIn(b.sessionID(), key, decided.Scope, cwd)
 	}
 	return allowed, nil
 }
 
-func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, args map[string]any) (bool, error) {
+func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, args map[string]any, callID string) (bool, error) {
 	profile := b.profile()
 	switch profile {
 	case "full", "auto":
@@ -297,26 +333,29 @@ func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, ar
 		return true, nil
 	}
 	req, key, path := b.writeRequest(toolName, args)
-	if b.Policy.remembered(key) {
+	if b.Policy.rememberedFor(b.sessionID(), key, b.workspace()) {
 		return true, nil
 	}
-	decided, allowed, err := b.ask(ctx, req)
+	decided, allowed, err := b.ask(ctx, req, callID)
 	if err != nil {
 		return false, err
 	}
 	if allowed && decided.Scope != "" {
-		b.Policy.remember(key, decided.Scope)
+		b.Policy.rememberIn(b.sessionID(), key, decided.Scope, b.workspace())
 	}
 	_ = path
 	return allowed, nil
 }
 
-func (b *ApprovalBridge) ask(ctx context.Context, req ApprovalRequest) (ApprovalDecision, bool, error) {
+func (b *ApprovalBridge) ask(ctx context.Context, req ApprovalRequest, callID string) (ApprovalDecision, bool, error) {
+	if req.CallID == "" {
+		req.CallID = callID
+	}
 	start := time.Now()
 	status := "error"
 	defer func() {
 		if b != nil && b.Host.ObserveApproval != nil {
-			b.Host.ObserveApproval(req.Title, time.Since(start), status)
+			b.Host.ObserveApproval(req.Title, time.Since(start), status, callID)
 		}
 	}()
 	// before_approval Hook
@@ -363,6 +402,7 @@ func (b *ApprovalBridge) ask(ctx context.Context, req ApprovalRequest) (Approval
 
 // AuthorizeShell is the approval entry point used when running a shell command directly (the TUI/Web ! command).
 func (b *ApprovalBridge) AuthorizeShell(ctx context.Context, command, cwd string) (bool, string) {
+	cwd = b.effectiveCwd(cwd)
 	decision, reason := b.commandDecision(command, cwd)
 	switch decision {
 	case "allow":
@@ -376,12 +416,12 @@ func (b *ApprovalBridge) AuthorizeShell(ctx context.Context, command, cwd string
 			return false, "The command is marked forbidden by the approval policy; --yes does not auto-approve it:\n" + req.Detail
 		}
 	}
-	dec, allowed, err := b.ask(ctx, req)
+	dec, allowed, err := b.ask(ctx, req, "")
 	if err != nil {
 		return false, err.Error()
 	}
 	if allowed && key != "" && dec.Scope != "" {
-		b.Policy.remember(key, dec.Scope)
+		b.Policy.rememberIn(b.sessionID(), key, dec.Scope, cwd)
 	}
 	if !allowed {
 		if req.DefaultDeny {

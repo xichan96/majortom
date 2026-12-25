@@ -103,6 +103,12 @@ func buildSessionFactoryConfig(cfg config.Config, workspace string, skillRoots [
 		MaxConcurrent: defaultToolParallelism,
 	}
 	dino.ApprovalTimeout = 0 // 0 = no timeout while waiting for a manual decision
+	// The question tool blocks until the user answers, so it must not inherit the
+	// default 60s tool execution timeout. 0 is honored as "no timeout" by the engine.
+	if dino.ToolTimeouts == nil {
+		dino.ToolTimeouts = make(map[string]time.Duration)
+	}
+	dino.ToolTimeouts["question"] = 0
 
 	// Keep the factory-level rule set permissive; real per-role filtering is provided by WithSessionToolPolicy,
 	// so the parent rule set for subagents does not accidentally block read-only tools.

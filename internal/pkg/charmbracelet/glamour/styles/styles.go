@@ -1,8 +1,6 @@
 // Package styles provides default styles for the glamour package.
 package styles
 
-//go:generate go run ../internal/generate-style-json
-
 import (
 	"github.com/xichan96/majortom/internal/pkg/charmbracelet/glamour/ansi"
 )

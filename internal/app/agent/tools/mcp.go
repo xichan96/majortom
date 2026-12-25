@@ -47,13 +47,35 @@ type mcpConn struct {
 	tools   []mcpTool
 }
 
+type callIDContextKey struct{}
+
+// WithCallID attaches the current tool call id to ctx so MCP observations can
+// attribute their spans to the owning tool call.
+func WithCallID(ctx context.Context, callID string) context.Context {
+	trimmed := strings.TrimSpace(callID)
+	if trimmed == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, callIDContextKey{}, trimmed)
+}
+
+// CallIDFromContext returns the tool call id attached by WithCallID.
+func CallIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(callIDContextKey{}).(string)
+	return id
+}
+
 // MCPManager 管理 stdio MCP 连接（JSON-RPC）。
 type MCPManager struct {
-	mu      sync.Mutex
-	conns   []*mcpConn
-	active  map[string]bool
-	tools   []mcpTool
-	Observe func(op string, dur time.Duration, ok bool)
+	mu           sync.Mutex
+	conns        []*mcpConn
+	active       map[string]bool
+	tools        []mcpTool
+	Observe      func(name string, dur time.Duration, ok bool, callID string)
+	ObserveStart func(name, callID string)
 }
 
 func NewMCPManager(cfgs []config.MCPServerConfig) *MCPManager {
@@ -67,11 +89,18 @@ func NewMCPManager(cfgs []config.MCPServerConfig) *MCPManager {
 	return m
 }
 
-func (m *MCPManager) observe(op string, start time.Time, ok bool) {
+func (m *MCPManager) observe(name string, start time.Time, ok bool, callID string) {
 	if m == nil || m.Observe == nil {
 		return
 	}
-	m.Observe(op, time.Since(start), ok)
+	m.Observe(name, time.Since(start), ok, callID)
+}
+
+func (m *MCPManager) observeStart(name, callID string) {
+	if m == nil || m.ObserveStart == nil {
+		return
+	}
+	m.ObserveStart(name, callID)
 }
 
 func (m *MCPManager) connect(cfg config.MCPServerConfig) error {
@@ -79,16 +108,16 @@ func (m *MCPManager) connect(cfg config.MCPServerConfig) error {
 	cmd := exec.Command(cfg.Command, cfg.Args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		m.observe("connect", start, false)
+		m.observe("connect", start, false, "")
 		return err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		m.observe("connect", start, false)
+		m.observe("connect", start, false, "")
 		return err
 	}
 	if err := cmd.Start(); err != nil {
-		m.observe("connect", start, false)
+		m.observe("connect", start, false, "")
 		return err
 	}
 	c := &mcpConn{
@@ -108,14 +137,14 @@ func (m *MCPManager) connect(cfg config.MCPServerConfig) error {
 		"clientInfo":      map[string]any{"name": "majortom", "version": "dev"},
 	}); err != nil {
 		_ = cmd.Process.Kill()
-		m.observe("connect", start, false)
+		m.observe("connect", start, false, "")
 		return err
 	}
 	_ = c.notify("notifications/initialized", map[string]any{})
 	res, err := c.request(ctx, "tools/list", map[string]any{})
 	if err != nil {
 		_ = cmd.Process.Kill()
-		m.observe("connect", start, false)
+		m.observe("connect", start, false, "")
 		return err
 	}
 	var list struct {
@@ -127,7 +156,7 @@ func (m *MCPManager) connect(cfg config.MCPServerConfig) error {
 	}
 	if err := json.Unmarshal(res, &list); err != nil {
 		_ = cmd.Process.Kill()
-		m.observe("connect", start, false)
+		m.observe("connect", start, false, "")
 		return err
 	}
 	m.mu.Lock()
@@ -151,7 +180,7 @@ func (m *MCPManager) connect(cfg config.MCPServerConfig) error {
 		m.tools = append(m.tools, mt)
 	}
 	m.conns = append(m.conns, c)
-	m.observe("connect", start, true)
+	m.observe("connect", start, true, "")
 	return nil
 }
 
@@ -261,6 +290,7 @@ func (c *mcpConn) request(ctx context.Context, method string, params any) (json.
 
 func (m *MCPManager) callTool(ctx context.Context, fullName string, input map[string]any) (string, error) {
 	start := time.Now()
+	callID := CallIDFromContext(ctx)
 	if m == nil {
 		return "", fmt.Errorf("MCP 未配置")
 	}
@@ -275,7 +305,7 @@ func (m *MCPManager) callTool(ctx context.Context, fullName string, input map[st
 	conns := append([]*mcpConn(nil), m.conns...)
 	m.mu.Unlock()
 	if target == nil {
-		m.observe("call", start, false)
+		m.observe(fullName, start, false, callID)
 		return "", fmt.Errorf("未知 MCP 工具: %s", fullName)
 	}
 	if input == nil {
@@ -285,14 +315,15 @@ func (m *MCPManager) callTool(ctx context.Context, fullName string, input map[st
 		if c.cfg.Name != target.Server {
 			continue
 		}
+		m.observeStart(fullName, callID)
 		res, err := c.request(ctx, "tools/call", map[string]any{"name": target.ToolName, "arguments": input})
-		m.observe("call", start, err == nil)
+		m.observe(fullName, start, err == nil, callID)
 		if err != nil {
 			return "", fmt.Errorf("MCP 调用失败: %w", err)
 		}
 		return string(res), nil
 	}
-	m.observe("call", start, false)
+	m.observe(fullName, start, false, callID)
 	return "", fmt.Errorf("MCP server 未连接: %s", target.Server)
 }
 

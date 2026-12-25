@@ -28,49 +28,65 @@ type Skill struct {
 // → user ~/.majortom/skills → <configDir>/skills (legacy config) → user ~/.claude/skills
 // → ../skills next to the executable (skills shipped with the repo).
 func SkillSearchDirs(configPath string) []string {
-	var dirs []string
-	add := func(d string) {
-		d = strings.TrimSpace(d)
-		if d == "" {
-			return
-		}
-		d = util.ExpandHomePath(d)
-		if abs, err := filepath.Abs(d); err == nil {
-			d = abs
-		}
-		if st, err := os.Stat(d); err != nil || !st.IsDir() {
-			return
-		}
-		for _, e := range dirs {
-			if e == d {
-				return
-			}
-		}
-		dirs = append(dirs, d)
-	}
+	cwd, _ := os.Getwd()
+	return SearchDirsFor(configPath, cwd)
+}
+
+// SearchDirsFor is SkillSearchDirs with an explicit project directory: the runtime passes its
+// working directory so the project-level skill dirs follow a /cd switch instead of the process cwd.
+func SearchDirsFor(configPath, workspace string) []string {
+	collector := &dirList{}
 	// Skills directory: MAJORTOM_SKILLS.
 	if v := strings.TrimSpace(os.Getenv("MAJORTOM_SKILLS")); v != "" {
 		for _, p := range filepath.SplitList(v) {
-			add(p)
+			collector.add(p)
 		}
 	}
-	if cwd, err := os.Getwd(); err == nil {
-		add(filepath.Join(cwd, ".majortom", "skills"))
-		add(filepath.Join(cwd, ".claude", "skills"))
+	project := strings.TrimSpace(workspace)
+	if project == "" {
+		project, _ = os.Getwd()
 	}
-	add(filepath.Join(config.MajortomHome(), "skills"))
+	collector.add(filepath.Join(project, ".majortom", "skills"))
+	collector.add(filepath.Join(project, ".claude", "skills"))
+	collector.add(filepath.Join(config.MajortomHome(), "skills"))
 	cfgDir := config.MajortomHome()
 	if strings.TrimSpace(configPath) != "" {
 		cfgDir = filepath.Dir(configPath)
 	}
-	add(filepath.Join(cfgDir, "skills"))
+	collector.add(filepath.Join(cfgDir, "skills"))
 	if home, err := os.UserHomeDir(); err == nil {
-		add(filepath.Join(home, ".claude", "skills"))
+		collector.add(filepath.Join(home, ".claude", "skills"))
 	}
 	if self, err := os.Executable(); err == nil {
-		add(filepath.Join(filepath.Dir(self), "..", "skills"))
+		collector.add(filepath.Join(filepath.Dir(self), "..", "skills"))
 	}
-	return dirs
+	return collector.dirs
+}
+
+// dirList collects existing directories, expanded to absolute paths and deduplicated in
+// first-seen order.
+type dirList struct{ dirs []string }
+
+func (l *dirList) add(d string) {
+	d = strings.TrimSpace(d)
+	if d == "" {
+		return
+	}
+	d = util.ExpandHomePath(d)
+	if abs, err := filepath.Abs(d); err == nil {
+		d = abs
+	}
+	// Every candidate is a directory the caller asked to search (env var, project dir, home,
+	// executable-relative); this only probes whether it exists, it reads nothing.
+	if st, err := os.Stat(d); err != nil || !st.IsDir() { //nolint:gosec // G703: see comment above
+		return
+	}
+	for _, e := range l.dirs {
+		if e == d {
+			return
+		}
+	}
+	l.dirs = append(l.dirs, d)
 }
 
 // DefaultSkillsDir returns the majortom skills directory (~/.majortom/skills).

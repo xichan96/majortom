@@ -81,7 +81,8 @@ Interactive commands (both TUI and --plain):
   /usage                  show cumulative token usage
   /resume [index|session id] list or resume previous sessions
   /copy                   copy the last assistant reply to the clipboard
-  /init                   analyze the project and generate/update project rules (AGENTS.md)
+  /init                   analyze the project and generate/update project rules (.mjt/AGENTS.md)
+  /cd [dir]               show or switch the working directory (relative paths resolve against it)
   /clear                  clear the current conversation context (notes are untouched)
   /notes                  list stored operational notes
   /trace                  show the previous turn's tool-chain profile (latency/concurrency/approval/storage)
@@ -496,6 +497,14 @@ func Main(opts Options) error {
 					fmt.Fprintln(opts.Stderr, "copy failed:", err)
 				} else {
 					fmt.Fprintf(opts.Stdout, "copied the last assistant reply (%d chars) to the clipboard.\n", len([]rune(content)))
+				}
+			case "cd", "cwd":
+				if strings.TrimSpace(rest) == "" {
+					_, _ = fmt.Fprintf(opts.Stdout, "working directory: %s\nusage: /cd <dir>\n", rt.WorkspaceDir())
+				} else if abs, err := rt.SetWorkspace(rest); err != nil {
+					_, _ = fmt.Fprintln(opts.Stderr, "error:", err)
+				} else {
+					_, _ = fmt.Fprintf(opts.Stdout, "working directory switched to: %s\n", abs)
 				}
 			case "resume":
 				if strings.TrimSpace(rest) == "" {

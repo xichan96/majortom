@@ -50,7 +50,10 @@ type Event struct {
 	ToolName   string
 	Summary    string
 	Content    string
-	IsError    bool
+	// ToolInput is the raw tool-call arguments as JSON (clipped for very large payloads);
+	// the web console renders it with a per-tool formatter. Empty when unavailable.
+	ToolInput string
+	IsError   bool
 }
 
 // QuestionOption / QuestionItem / QuestionRequest are host DTOs for structured questions.

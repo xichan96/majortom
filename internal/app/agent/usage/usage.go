@@ -54,6 +54,16 @@ func (t *Tracker) SetLastPromptTokens(n int) {
 	t.mu.Unlock()
 }
 
+// Reset 清零累计用量与最近一次请求的上下文 token 数（/clear 后按全新对话显示），保留单价。
+func (t *Tracker) Reset() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.PromptTokens, t.CompletionTokens, t.TotalTokens, t.LastPromptTokens, t.CostUSD = 0, 0, 0, 0, 0
+	t.mu.Unlock()
+}
+
 // SetPrice 更新单价（USD / 1M tokens）。
 func (t *Tracker) SetPrice(input, output float64) {
 	if t == nil {

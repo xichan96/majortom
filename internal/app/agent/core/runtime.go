@@ -73,6 +73,7 @@ type Runtime struct {
 
 	mu            sync.Mutex
 	bridge        *policy.ApprovalBridge
+	approver      policy.Approver
 	routing       *store.RoutingStore
 	factory       sessionfactory.Factory
 	sessionID     string
@@ -83,8 +84,25 @@ type Runtime struct {
 	memorySvc     *memory.Service
 	mcp           *tools.MCPManager
 	telemetry     *telemetry.Recorder
-	toolDedup     atomic.Pointer[toolDedupState]
-	planStopped   bool
+	// currentTurnID / currentTurnStartedAt / turnOrdinal are the active turn
+	// metadata owned by core (guarded by mu); they exist even with telemetry off.
+	currentTurnID        string
+	currentTurnStartedAt time.Time
+	turnOrdinal          int64
+	lastTurnID           string
+	// traceHub fans live spans out to the subscribed WebSocket connections.
+	traceHub    *TraceHub
+	toolDedup   atomic.Pointer[toolDedupState]
+	planStopped bool
+	closeOnce   sync.Once
+
+	// borrowed marks a per-session runtime: it shares the host services (store, audit, hooks, policy,
+	// MCP) with its parent and must not close them in Close.
+	borrowed bool
+	// parent is the host runtime that owns this per-session runtime (nil for the host itself).
+	parent *Runtime
+	// children are per-session runtimes created via NewSessionRuntime; Close tears them down first.
+	children []*Runtime
 }
 
 // NewRuntime assembles the majortom runtime: policy, audit, hooks, skills/roles, cortex factory.
@@ -131,6 +149,7 @@ func NewRuntime(opts Options) (*Runtime, error) {
 	if approver == nil {
 		approver = &policy.CLIPrompt{Interactive: false, Out: out}
 	}
+	rt.approver = approver
 	rt.Toolbox = &Toolbox{
 		Store:     st,
 		Approver:  approver,
@@ -147,61 +166,29 @@ func NewRuntime(opts Options) (*Runtime, error) {
 			rt.telemetry = rec
 		}
 	}
+	rt.traceHub = NewTraceHub()
+	rt.wireTelemetrySink()
 	rt.routing.Observe = rt.observeStorage
 	if strings.TrimSpace(cfg.BaseURL) != "" {
 		go prewarmGateway(rt.baseCtx, cfg.BaseURL)
 	}
 
 	rt.initExtras()
-	if len(cfg.MCP) > 0 {
-		rt.mcp = tools.NewMCPManager(cfg.MCP)
-		rt.mcp.Observe = func(op string, dur time.Duration, ok bool) {
+	if servers := rt.mcpServerConfigs(); len(servers) > 0 {
+		rt.mcp = tools.NewMCPManager(servers)
+		rt.mcp.Observe = func(name string, dur time.Duration, ok bool, callID string) {
 			if tr := rt.currentTurn(); tr != nil {
-				tr.AddMCP(op, dur, ok)
+				tr.AddMCP(name, dur, ok, callID)
+			}
+		}
+		rt.mcp.ObserveStart = func(name, callID string) {
+			if tr := rt.currentTurn(); tr != nil {
+				tr.StartMCP(name, callID)
 			}
 		}
 		rt.Toolbox.MCP = rt.mcp
 	}
-	rt.bridge = &policy.ApprovalBridge{
-		Policy: pol,
-		Host: policy.BridgeHost{
-			Approver:          func() policy.Approver { return rt.Toolbox.Approver },
-			PermissionProfile: func() string { return rt.Toolbox.PermissionProfile },
-			PlanMode:          rt.PlanMode,
-			BeforeApproval: func(ctx context.Context, req policy.ApprovalRequest) (bool, *bool, string) {
-				if rt.Hooks == nil {
-					return false, nil, ""
-				}
-				start := time.Now()
-				hr := rt.Hooks.Run(ctx, hooks.HookBeforeApproval, map[string]any{
-					"title": req.Title, "device": req.Device, "detail": req.Detail,
-				})
-				if tr := rt.currentTurn(); tr != nil {
-					tr.AddHook(time.Since(start))
-				}
-				return hr.Block, hr.Allow, hr.Reason
-			},
-			Audit: func(tool, decision, detail string, isErr bool) {
-				if rt.Audit == nil {
-					return
-				}
-				rt.Audit.Log(audit.AuditEntry{
-					Event: "approval", Tool: tool, Session: rt.AuditSession(), Role: rt.activeRoleName(),
-					Decision: decision, Detail: detail, Error: isErr,
-				})
-			},
-			ObservePolicy: func(name string, dur time.Duration, status string) {
-				if tr := rt.currentTurn(); tr != nil {
-					tr.AddPolicy(name, dur, status)
-				}
-			},
-			ObserveApproval: func(name string, dur time.Duration, status string) {
-				if tr := rt.currentTurn(); tr != nil {
-					tr.AddApproval(name, dur, status)
-				}
-			},
-		},
-	}
+	rt.bridge = rt.buildBridge()
 
 	// Initial session: session log (a new one is created if the caller did not specify one)
 	rt.RefreshInstructions()
@@ -221,22 +208,35 @@ func NewRuntime(opts Options) (*Runtime, error) {
 }
 
 // Close releases the factory, MCP connections, and the session log.
+// For a per-session runtime (NewSessionRuntime) it releases only that session's state and keeps
+// the shared services (store, audit, hooks, policy, MCP) alive for the parent runtime.
+// Close is idempotent and safe to call concurrently: only the first caller runs the teardown, so
+// two paths closing the same runtime (host shutdown + deleted-session drop) cannot double-close the
+// session log or the factory.
 func (rt *Runtime) Close() {
 	if rt == nil {
 		return
 	}
+	rt.closeOnce.Do(rt.close)
+}
+
+func (rt *Runtime) close() {
+	rt.mu.Lock()
+	children := append([]*Runtime(nil), rt.children...)
+	rt.children = nil
+	rt.mu.Unlock()
+	for _, child := range children {
+		child.Close()
+	}
+	if rt.borrowed {
+		// Drop ourselves from the parent's list so closed session runtimes do not accumulate.
+		rt.detachChild()
+	}
 	if rt.telemetry != nil {
 		rt.telemetry.Close()
 	}
-	if rt.Audit != nil {
-		rt.Audit.Close()
-	}
-	store.FlushAllSessions()
 	if rt.SessionLog != nil {
 		rt.SessionLog.Close()
-	}
-	if rt.Toolbox != nil && rt.Toolbox.MCP != nil {
-		rt.Toolbox.MCP.Close()
 	}
 	if rt.hub != nil {
 		rt.hub.close()
@@ -249,6 +249,16 @@ func (rt *Runtime) Close() {
 	if f != nil {
 		f.CloseAll()
 		_ = f.Shutdown(context.Background())
+	}
+	if rt.borrowed {
+		return
+	}
+	if rt.Audit != nil {
+		rt.Audit.Close()
+	}
+	store.FlushAllSessions()
+	if rt.Toolbox != nil && rt.Toolbox.MCP != nil {
+		rt.Toolbox.MCP.Close()
 	}
 	if rt.cancel != nil {
 		rt.cancel()
@@ -277,11 +287,21 @@ func (rt *Runtime) InitExtras() { rt.initExtras() }
 
 // workspaceDir returns the effective working directory.
 func (rt *Runtime) workspaceDir() string {
-	if strings.TrimSpace(rt.Workspace) != "" {
-		return rt.Workspace
+	if rt == nil {
+		return ""
 	}
-	if rt.Toolbox != nil && strings.TrimSpace(rt.Toolbox.Workspace) != "" {
-		return rt.Toolbox.Workspace
+	rt.mu.Lock()
+	ws := rt.Workspace
+	toolboxWS := ""
+	if rt.Toolbox != nil {
+		toolboxWS = rt.Toolbox.Workspace
+	}
+	rt.mu.Unlock()
+	if strings.TrimSpace(ws) != "" {
+		return ws
+	}
+	if strings.TrimSpace(toolboxWS) != "" {
+		return toolboxWS
 	}
 	cwd, _ := os.Getwd()
 	return cwd
@@ -289,8 +309,9 @@ func (rt *Runtime) workspaceDir() string {
 
 func (rt *Runtime) skillRoots() []string {
 	var dirs []string
+	ws := rt.workspaceDir()
 	if rt != nil {
-		if roleDirs := role.RoleSkillDirs(rt.ConfigPath, rt.activeRoleName()); len(roleDirs) > 0 {
+		if roleDirs := role.SkillDirsFor(rt.ConfigPath, rt.activeRoleName(), ws); len(roleDirs) > 0 {
 			dirs = append(dirs, roleDirs...)
 		}
 	}
@@ -298,7 +319,7 @@ func (rt *Runtime) skillRoots() []string {
 	if rt != nil {
 		cfgPath = rt.ConfigPath
 	}
-	dirs = append(dirs, skills.SkillSearchDirs(cfgPath)...)
+	dirs = append(dirs, skills.SearchDirsFor(cfgPath, ws)...)
 	return dirs
 }
 
@@ -456,7 +477,9 @@ func (rt *Runtime) ensureSession() (*cortexsession.Session, error) {
 	ctx := store.WithSessionID(rt.baseContext(), sid)
 	created, err := f.CreateSession(ctx, sid,
 		cortexsession.WithExtraSystemPrompt(rt.sessionExtra()),
-		cortexsession.WithQuestionBlocking(true, 5*60*1e9),
+		// 0 = no timeout while waiting for the user to answer; the wait is still
+		// interrupted by turn cancellation (user interrupt / session close).
+		cortexsession.WithQuestionBlocking(true, 0),
 	)
 	if err != nil {
 		return nil, err

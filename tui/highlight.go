@@ -198,19 +198,47 @@ func highlightToolContent(msg chatMessage, rawLines []string, s *styles.Styles) 
 			codeLines[i] = body
 		}
 		if numbered {
+			// Expand tabs before lexing/measuring so highlighted lines match the
+			// terminal width and share one indent ladder.
+			expanded := make([]string, len(codeLines))
+			for i, cl := range codeLines {
+				expanded[i] = expandTabsANSI(cl, tabStop)
+			}
+			// Right-align line numbers in a fixed-width prefix so every code line
+			// starts at the same column regardless of the number of digits.
+			numWidth := 0
+			for _, p := range prefixes {
+				if d := len(p) - 1; d > numWidth {
+					numWidth = d
+				}
+			}
+			prefixText := make([]string, len(rawLines))
+			for i := range rawLines {
+				num := prefixes[i][:len(prefixes[i])-1]
+				prefixText[i] = fmt.Sprintf("%*s ", numWidth, num)
+			}
 			lex := hint
 			if lex == nil {
-				lex = analyseCode(strings.Join(codeLines, "\n"))
+				lex = analyseCode(strings.Join(expanded, "\n"))
 			}
-			if hl, ok := highlightLines(strings.Join(codeLines, "\n"), lex, s); ok && len(hl) == len(rawLines) {
+			if hl, ok := highlightLines(strings.Join(expanded, "\n"), lex, s); ok && len(hl) == len(rawLines) {
 				out := make([]string, len(rawLines))
 				styled := make([]bool, len(rawLines))
 				for i := range rawLines {
-					out[i] = s.Subtle.Render(prefixes[i]) + hl[i]
+					out[i] = s.Subtle.Render(prefixText[i]) + hl[i]
 					styled[i] = true
 				}
 				return out, styled, true
 			}
+			// No lexer matched: keep the normalized fixed-width prefix and expanded
+			// code so Read output still aligns instead of falling back to raw tabs.
+			out := make([]string, len(rawLines))
+			styled := make([]bool, len(rawLines))
+			for i := range rawLines {
+				out[i] = s.Subtle.Render(prefixText[i]) + s.Tool.ContentLine.Render(expanded[i])
+				styled[i] = true
+			}
+			return out, styled, true
 		}
 	}
 
@@ -258,6 +286,9 @@ func highlightLabeledBlocks(rawLines []string, hint chroma.Lexer, s *styles.Styl
 		}
 		if len(idxs) == 0 {
 			continue
+		}
+		for k := range codeLines {
+			codeLines[k] = expandTabsANSI(codeLines[k], tabStop)
 		}
 		code := strings.Join(codeLines, "\n")
 		lex := hint
