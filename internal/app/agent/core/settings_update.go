@@ -79,7 +79,7 @@ func (m *settingsMerger) applyModelAndReasoning(up appdto.SettingsUpdate) error 
 	if up.Model != nil {
 		model := strings.TrimSpace(*up.Model)
 		if model == "" {
-			return fmt.Errorf("model 不能为空")
+			return fmt.Errorf("model cannot be empty")
 		}
 		if m.cfg.Model != model {
 			m.cfg.Model = model
@@ -107,7 +107,7 @@ func intSetting(m *settingsMerger, key string, v *int, dst *int, min int) error 
 		return nil
 	}
 	if *v < min {
-		return fmt.Errorf("%s 不能小于 %d（收到 %d）", key, min, *v)
+		return fmt.Errorf("%s cannot be less than %d (got %d)", key, min, *v)
 	}
 	if *dst != *v {
 		*dst = *v
@@ -146,7 +146,7 @@ func (m *settingsMerger) applyCompact(up appdto.SettingsUpdate) error {
 	if up.CompactRatio != nil {
 		r := *up.CompactRatio
 		if r <= 0 || r >= 1 {
-			return fmt.Errorf("compact_ratio 必须在 0 与 1 之间（收到 %v）", r)
+			return fmt.Errorf("compact_ratio must be between 0 and 1 (got %v)", r)
 		}
 		if m.cfg.CompactRatio != r {
 			m.cfg.CompactRatio = r
@@ -168,10 +168,10 @@ func (m *settingsMerger) applyModels(up appdto.SettingsUpdate) error {
 			continue // empty row from the editor: drop it
 		}
 		if mc.Model == "" {
-			return fmt.Errorf("自定义模型第 %d 行缺少 model", i+1)
+			return fmt.Errorf("custom model row %d is missing model", i+1)
 		}
 		if mc.ContextWindow < 0 || mc.MaxOutput < 0 || mc.InputPrice < 0 || mc.OutputPrice < 0 {
-			return fmt.Errorf("自定义模型第 %d 行不能有负数", i+1)
+			return fmt.Errorf("custom model row %d cannot contain negative numbers", i+1)
 		}
 		models = append(models, mc)
 	}
@@ -243,7 +243,7 @@ func permMapSetting(m *settingsMerger, key string, in *map[string]string, dst *m
 		}
 		p := normalizePermissionProfile(v)
 		if p == "" {
-			return fmt.Errorf("%s[%s] 的权限画像 %q 无效（readonly / ask / auto / full）", key, k, v)
+			return fmt.Errorf("invalid permission profile %q for %s[%s] (readonly / ask / auto / full)", v, key, k)
 		}
 		out[k] = p
 	}
@@ -282,7 +282,7 @@ func (m *settingsMerger) applyMCP(up appdto.SettingsUpdate) error {
 			continue
 		}
 		if s.Name == "" || s.Command == "" {
-			return fmt.Errorf("MCP 服务器第 %d 行需要同时填写 name 与 command", i+1)
+			return fmt.Errorf("MCP server row %d requires both name and command", i+1)
 		}
 		servers = append(servers, s)
 	}
@@ -325,13 +325,13 @@ func normalizeHook(i int, h config.HookConfig) (config.HookConfig, bool, error) 
 	switch h.Event {
 	case "before_tool", "after_tool", "before_approval", "session_start", "session_end":
 	default:
-		return h, false, fmt.Errorf("hook 第 %d 行的 event %q 无效（before_tool / after_tool / before_approval / session_start / session_end）", i+1, h.Event)
+		return h, false, fmt.Errorf("invalid event %q on hook row %d (before_tool / after_tool / before_approval / session_start / session_end)", h.Event, i+1)
 	}
 	if h.Command == "" {
-		return h, false, fmt.Errorf("hook 第 %d 行缺少 command", i+1)
+		return h, false, fmt.Errorf("hook row %d is missing command", i+1)
 	}
 	if h.TimeoutSeconds < 0 {
-		return h, false, fmt.Errorf("hook 第 %d 行的 timeout_seconds 不能为负数", i+1)
+		return h, false, fmt.Errorf("timeout_seconds on hook row %d cannot be negative", i+1)
 	}
 	if h.Name == "" {
 		h.Name = h.Event

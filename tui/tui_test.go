@@ -685,7 +685,7 @@ func TestToolMessageTabsExpandedBeforeWrap(t *testing.T) {
 	}, "\n")
 	msg := chatMessage{
 		Role: "tool", ToolName: "Read",
-		ToolSummary: "Read(file_path=cmd/majortom/router/router_test.go)",
+		ToolSummary: "Read(file_path=cmd/server/router/router_test.go)",
 		Content:     content, ToolStatus: "success",
 	}
 	for _, width := range []int{60, 80, 100, 120, 140} {

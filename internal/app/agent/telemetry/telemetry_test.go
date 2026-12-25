@@ -82,7 +82,7 @@ func TestTurnSummaryAndAggregate(t *testing.T) {
 		t.Fatalf("tool report unexpected: %+v", rep.Tools)
 	}
 	text := rep.Format()
-	if !strings.Contains(text, "工具调用链 Profile") || !strings.Contains(text, "Read") {
+	if !strings.Contains(text, "Tool-chain profile") || !strings.Contains(text, "Read") {
 		t.Fatalf("unexpected report text:\n%s", text)
 	}
 	if summary := FormatSummary(sum); !strings.Contains(summary, "Turn #") {

@@ -47,22 +47,22 @@ type Root struct {
 }
 
 // ErrOutsideRoot is returned when a requested path escapes the configured root.
-var ErrOutsideRoot = errors.New("路径超出可浏览范围")
+var ErrOutsideRoot = errors.New("path is outside the browsable roots")
 
 // ErrNotFound is returned when the requested path does not exist.
-var ErrNotFound = errors.New("路径不存在")
+var ErrNotFound = errors.New("path does not exist")
 
 // Roots returns the browsable roots: the majortom home plus the active workspace.
 // The workspace is included only when it exists and differs from the home.
 func Roots(workspace string) []Root {
 	home := config.MajortomHome()
-	roots := []Root{{ID: "home", Name: "majortom 主目录", Path: home}}
+	roots := []Root{{ID: "home", Name: "majortom home", Path: home}}
 	if ws := strings.TrimSpace(workspace); ws != "" {
 		if abs, err := filepath.Abs(ws); err == nil {
 			ws = abs
 		}
 		if ws != home {
-			roots = append(roots, Root{ID: "workspace", Name: "工作区", Path: ws})
+			roots = append(roots, Root{ID: "workspace", Name: "workspace", Path: ws})
 		}
 	}
 	return roots
@@ -93,7 +93,7 @@ func List(root, dir string) ([]Entry, error) {
 		return nil, err
 	}
 	if !st.IsDir() {
-		return nil, fmt.Errorf("%s 不是目录", dir)
+		return nil, fmt.Errorf("%s is not a directory", dir)
 	}
 	items, err := os.ReadDir(abs)
 	if err != nil {
@@ -137,7 +137,7 @@ func Read(root, path string) (File, error) {
 		return File{}, err
 	}
 	if st.IsDir() {
-		return File{}, fmt.Errorf("%s 是目录", path)
+		return File{}, fmt.Errorf("%s is a directory", path)
 	}
 	raw, err := os.ReadFile(abs)
 	if err != nil {

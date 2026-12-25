@@ -26,7 +26,7 @@ func TestSessionPreviewFoldsSkillPrompt(t *testing.T) {
 		{
 			"input envelope image only",
 			`Input: {"input":"","role":"user","parts":[{"image_data":{"data":"iVBORw0KGgo=","mime_type":"image/png"},"type":"image_data"}]}`,
-			"[图片]",
+			"[image]",
 		},
 	}
 	for _, tc := range cases {

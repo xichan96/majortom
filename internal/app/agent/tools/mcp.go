@@ -198,7 +198,7 @@ func (c *mcpConn) readLoop() {
 			} `json:"error"`
 		}
 		if err := dec.Decode(&msg); err != nil {
-			c.closeWithError("MCP 连接已关闭: " + err.Error())
+			c.closeWithError("MCP connection closed: " + err.Error())
 			return
 		}
 		if msg.ID == 0 {
@@ -254,7 +254,7 @@ func (c *mcpConn) request(ctx context.Context, method string, params any) (json.
 	select {
 	case <-c.closed:
 		c.mu.Unlock()
-		return nil, fmt.Errorf("MCP 连接已关闭")
+		return nil, fmt.Errorf("MCP connection closed")
 	default:
 	}
 	c.seq++
@@ -284,7 +284,7 @@ func (c *mcpConn) request(ctx context.Context, method string, params any) (json.
 		c.mu.Unlock()
 		return nil, ctx.Err()
 	case <-c.closed:
-		return nil, fmt.Errorf("MCP 连接已关闭")
+		return nil, fmt.Errorf("MCP connection closed")
 	}
 }
 
@@ -292,7 +292,7 @@ func (m *MCPManager) callTool(ctx context.Context, fullName string, input map[st
 	start := time.Now()
 	callID := CallIDFromContext(ctx)
 	if m == nil {
-		return "", fmt.Errorf("MCP 未配置")
+		return "", fmt.Errorf("MCP is not configured")
 	}
 	m.mu.Lock()
 	var target *mcpTool
@@ -306,7 +306,7 @@ func (m *MCPManager) callTool(ctx context.Context, fullName string, input map[st
 	m.mu.Unlock()
 	if target == nil {
 		m.observe(fullName, start, false, callID)
-		return "", fmt.Errorf("未知 MCP 工具: %s", fullName)
+		return "", fmt.Errorf("unknown MCP tool: %s", fullName)
 	}
 	if input == nil {
 		input = map[string]any{}
@@ -319,12 +319,12 @@ func (m *MCPManager) callTool(ctx context.Context, fullName string, input map[st
 		res, err := c.request(ctx, "tools/call", map[string]any{"name": target.ToolName, "arguments": input})
 		m.observe(fullName, start, err == nil, callID)
 		if err != nil {
-			return "", fmt.Errorf("MCP 调用失败: %w", err)
+			return "", fmt.Errorf("MCP call failed: %w", err)
 		}
 		return string(res), nil
 	}
 	m.observe(fullName, start, false, callID)
-	return "", fmt.Errorf("MCP server 未连接: %s", target.Server)
+	return "", fmt.Errorf("MCP server not connected: %s", target.Server)
 }
 
 // Tools 返回所有 MCP 工具（已包装为 cortex Tool）。
@@ -399,13 +399,13 @@ type getTimeTool struct{}
 
 func (t *getTimeTool) Name() string { return "get_time" }
 func (t *getTimeTool) Description() string {
-	return "获取当前时间（含时区/Unix 时间戳）。"
+	return "Get the current time (including timezone and Unix timestamp)."
 }
 func (t *getTimeTool) Schema() map[string]interface{} {
 	return map[string]interface{}{
 		"type": "object",
 		"properties": map[string]interface{}{
-			"format": map[string]interface{}{"type": "string", "description": "可选 Go 时间格式"},
+			"format": map[string]interface{}{"type": "string", "description": "optional Go time format"},
 		},
 	}
 }

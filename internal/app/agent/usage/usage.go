@@ -88,7 +88,7 @@ func (t *Tracker) Snapshot() (prompt, completion, total, lastPrompt int, cost fl
 // Summary 返回用量摘要。
 func (t *Tracker) Summary() string {
 	prompt, completion, total, _, cost := t.Snapshot()
-	base := fmt.Sprintf("累计 token 用量: prompt=%d completion=%d total=%d", prompt, completion, total)
+	base := fmt.Sprintf("cumulative token usage: prompt=%d completion=%d total=%d", prompt, completion, total)
 	if cost > 0 || t.InputPrice > 0 || t.OutputPrice > 0 {
 		return fmt.Sprintf("%s cost=$%.4f", base, cost)
 	}

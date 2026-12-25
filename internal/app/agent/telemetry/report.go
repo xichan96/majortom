@@ -308,7 +308,7 @@ func pct(part, total int64) string {
 // FormatSummary renders a single-turn summary in a compact form.
 func FormatSummary(s *TurnSummary) string {
 	if s == nil {
-		return "暂无 trace 记录"
+		return "no trace records yet"
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Turn #%d session=%s model=%s status=%s wall=%s\n",
@@ -336,24 +336,24 @@ func FormatSummary(s *TurnSummary) string {
 func (r *Report) Format() string {
 	var b strings.Builder
 	if r == nil || r.Turns == 0 {
-		return "暂无 trace 记录（执行任意一轮任务后会自动记录到 ~/.majortom/traces/toolchain.jsonl）"
+		return "no trace records yet (any completed turn is recorded automatically to ~/.majortom/traces/toolchain.jsonl)"
 	}
-	fmt.Fprintf(&b, "工具调用链 Profile（%d 轮", r.Turns)
+	fmt.Fprintf(&b, "Tool-chain profile (%d turns", r.Turns)
 	if r.Filter != "" {
-		fmt.Fprintf(&b, "，会话 %s", r.Filter)
+		fmt.Fprintf(&b, ", session %s", r.Filter)
 	}
-	fmt.Fprintf(&b, "）\n")
+	fmt.Fprintf(&b, ")\n")
 	if r.Last != nil {
-		fmt.Fprintf(&b, "最近一轮: #%d 会话=%s 模型=%s 状态=%s 耗时=%s tokens=%d/%d(cache %d)\n",
+		fmt.Fprintf(&b, "latest turn: #%d session=%s model=%s status=%s wall=%s tokens=%d/%d(cache %d)\n",
 			r.Last.Turn, r.Last.Session, r.Last.Model, r.Last.Status, us(r.Last.WallUS),
 			r.Last.PromptTokens, r.Last.CompletionTokens, r.Last.CachedTokens)
 	}
-	fmt.Fprintf(&b, "\n[总耗时构成]\n")
-	fmt.Fprintf(&b, "  墙钟      avg=%s p50=%s p95=%s\n", us(r.Wall.AvgUS), us(r.Wall.P50US), us(r.Wall.P95US))
-	fmt.Fprintf(&b, "  LLM       total=%s (%s)  首字延迟 avg=%s p50=%s p95=%s\n",
+	fmt.Fprintf(&b, "\n[wall time breakdown]\n")
+	fmt.Fprintf(&b, "  wall      avg=%s p50=%s p95=%s\n", us(r.Wall.AvgUS), us(r.Wall.P50US), us(r.Wall.P95US))
+	fmt.Fprintf(&b, "  LLM       total=%s (%s)  first-token avg=%s p50=%s p95=%s\n",
 		us(r.LLMTotalUS), pct(r.LLMTotalUS, r.Wall.AvgUS*int64(r.Turns)),
 		us(r.LLMTTFT.AvgUS), us(r.LLMTTFT.P50US), us(r.LLMTTFT.P95US))
-	fmt.Fprintf(&b, "  工具执行  total=%s (exec=%s pre=%s) 最大并发=%d\n",
+	fmt.Fprintf(&b, "  tools     total=%s (exec=%s pre=%s) max_concurrent=%d\n",
 		us(r.ToolTotalUS), us(r.ToolExecTotalUS), us(r.ToolPreExecTotalUS), r.ToolMaxConcurrent)
 	overhead := r.HostOverheadUS
 	if overhead == 0 {
@@ -362,12 +362,12 @@ func (r *Report) Format() string {
 	if overhead < 0 {
 		overhead = 0
 	}
-	fmt.Fprintf(&b, "  宿主侧    overhead=%s (约 %s) session_log=%s audit=%s hook=%s event=%s ui=%s\n",
+	fmt.Fprintf(&b, "  host      overhead=%s (~%s) session_log=%s audit=%s hook=%s event=%s ui=%s\n",
 		us(overhead), pct(overhead, r.Wall.AvgUS*int64(r.Turns)),
 		us(r.SessionLogUS), us(r.AuditUS), us(r.HookUS), us(r.EventUS), us(r.UIEmitUS))
 
-	fmt.Fprintf(&b, "\n[工具调用]\n")
-	fmt.Fprintf(&b, "  调用=%d 失败=%d 端到端 avg=%s p50=%s p95=%s | 执行 avg=%s p50=%s p95=%s\n",
+	fmt.Fprintf(&b, "\n[tool calls]\n")
+	fmt.Fprintf(&b, "  calls=%d errors=%d end-to-end avg=%s p50=%s p95=%s | exec avg=%s p50=%s p95=%s\n",
 		r.ToolCalls, r.ToolErrors,
 		us(r.ToolTotal.AvgUS), us(r.ToolTotal.P50US), us(r.ToolTotal.P95US),
 		us(r.ToolExec.AvgUS), us(r.ToolExec.P50US), us(r.ToolExec.P95US))
@@ -380,13 +380,13 @@ func (r *Report) Format() string {
 		}
 	}
 
-	fmt.Fprintf(&b, "\n[审批 / 策略 / 存储]\n")
-	fmt.Fprintf(&b, "  审批=%d total=%s avg=%s p50=%s p95=%s\n",
+	fmt.Fprintf(&b, "\n[approval / policy / storage]\n")
+	fmt.Fprintf(&b, "  approval=%d total=%s avg=%s p50=%s p95=%s\n",
 		r.ApprovalCount, us(r.ApprovalUS), us(r.ApprovalW.AvgUS), us(r.ApprovalW.P50US), us(r.ApprovalW.P95US))
-	fmt.Fprintf(&b, "  策略评估=%d total=%s | 存储=%d 次 total=%s max=%s\n",
+	fmt.Fprintf(&b, "  policy=%d total=%s | storage=%d ops total=%s max=%s\n",
 		r.PolicyCount, us(r.PolicyUS), r.StorageOps, us(r.StorageUS), us(r.StorageMaxUS))
 	if r.CompactionCount > 0 {
-		fmt.Fprintf(&b, "  自动压缩=%d 次\n", r.CompactionCount)
+		fmt.Fprintf(&b, "  auto-compactions=%d\n", r.CompactionCount)
 	}
 	return b.String()
 }

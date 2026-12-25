@@ -48,7 +48,7 @@ func ClipMiddle(s string, max int) string {
 		return s
 	}
 	half := max / 2
-	return s[:half] + fmt.Sprintf("\n…（中间省略 %d 字节）…\n", len(s)-max) + s[len(s)-half:]
+	return s[:half] + fmt.Sprintf("\n... (%d bytes omitted) ...\n", len(s)-max) + s[len(s)-half:]
 }
 
 // PathExists 判断路径是否存在。

@@ -22,7 +22,7 @@ import (
 const MaxArchiveBytes = 20 << 20
 
 // ErrBadArchive marks an upload that is not a usable skill package.
-var ErrBadArchive = errors.New("技能包无效")
+var ErrBadArchive = errors.New("invalid skill archive")
 
 type entry struct {
 	name string
@@ -33,10 +33,10 @@ type entry struct {
 // directory. It never writes outside skillsDir.
 func Install(archive []byte, filename, skillsDir string) (string, error) {
 	if len(archive) == 0 {
-		return "", fmt.Errorf("%w: 上传内容为空", ErrBadArchive)
+		return "", fmt.Errorf("%w: uploaded content is empty", ErrBadArchive)
 	}
 	if len(archive) > MaxArchiveBytes {
-		return "", fmt.Errorf("%w: 技能包超过 %d MB", ErrBadArchive, MaxArchiveBytes>>20)
+		return "", fmt.Errorf("%w: archive exceeds %d MB", ErrBadArchive, MaxArchiveBytes>>20)
 	}
 	entries, err := readArchive(archive, filename)
 	if err != nil {
@@ -52,7 +52,7 @@ func Install(archive []byte, filename, skillsDir string) (string, error) {
 	}
 	target := filepath.Join(skillsDir, name)
 	if err := os.MkdirAll(target, 0o755); err != nil {
-		return "", fmt.Errorf("创建技能目录失败: %w", err)
+		return "", fmt.Errorf("failed to create skill directory: %w", err)
 	}
 	for _, f := range files {
 		rel := strings.TrimPrefix(strings.TrimPrefix(f.name, root), "/")
@@ -61,10 +61,10 @@ func Install(archive []byte, filename, skillsDir string) (string, error) {
 		}
 		dest := filepath.Join(target, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			return "", fmt.Errorf("创建目录失败: %w", err)
+			return "", fmt.Errorf("failed to create directory: %w", err)
 		}
 		if err := os.WriteFile(dest, f.body, 0o644); err != nil {
-			return "", fmt.Errorf("写入 %s 失败: %w", rel, err)
+			return "", fmt.Errorf("failed to write %s: %w", rel, err)
 		}
 	}
 	return target, nil
@@ -85,13 +85,13 @@ func readArchive(data []byte, filename string) ([]entry, error) {
 	if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
 		return readTarGz(data)
 	}
-	return nil, fmt.Errorf("%w: 只支持 .zip / .tar.gz", ErrBadArchive)
+	return nil, fmt.Errorf("%w: only .zip / .tar.gz are supported", ErrBadArchive)
 }
 
 func readZip(data []byte) ([]entry, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, fmt.Errorf("%w: 无法解析 zip: %v", ErrBadArchive, err)
+		return nil, fmt.Errorf("%w: cannot parse zip: %v", ErrBadArchive, err)
 	}
 	var out []entry
 	for _, f := range zr.File {
@@ -104,12 +104,12 @@ func readZip(data []byte) ([]entry, error) {
 		}
 		rc, err := f.Open()
 		if err != nil {
-			return nil, fmt.Errorf("%w: 读取 %s 失败: %v", ErrBadArchive, f.Name, err)
+			return nil, fmt.Errorf("%w: failed to read %s: %v", ErrBadArchive, f.Name, err)
 		}
 		body, err := io.ReadAll(io.LimitReader(rc, MaxArchiveBytes))
 		_ = rc.Close()
 		if err != nil {
-			return nil, fmt.Errorf("%w: 读取 %s 失败: %v", ErrBadArchive, f.Name, err)
+			return nil, fmt.Errorf("%w: failed to read %s: %v", ErrBadArchive, f.Name, err)
 		}
 		out = append(out, entry{name: name, body: body})
 	}
@@ -119,7 +119,7 @@ func readZip(data []byte) ([]entry, error) {
 func readTarGz(data []byte) ([]entry, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("%w: 无法解析 tar.gz: %v", ErrBadArchive, err)
+		return nil, fmt.Errorf("%w: cannot parse tar.gz: %v", ErrBadArchive, err)
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
@@ -130,7 +130,7 @@ func readTarGz(data []byte) ([]entry, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%w: 无法解析 tar.gz: %v", ErrBadArchive, err)
+			return nil, fmt.Errorf("%w: cannot parse tar.gz: %v", ErrBadArchive, err)
 		}
 		if h.Typeflag != tar.TypeReg {
 			continue
@@ -141,7 +141,7 @@ func readTarGz(data []byte) ([]entry, error) {
 		}
 		body, err := io.ReadAll(io.LimitReader(tr, MaxArchiveBytes))
 		if err != nil {
-			return nil, fmt.Errorf("%w: 读取 %s 失败: %v", ErrBadArchive, h.Name, err)
+			return nil, fmt.Errorf("%w: failed to read %s: %v", ErrBadArchive, h.Name, err)
 		}
 		out = append(out, entry{name: name, body: body})
 	}
@@ -182,10 +182,10 @@ func locateSkill(entries []entry) (string, []entry, error) {
 	}
 	switch len(roots) {
 	case 0:
-		return "", nil, fmt.Errorf("%w: 压缩包里没有 SKILL.md", ErrBadArchive)
+		return "", nil, fmt.Errorf("%w: archive contains no SKILL.md", ErrBadArchive)
 	case 1:
 	default:
-		return "", nil, fmt.Errorf("%w: 压缩包里只能包含一个技能（发现 %d 个 SKILL.md）", ErrBadArchive, len(roots))
+		return "", nil, fmt.Errorf("%w: archive must contain exactly one skill (found %d SKILL.md)", ErrBadArchive, len(roots))
 	}
 	root := roots[0]
 	var files []entry
@@ -221,7 +221,7 @@ func skillName(files []entry, root string) (string, error) {
 			return n, nil
 		}
 	}
-	return "", fmt.Errorf("%w: 无法确定技能名（SKILL.md 缺少 name，压缩包也没有子目录名）", ErrBadArchive)
+	return "", fmt.Errorf("%w: cannot determine skill name (SKILL.md has no name and the archive has no subdirectory name)", ErrBadArchive)
 }
 
 func frontMatterName(body string) string {

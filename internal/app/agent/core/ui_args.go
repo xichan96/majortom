@@ -20,7 +20,7 @@ func toolArgsForUI(input map[string]interface{}) string {
 	clipped := make(map[string]interface{}, len(input))
 	for k, v := range input {
 		if s, ok := v.(string); ok && len(s) > 1024 {
-			clipped[k] = clipRunes(s, 400) + " …（已截断，共 " + strconv.Itoa(len(s)) + " 字节）"
+			clipped[k] = clipRunes(s, 400) + " ... (truncated, " + strconv.Itoa(len(s)) + " bytes total)"
 			continue
 		}
 		clipped[k] = v

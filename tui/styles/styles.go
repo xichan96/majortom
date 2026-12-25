@@ -139,7 +139,7 @@ func SetTheme(name string) error {
 		}
 	}
 	if !valid {
-		return fmt.Errorf("未知主题 %q（可选: tokyo / amber / light）", name)
+		return fmt.Errorf("unknown theme %q (available: tokyo / amber / light)", name)
 	}
 	s := buildStyles(paletteFor(name))
 	themeMu.Lock()

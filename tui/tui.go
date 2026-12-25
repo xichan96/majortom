@@ -14,7 +14,7 @@ import (
 // Run 启动 TUI 交互界面。
 func Run(ctx context.Context, rt *agent.Runtime) error {
 	if rt == nil || rt.Agent == nil || rt.Toolbox == nil {
-		return fmt.Errorf("majortom 运行时未初始化")
+		return fmt.Errorf("majortom runtime is not initialized")
 	}
 	// TUI 独占终端：静默 cortex 全局日志（否则会打印到屏幕打断内联渲染）。
 	prevLogger := cortexlogger.GetLogger()

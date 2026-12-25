@@ -242,7 +242,7 @@ func inputEnvelopeText(content string) (string, bool) {
 	if len(parts) == 0 {
 		// 只有图片的消息：别把整段 base64 JSON 当预览。
 		if strings.Contains(content, `"image_data"`) {
-			return "[图片]", true
+			return "[image]", true
 		}
 		return "", false
 	}

@@ -28,7 +28,7 @@ func TestToolArgsForUIClipsLongStrings(t *testing.T) {
 		t.Fatalf("clipped args not valid JSON: %v", err)
 	}
 	content, _ := got["content"].(string)
-	if !strings.Contains(content, "已截断") || !strings.Contains(content, "65536") {
+	if !strings.Contains(content, "truncated") || !strings.Contains(content, "65536") {
 		t.Fatalf("content clip marker missing: %q", content)
 	}
 }

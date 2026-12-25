@@ -37,7 +37,7 @@ func FileFor(configPath, name string) string {
 func ParseRoleContent(text, fallbackName string) (Role, error) {
 	r, ok := parseRole(text, fallbackName)
 	if !ok {
-		return Role{}, errors.New("角色内容无效：需要非空的提示词正文（可选 frontmatter）")
+		return Role{}, errors.New("invalid role content: a non-empty prompt body is required (frontmatter optional)")
 	}
 	return r, nil
 }
@@ -83,21 +83,21 @@ func FormatRoleFile(r Role) string {
 func SaveRoleFile(configPath, name, content string) (string, error) {
 	name = strings.TrimPrefix(strings.TrimSpace(name), "@")
 	if !ValidName(name) {
-		return "", fmt.Errorf("角色名 %q 无效：只能包含字母、数字、连字符与下划线，且不超过 64 个字符", name)
+		return "", fmt.Errorf("invalid role name %q: only letters, digits, hyphens and underscores are allowed, up to 64 characters", name)
 	}
 	parsed, err := ParseRoleContent(content, name)
 	if err != nil {
 		return "", err
 	}
 	if !strings.EqualFold(parsed.Name, name) {
-		return "", fmt.Errorf("frontmatter 中的 name %q 与文件名 %q 不一致", parsed.Name, name)
+		return "", fmt.Errorf("frontmatter name %q does not match file name %q", parsed.Name, name)
 	}
 	path := FileFor(configPath, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", fmt.Errorf("创建角色目录失败: %w", err)
+		return "", fmt.Errorf("failed to create role directory: %w", err)
 	}
 	if err := os.WriteFile(path, []byte(strings.TrimRight(content, "\n")+"\n"), 0o600); err != nil {
-		return "", fmt.Errorf("写入角色文件失败: %w", err)
+		return "", fmt.Errorf("failed to write role file: %w", err)
 	}
 	return path, nil
 }

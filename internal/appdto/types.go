@@ -91,25 +91,25 @@ func (g *GoalState) Progress() (done, total int) {
 // FormatMarkdown 返回人类可读的计划/目标卡片文本。
 func (g *GoalState) FormatMarkdown() string {
 	if g == nil {
-		return "（当前没有计划或目标）"
+		return "(no current plan or goal)"
 	}
 	var b strings.Builder
 	status := g.Status
 	if status == "" {
 		status = "planning"
 	}
-	fmt.Fprintf(&b, "%s 目标: %s  [%s]\n", statusIcon(status), g.Goal, status)
+	fmt.Fprintf(&b, "%s Goal: %s  [%s]\n", statusIcon(status), g.Goal, status)
 	if done, total := g.Progress(); total > 0 {
-		fmt.Fprintf(&b, "进度: %d/%d 步", done, total)
+		fmt.Fprintf(&b, "Progress: %d/%d steps", done, total)
 		if g.BudgetSteps > 0 {
-			fmt.Fprintf(&b, " · 预算: %d/%d 模型步", g.UsedSteps, g.BudgetSteps)
+			fmt.Fprintf(&b, " · budget: %d/%d model steps", g.UsedSteps, g.BudgetSteps)
 		}
 		b.WriteString("\n")
 	} else if g.BudgetSteps > 0 {
-		fmt.Fprintf(&b, "预算: %d/%d 模型步\n", g.UsedSteps, g.BudgetSteps)
+		fmt.Fprintf(&b, "Budget: %d/%d model steps\n", g.UsedSteps, g.BudgetSteps)
 	}
 	if len(g.Steps) > 0 {
-		b.WriteString("步骤:\n")
+		b.WriteString("Steps:\n")
 		for _, st := range g.Steps {
 			fmt.Fprintf(&b, "  %s %s. %s", stepIcon(st.Status), st.ID, st.Title)
 			if st.Status != "" {
@@ -122,25 +122,25 @@ func (g *GoalState) FormatMarkdown() string {
 		}
 	}
 	if len(g.Constraints) > 0 {
-		b.WriteString("约束:\n")
+		b.WriteString("Constraints:\n")
 		for _, c := range g.Constraints {
 			fmt.Fprintf(&b, "  - %s\n", c)
 		}
 	}
 	if len(g.Risks) > 0 {
-		b.WriteString("风险:\n")
+		b.WriteString("Risks:\n")
 		for _, r := range g.Risks {
 			fmt.Fprintf(&b, "  - %s\n", r)
 		}
 	}
 	if len(g.Verification) > 0 {
-		b.WriteString("验证:\n")
+		b.WriteString("Verification:\n")
 		for _, v := range g.Verification {
 			fmt.Fprintf(&b, "  - %s\n", v)
 		}
 	}
 	if status == "awaiting_approval" {
-		b.WriteString("等待确认: /plan approve 批准执行 · /plan cancel 取消")
+		b.WriteString("Awaiting approval: /plan approve to run · /plan cancel to discard")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

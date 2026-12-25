@@ -310,7 +310,7 @@ func SplitRoleMention(input string) (name, rest string, ok bool) {
 
 // InvalidRoleError reports whether err is an unknown-role error (for UI display).
 func InvalidRoleError(err error) bool {
-	return err != nil && (strings.HasPrefix(err.Error(), "unknown role") || strings.HasPrefix(err.Error(), "未知角色"))
+	return err != nil && (strings.HasPrefix(err.Error(), "unknown role"))
 }
 
 // RoleSkillDirs 返回当前角色专属技能目录（<roles-dir>/<role>/skills）。

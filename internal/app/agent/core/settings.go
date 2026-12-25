@@ -171,7 +171,7 @@ func (rt *Runtime) SaveSettings(up appdto.SettingsUpdate) (appdto.SettingsApplyR
 	res := appdto.SettingsApplyResult{ConfigPath: rt.configFilePath()}
 	path := res.ConfigPath
 	if up.RulesText != nil && len(*up.RulesText) > 64*1024 {
-		return res, fmt.Errorf("全局规则过长（%d 字节）：上限 64KB", len(*up.RulesText))
+		return res, fmt.Errorf("global rules too long (%d bytes): limit is 64KB", len(*up.RulesText))
 	}
 	fileCfg, err := config.LoadFileConfigForSave(path, rt.Config)
 	if err != nil {
@@ -257,7 +257,7 @@ func (rt *Runtime) SaveRole(draft appdto.RoleDraft) (string, error) {
 		Prompt:      strings.TrimSpace(draft.Prompt),
 	}
 	if strings.TrimSpace(r.Prompt) == "" {
-		return "", fmt.Errorf("角色提示词不能为空")
+		return "", fmt.Errorf("role prompt cannot be empty")
 	}
 	path, err := role.SaveRoleFile(rt.ConfigPath, r.Name, role.FormatRoleFile(r))
 	if err != nil {
@@ -276,19 +276,19 @@ func (rt *Runtime) SaveRole(draft appdto.RoleDraft) (string, error) {
 func (rt *Runtime) DeleteRole(name string) error {
 	name = strings.TrimPrefix(strings.TrimSpace(name), "@")
 	if !role.ValidName(name) {
-		return fmt.Errorf("角色名 %q 无效", name)
+		return fmt.Errorf("invalid role name %q", name)
 	}
 	discovered := rt.RefreshRoles()
 	r, ok := role.FindRole(discovered, name)
 	if !ok {
-		return fmt.Errorf("角色 @%s 不存在", name)
+		return fmt.Errorf("role @%s does not exist", name)
 	}
 	rolesDir := role.RolesDirFor(rt.ConfigPath)
 	if r.Builtin || r.Path == "" || !strings.HasPrefix(r.Path, rolesDir+string(filepath.Separator)) {
-		return fmt.Errorf("角色 @%s 是只读的（%s 不在 %s 中），无法在界面删除", name, r.Path, rolesDir)
+		return fmt.Errorf("role @%s is read-only (%s is not under %s) and cannot be deleted from the UI", name, r.Path, rolesDir)
 	}
 	if err := os.Remove(r.Path); err != nil {
-		return fmt.Errorf("删除角色文件失败: %w", err)
+		return fmt.Errorf("failed to delete role file: %w", err)
 	}
 	rt.RefreshRoles()
 	if strings.EqualFold(name, rt.activeRoleName()) {
@@ -315,7 +315,7 @@ func (rt *Runtime) TestConnection(req appdto.ConnectionTestRequest) appdto.Conne
 	cfg := rt.Config
 	if p := strings.ToLower(strings.TrimSpace(req.Provider)); p != "" {
 		if p != "openai" && p != "anthropic" {
-			return appdto.ConnectionTestResult{Message: fmt.Sprintf("不支持的 provider %q（openai / anthropic）", req.Provider)}
+			return appdto.ConnectionTestResult{Message: fmt.Sprintf("unsupported provider %q (openai / anthropic)", req.Provider)}
 		}
 		cfg.Provider = p
 	}
@@ -334,7 +334,7 @@ func (rt *Runtime) TestConnection(req appdto.ConnectionTestRequest) appdto.Conne
 	}
 	ids := fetchProviderModels(cfg.Provider, cfg.BaseURL, cfg.APIKey)
 	if len(ids) == 0 {
-		return appdto.ConnectionTestResult{Message: fmt.Sprintf("连接失败：无法从 %s 获取模型列表（检查 base_url 与 API key）", cfg.BaseURL)}
+		return appdto.ConnectionTestResult{Message: fmt.Sprintf("connection failed: could not fetch model list from %s (check base_url and API key)", cfg.BaseURL)}
 	}
-	return appdto.ConnectionTestResult{OK: true, Models: len(ids), Message: fmt.Sprintf("连接成功：%s 返回 %d 个模型", cfg.BaseURL, len(ids))}
+	return appdto.ConnectionTestResult{OK: true, Models: len(ids), Message: fmt.Sprintf("connection succeeded: %s returned %d models", cfg.BaseURL, len(ids))}
 }

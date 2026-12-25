@@ -130,7 +130,7 @@ func formatQuestionAnswer(obj map[string]interface{}) (string, bool) {
 	if !hasAnswered {
 		// 用户拒绝回答时归一化的结果就是 {"declined": true}。
 		if declined, _ := obj["declined"].(bool); declined {
-			return "未回答（已跳过）", true
+			return "not answered (skipped)", true
 		}
 		// {"result": {ok, answered, answers}, "warning": ...} 外层包装，
 		// 以及只保留 answers 的分片结果，同样按回答摘要展示。
@@ -146,14 +146,14 @@ func formatQuestionAnswer(obj map[string]interface{}) (string, bool) {
 			return "", false
 		}
 	} else if answered, _ := answeredRaw.(bool); !answered {
-		return "未回答（已跳过）", true
+		return "not answered (skipped)", true
 	}
 	answers, ok := obj["answers"].(map[string]interface{})
 	if !ok {
 		return "", false
 	}
 	if len(answers) == 0 {
-		return "已回答（未选择）", true
+		return "answered (nothing selected)", true
 	}
 	keys := make([]string, 0, len(answers))
 	for k := range answers {
@@ -161,7 +161,7 @@ func formatQuestionAnswer(obj map[string]interface{}) (string, bool) {
 	}
 	sort.Strings(keys)
 	lines := make([]string, 0, len(keys)+1)
-	lines = append(lines, "已回答:")
+	lines = append(lines, "Answered:")
 	for _, k := range keys {
 		lines = append(lines, "  "+k+": "+answerValueString(answers[k]))
 	}

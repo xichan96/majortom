@@ -49,7 +49,7 @@ func (rt *Runtime) InstallSkill(archive []byte, filename, target string) (string
 		}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", fmt.Errorf("创建技能目录失败: %w", err)
+		return "", fmt.Errorf("failed to create skill directory: %w", err)
 	}
 	installed, err := skills.Install(archive, filename, dir)
 	if err != nil {
