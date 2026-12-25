@@ -443,7 +443,9 @@ func (rt *Runtime) ensureSession() (*cortexsession.Session, error) {
 	ctx := store.WithSessionID(rt.baseContext(), sid)
 	created, err := f.CreateSession(ctx, sid,
 		cortexsession.WithExtraSystemPrompt(rt.sessionExtra()),
-		cortexsession.WithQuestionBlocking(true, 5*60*1e9),
+		// 0 = no timeout while waiting for the user to answer; the wait is still
+		// interrupted by turn cancellation (user interrupt / session close).
+		cortexsession.WithQuestionBlocking(true, 0),
 	)
 	if err != nil {
 		return nil, err

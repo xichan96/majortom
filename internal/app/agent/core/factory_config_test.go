@@ -34,6 +34,20 @@ func TestFactoryConfigCarriesModelMaxOutput(t *testing.T) {
 	}
 }
 
+func TestQuestionToolHasNoTimeout(t *testing.T) {
+	got := buildSessionFactoryConfig(Config{Provider: "openai", Model: "gpt-4o"}, t.TempDir(), nil)
+	if got.ApprovalTimeout != 0 {
+		t.Fatalf("ApprovalTimeout = %v, want 0 (no timeout)", got.ApprovalTimeout)
+	}
+	timeout, ok := got.ToolTimeouts["question"]
+	if !ok {
+		t.Fatal("question tool timeout is not configured; it would inherit the default tool timeout")
+	}
+	if timeout != 0 {
+		t.Fatalf("question tool timeout = %v, want 0 (no timeout)", timeout)
+	}
+}
+
 func TestEmptyReplyErrorClassification(t *testing.T) {
 	a := &Agent{
 		rt:        &Runtime{Config: Config{Provider: "anthropic", Model: "ali-dsflash"}},
