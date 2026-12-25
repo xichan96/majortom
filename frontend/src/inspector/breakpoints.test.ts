@@ -32,9 +32,9 @@ describe('layoutMode', () => {
 })
 
 describe('bottomDetailMode', () => {
-  it('is side on wide and sheet on medium/narrow', () => {
+  it('keeps the detail column on the right for wide/medium, sheet on narrow', () => {
     expect(bottomDetailMode('wide')).toBe('side')
-    expect(bottomDetailMode('medium')).toBe('sheet')
+    expect(bottomDetailMode('medium')).toBe('side')
     expect(bottomDetailMode('narrow')).toBe('sheet')
   })
 })
@@ -79,7 +79,8 @@ describe('resizerOrientation / label', () => {
 describe('layoutClasses', () => {
   it('maps mode + dock to class names shared with CSS', () => {
     expect(layoutClasses('wide', 'right', true)).toBe('layout-wide dock-right')
-    expect(layoutClasses('medium', 'right', true)).toBe('layout-medium dock-right is-overlay detail-sheet')
+    expect(layoutClasses('medium', 'right', true)).toBe('layout-medium dock-right is-overlay')
+    expect(layoutClasses('medium', 'bottom', true)).toBe('layout-medium dock-bottom')
     expect(layoutClasses('narrow', 'bottom', true)).toBe('layout-narrow dock-bottom is-sheet detail-sheet')
     expect(layoutClasses('wide', 'bottom', false)).toBe('layout-wide dock-bottom inspector-closed')
   })

@@ -7,10 +7,13 @@
  * 布局由 `.agent-content` 上的 class 驱动（`layout-*` / `dock-*` / `is-overlay` /
  * `is-sheet` / `detail-sheet`）；这里只负责内容与状态。
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   CircleAlert,
+  Download,
+  FileJson,
+  FileText,
   PanelBottom,
   PanelRight,
   Search,
@@ -21,6 +24,13 @@ import { InspectorList } from './InspectorList'
 import { FILTER_LABELS, filterCounts, filterInspectorRows } from './model'
 import { formatMs } from './format'
 import { bottomDetailMode, sheetMode, type LayoutMode } from './breakpoints'
+import {
+  buildInspectorExport,
+  downloadTextFile,
+  exportFilename,
+  inspectorExportJSON,
+  inspectorExportMarkdown,
+} from './export'
 import type { Dock, InspectorModel, InspectorState } from './types'
 import type { InspectorFilter } from './model'
 
@@ -74,6 +84,39 @@ export function InspectorPanel({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tab, setTab] = useState<DetailTab>('overview')
   const [sheetDetailOpen, setSheetDetailOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const exportRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!exportOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (exportRef.current && !exportRef.current.contains(event.target as Node)) {
+        setExportOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExportOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [exportOpen])
+
+  const canExport = Boolean(state.turnMeta || model.rows.length > 0 || state.spans.length > 0)
+  const runExport = (ext: 'json' | 'md') => {
+    const data = buildInspectorExport({ sessionId, state, model })
+    const content = ext === 'json' ? inspectorExportJSON(data) : inspectorExportMarkdown(data)
+    const filename = exportFilename(sessionId, state.turnMeta?.turn, ext)
+    downloadTextFile(
+      filename,
+      content,
+      ext === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8',
+    )
+    setExportOpen(false)
+  }
 
   const counts = useMemo(() => filterCounts(model.rows), [model.rows])
   const rows = useMemo(
@@ -108,6 +151,9 @@ export function InspectorPanel({
   const sheet = bottomDetailMode(layout) === 'sheet'
   const showSheetDetail = sheet && sheetDetailOpen && selectedRow !== null
   const compact = sheetMode(layout)
+  // 底部停靠（wide / medium）：列表在左，详情作为 .inspector 的直接子项放进右侧 grid 列；
+  // 右侧停靠时列表和详情仍在 .insp-content 内上下排列。
+  const sideBySide = dock === 'bottom' && !sheet
 
   const stats = [
     { label: '总耗时', value: formatMs(model.stats.totalMs), cls: '' },
@@ -117,6 +163,26 @@ export function InspectorPanel({
     { label: '失败', value: String(model.stats.failed), cls: model.stats.failed > 0 ? 'is-failed' : '' },
     { label: '峰值并发', value: String(model.stats.peakConcurrency), cls: '' },
   ]
+
+  const listEl = (
+    <InspectorList
+      rows={rows}
+      selectedId={effectiveSelectedId}
+      onSelect={selectRow}
+      timelineTotalMs={model.timelineTotalMs}
+      emptyText={emptyStateText(state, model, Boolean(query.trim()) || filter !== 'all')}
+      notices={notices}
+    />
+  )
+  const detailEl = (
+    <InspectorDetail
+      row={selectedRow}
+      tab={tab}
+      onTabChange={setTab}
+      legacyHistory={Boolean(model.legacy)}
+      trimmed={Boolean(model.truncated)}
+    />
+  )
 
   return (
     <aside className="inspector" aria-label="工具调用检查器">
@@ -131,6 +197,32 @@ export function InspectorPanel({
           )}
           <span className={statusChip(state, model).cls}>{statusChip(state, model).text}</span>
           <span className="spacer" />
+          <div className="insp-export" ref={exportRef}>
+            <button
+              type="button"
+              className="icon-btn sm"
+              title="导出当前回合"
+              aria-label="导出当前回合"
+              aria-haspopup="menu"
+              aria-expanded={exportOpen}
+              disabled={!canExport}
+              onClick={() => setExportOpen((v) => !v)}
+            >
+              <Download />
+            </button>
+            {exportOpen && (
+              <div className="insp-export-menu" role="menu" aria-label="导出格式">
+                <button type="button" role="menuitem" onClick={() => runExport('json')}>
+                  <FileJson aria-hidden="true" />
+                  导出 JSON
+                </button>
+                <button type="button" role="menuitem" onClick={() => runExport('md')}>
+                  <FileText aria-hidden="true" />
+                  导出 Markdown
+                </button>
+              </div>
+            )}
+          </div>
           {!compact && (
             <div className="insp-dock-seg" role="group" aria-label="停靠位置">
               <button
@@ -227,28 +319,16 @@ export function InspectorPanel({
             legacyHistory={Boolean(model.legacy)}
             trimmed={Boolean(model.truncated)}
           />
+        ) : sideBySide ? (
+          listEl
         ) : (
           <>
-            <InspectorList
-              rows={rows}
-              selectedId={effectiveSelectedId}
-              onSelect={selectRow}
-              timelineTotalMs={model.timelineTotalMs}
-              emptyText={emptyStateText(state, model, Boolean(query.trim()) || filter !== 'all')}
-              notices={notices}
-            />
-            {!sheet && (
-              <InspectorDetail
-                row={selectedRow}
-                tab={tab}
-                onTabChange={setTab}
-                legacyHistory={Boolean(model.legacy)}
-                trimmed={Boolean(model.truncated)}
-              />
-            )}
+            {listEl}
+            {!sheet && detailEl}
           </>
         )}
       </div>
+      {sideBySide && detailEl}
     </aside>
   )
 }

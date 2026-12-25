@@ -21,9 +21,12 @@ export function layoutMode(contentWidth: number): LayoutMode {
   return 'narrow'
 }
 
-/** 底部停靠时 Inspector 内部：wide 左右两栏，medium/narrow 用全宽 sheet 替换列表。 */
+/**
+ * 底部停靠时 Inspector 内部：wide / medium 都是「列表在左、概览/参数/结果在右」，
+ * 宽度自适应；仅 narrow 全屏 sheet 用详情替换列表。
+ */
 export function bottomDetailMode(mode: LayoutMode): BottomDetailMode {
-  return mode === 'wide' ? 'side' : 'sheet'
+  return mode === 'narrow' ? 'sheet' : 'side'
 }
 
 /** 右侧停靠在 medium / narrow 下是浮层（相对 `.agent-content` 定位）。 */
