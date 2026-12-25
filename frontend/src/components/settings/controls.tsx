@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Plus } from 'lucide-react'
 import type { ModelConfig } from '../../types'
 
 // ---------- 小控件 ----------
@@ -88,7 +89,7 @@ export function ModelsTable({ models, onChange }: { models: ModelConfig[]; onCha
         </tbody>
       </table>
       <div className="row" style={{ marginTop: 8 }}>
-        <button type="button" className="btn btn-sm" onClick={() => onChange([...models, blankModel()])}>＋ 添加模型</button>
+        <button type="button" className="btn btn-sm" onClick={() => onChange([...models, blankModel()])}><Plus /> 添加模型</button>
       </div>
     </div>
   )
@@ -149,7 +150,7 @@ export function KvTable({ rows, onChange, keyLabel, valueLabel, keyPlaceholder, 
         ) : (
           <input className="input mono grow" value={draftVal} placeholder={valueLabel} onChange={(e) => setDraftVal(e.target.value)} />
         )}
-        <button type="button" className="btn btn-sm" disabled={!draftKey.trim() || !draftVal.trim()} onClick={add}>{addLabel}</button>
+        <button type="button" className="btn btn-sm" disabled={!draftKey.trim() || !draftVal.trim()} onClick={add}><Plus /> {addLabel}</button>
       </div>
     </>
   )

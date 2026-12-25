@@ -108,6 +108,7 @@ describe('ToolGroup 渲染冒烟', () => {
       />,
     )
     expect(html).toContain('internal/app/x.go')
+    expect(html).toContain('file-icon-go')
     expect(html).not.toContain('工作轨迹')
     expect(html).not.toContain('line1')
   })

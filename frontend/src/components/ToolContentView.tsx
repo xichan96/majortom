@@ -8,6 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, Copy, WrapText } from 'lucide-react'
+import { FileIcon, FolderIcon } from './FileIcon'
 import {
   describeArgs,
   describeResult,
@@ -159,7 +160,9 @@ export function ToolArgsView({ toolName, raw }: { toolName: string; raw: string 
             <div className="agent-tool-primary">
               <span className="agent-tool-kv-label">{summary.primary.label}</span>
               <span className="agent-tool-primary-value" title={summary.primary.value}>
-                {summary.primary.value}
+                {summary.primary.label === '路径' && <FileIcon path={summary.primary.value} />}
+                {summary.primary.label === '目录' && <FolderIcon open />}
+                <span className="agent-tool-primary-text">{summary.primary.value}</span>
               </span>
             </div>
           )}

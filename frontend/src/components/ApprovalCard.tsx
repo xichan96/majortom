@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { TriangleAlert } from 'lucide-react'
 import type { ApprovalReq } from '../types'
 
 export function ApprovalCard({ approval, onRespond }: {
@@ -14,7 +15,7 @@ export function ApprovalCard({ approval, onRespond }: {
   return (
     <div className="agent-approval" role="alertdialog" aria-label="工具调用需要审批">
       <div className="agent-approval-head">
-        <span className="agent-approval-icon">⚠</span>
+        <span className="agent-approval-icon"><TriangleAlert /></span>
         <span className="agent-approval-title">需要你确认：<code>{approval.title || '操作'}</code></span>
       </div>
       <p className="agent-approval-note">

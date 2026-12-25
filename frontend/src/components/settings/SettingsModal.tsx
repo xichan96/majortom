@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Brain, BrainCircuit, Info, Plug, ScrollText, ShieldCheck, Sparkles, UserRound, type LucideIcon,
+} from 'lucide-react'
 import { fetchSettings, saveSettings } from '../../api'
 import type { SettingsPayload, SettingsSnapshot } from '../../types'
 import {
@@ -15,22 +18,22 @@ interface Props {
 
 type SectionKey = 'llm' | 'roles' | 'skills' | 'perm' | 'ctx' | 'ext' | 'rules' | 'about'
 
-const NAV: { group: string; items: { key: SectionKey; label: string; icon: string }[] }[] = [
+const NAV: { group: string; items: { key: SectionKey; label: string; icon: LucideIcon }[] }[] = [
   { group: '核心', items: [
-    { key: 'llm', label: '模型与 LLM', icon: '◆' },
-    { key: 'roles', label: '角色', icon: '◉' },
-    { key: 'skills', label: '技能', icon: '✦' },
+    { key: 'llm', label: '模型与 LLM', icon: BrainCircuit },
+    { key: 'roles', label: '角色', icon: UserRound },
+    { key: 'skills', label: '技能', icon: Sparkles },
   ] },
   { group: '运行', items: [
-    { key: 'perm', label: '权限与审批', icon: '⛨' },
-    { key: 'ctx', label: '上下文与记忆', icon: '≡' },
+    { key: 'perm', label: '权限与审批', icon: ShieldCheck },
+    { key: 'ctx', label: '上下文与记忆', icon: Brain },
   ] },
   { group: '扩展', items: [
-    { key: 'ext', label: 'MCP 与 Hooks', icon: '⇄' },
-    { key: 'rules', label: '规则', icon: '§' },
+    { key: 'ext', label: 'MCP 与 Hooks', icon: Plug },
+    { key: 'rules', label: '规则', icon: ScrollText },
   ] },
   { group: '系统', items: [
-    { key: 'about', label: '关于', icon: 'ⓘ' },
+    { key: 'about', label: '关于', icon: Info },
   ] },
 ]
 
@@ -222,7 +225,7 @@ export function SettingsModal({ open, onClose, onCommand, onSaved }: Props) {
                   className={`set-nav-item${it.key === section ? ' on' : ''}`}
                   onClick={() => setSection(it.key)}
                 >
-                  <span className="ic">{it.icon}</span>
+                  <span className="ic"><it.icon aria-hidden="true" /></span>
                   <span>{it.label}</span>
                   {it.key === 'roles' && snapshot && <span className="cnt">{snapshot.roles.length}</span>}
                   {it.key === 'skills' && snapshot && <span className="cnt">{snapshot.skills.length}</span>}

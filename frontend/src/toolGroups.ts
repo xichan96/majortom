@@ -105,7 +105,14 @@ export interface ToolStepParts {
   target: string
   /** 次要信息：目录、行号、结果体积…… */
   meta: string
+  /** target 是文件路径还是目录（决定显示文件 / 文件夹图标）；命令、关键词等不标记 */
+  targetKind?: 'file' | 'dir'
 }
+
+const FILE_TARGET_TOOLS = new Set(['read', 'read_file', 'write', 'write_file', 'edit', 'edit_file'])
+const DIR_TARGET_TOOLS = new Set(['list_directory', 'ls'])
+
+const canonicalName = (name: string) => name.trim().toLowerCase()
 
 function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
@@ -141,5 +148,13 @@ export function describeToolStep(
     target = oneLine(stripSummaryPrefix(summary, name))
   }
   if (content) extras.push(describeResult(content))
-  return { target, meta: extras.filter(Boolean).join(' · ') }
+  const canonical = canonicalName(name)
+  const targetKind = target
+    ? FILE_TARGET_TOOLS.has(canonical)
+      ? 'file'
+      : DIR_TARGET_TOOLS.has(canonical)
+        ? 'dir'
+        : undefined
+    : undefined
+  return { target, meta: extras.filter(Boolean).join(' · '), targetKind }
 }

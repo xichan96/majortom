@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, CornerDownLeft, FolderOpen, Loader2, Paperclip, Square, X } from 'lucide-react'
+import { ArrowUp, Check, CornerDownLeft, Loader2, Paperclip, Square, X } from 'lucide-react'
 import { MAX_IMAGES_PER_MESSAGE, compressImageFile, splitDataUrl } from '../imageInput'
 import type { Attachment, ComposerCommand, ModelInfo, NamedInfo, QueueItem } from '../types'
+import { FolderIcon } from './FileIcon'
 
 const COMMANDS: ComposerCommand[] = [
   { key: '/help', label: '帮助', hint: '显示可用命令', insert: '/help ' },
@@ -84,7 +85,7 @@ export function CwdPopover({ current, recents, onPick }: { current?: string; rec
   return (
     <div className="popover cwd-popover">
       <div className="pop-group">工作目录</div>
-      <div className="cwd-current" title={current || ''}>{current || '（未知）'}</div>
+      <div className="cwd-current" title={current || ''}><FolderIcon open /><span>{current || '（未知）'}</span></div>
       <form className="cwd-form" onSubmit={(e) => { e.preventDefault(); const v = draft.trim(); if (v) onPick(v) }}>
         <input
           className="cwd-input"
@@ -96,14 +97,14 @@ export function CwdPopover({ current, recents, onPick }: { current?: string; rec
       </form>
       {current && parent !== current && (
         <button type="button" className="pop-item" onClick={() => onPick(parent)}>
-          <span className="pop-key">↑</span>
+          <span className="pop-key"><ArrowUp /></span>
           <span className="pop-label">上级目录</span>
           <span className="pop-hint">{parent}</span>
         </button>
       )}
       {recents.filter((d) => d !== current).map((d) => (
         <button type="button" key={d} className="pop-item" onClick={() => onPick(d)}>
-          <span className="pop-key">·</span>
+          <span className="pop-key"><FolderIcon /></span>
           <span className="pop-label">{d}</span>
         </button>
       ))}
@@ -133,7 +134,7 @@ export function ApprovalModePopover({ current, onPick }: { current?: string; onP
       <div className="pop-group">审批模式</div>
       {APPROVAL_MODES.map((m) => (
         <button type="button" key={m.mode} className="pop-item" onClick={() => onPick(m.mode)}>
-          <span className="pop-key">{active === m.mode ? '✓' : ''}</span>
+          <span className="pop-key">{active === m.mode ? <Check /> : null}</span>
           <span className="pop-label">{m.mode}</span>
           <span className="pop-hint">{m.hint}</span>
         </button>
@@ -306,7 +307,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
             title={cwd ? `当前工作目录：${cwd}（点击切换）` : '切换工作目录'}
             onClick={() => setPop((p) => (p === 'cwd' ? null : 'cwd'))}
           >
-            <FolderOpen aria-hidden="true" />{cwdLabel(cwd)}
+            <FolderIcon open />{cwdLabel(cwd)}
           </button>
           <button
             type="button"
@@ -342,7 +343,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
                 <div className="pop-group">{prov}</div>
                 {list.map((m) => (
                   <button type="button" key={m.provider + m.id} className="pop-item" onClick={() => { setPop(null); onCommand(`/model ${m.provider} ${m.id}`) }}>
-                    <span className="pop-key">{m.provider === ready?.provider && m.id === ready?.model ? '✓' : ''}</span>
+                    <span className="pop-key">{m.provider === ready?.provider && m.id === ready?.model ? <Check /> : null}</span>
                     <span className="pop-label">{m.id}</span>
                     <span className="pop-hint">{m.context_window ? `${Math.round(m.context_window / 1000)}k` : ''}{m.reasoning ? ' · 推理' : ''}</span>
                   </button>

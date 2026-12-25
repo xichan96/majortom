@@ -12,10 +12,23 @@
  * 详情复用 ToolContentView 的参数 / 结果渲染。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, LoaderCircle } from 'lucide-react'
 import type { ToolItem } from '../types'
-import { describeToolStep, formatDuration, formatElapsed, summarizeTools } from '../toolGroups'
+import { describeToolStep, formatDuration, formatElapsed, summarizeTools, type ToolStepParts } from '../toolGroups'
+import { FileIcon, FolderIcon } from './FileIcon'
 import { ToolArgsView, ToolResultView } from './ToolContentView'
+
+/** 工具目标：文件 / 目录路径前挂 VS Code 风格彩色图标，其余（命令、关键词）原样展示。 */
+function TargetLabel({ parts }: { parts: ToolStepParts }) {
+  if (!parts.target) return null
+  return (
+    <span className="agent-tools-target" title={parts.target}>
+      {parts.targetKind === 'file' && <FileIcon path={parts.target} />}
+      {parts.targetKind === 'dir' && <FolderIcon open />}
+      <span className="agent-tools-target-text">{parts.target}</span>
+    </span>
+  )
+}
 
 function stepDuration(startedAt?: number, endedAt?: number): string {
   if (startedAt === undefined || endedAt === undefined || endedAt < startedAt) return ''
@@ -110,7 +123,7 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
   const hiddenNames = stats.counts.length - chips.length
   const duration = stats.durationMs !== null ? formatDuration(stats.durationMs) : ''
   const chevron = <ChevronRight className={`agent-tools-chevron${open ? ' open' : ''}`} />
-  const spinner = <span className="agent-tools-spin" aria-hidden="true" />
+  const spinner = <LoaderCircle className="agent-tools-spin" aria-hidden="true" />
 
   const head = soloTool ? (
     <button
@@ -122,9 +135,7 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
     >
       {active ? spinner : chevron}
       <span className="agent-tools-name">{soloTool.name || 'tool'}</span>
-      {soloParts?.target && (
-        <span className="agent-tools-target" title={soloParts.target}>{soloParts.target}</span>
-      )}
+      {soloParts && <TargetLabel parts={soloParts} />}
       {soloParts?.meta && (
         <span className="agent-tools-meta" title={soloParts.meta}>{soloParts.meta}</span>
       )}
@@ -212,9 +223,7 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
                   aria-expanded={detailOpen}
                 >
                   <span className="agent-tools-name">{tool.name || 'tool'}</span>
-                  {parts.target && (
-                    <span className="agent-tools-target" title={parts.target}>{parts.target}</span>
-                  )}
+                  <TargetLabel parts={parts} />
                   {parts.meta && (
                     <span className="agent-tools-meta" title={parts.meta}>{parts.meta}</span>
                   )}

@@ -14,10 +14,12 @@ describe('审批模式弹层', () => {
   })
 
   it('当前模式打勾', () => {
+    const activeKey = (html: string, label: string) =>
+      html.slice(html.indexOf('<span class="pop-key">'), html.indexOf(`<span class="pop-label">${label}</span>`))
     const auto = plain(renderToString(<ApprovalModePopover current="auto" onPick={() => undefined} />))
-    expect(auto).toContain('<span class="pop-key">✓</span><span class="pop-label">auto</span>')
+    expect(activeKey(auto, 'auto')).toContain('lucide-check')
     const manual = plain(renderToString(<ApprovalModePopover current="manual" onPick={() => undefined} />))
-    expect(manual).toContain('<span class="pop-key">✓</span><span class="pop-label">manual</span>')
+    expect(activeKey(manual, 'manual')).toContain('lucide-check')
   })
 
   it('空值 / 未知值按 manual 处理', () => {

@@ -94,9 +94,15 @@ describe('describeToolStep', () => {
     expect(step.meta).toBe('/w · 2 行 · 6 B')
   })
 
-  it('Read 取路径，结果体积进 meta', () => {
+  it('Read 取路径，结果体积进 meta，并标记文件目标', () => {
     const step = describeToolStep('Read', '{"file_path":"internal/app/x.go"}', undefined, 'line1\nline2')
-    expect(step).toEqual({ target: 'internal/app/x.go', meta: '2 行 · 11 B' })
+    expect(step).toEqual({ target: 'internal/app/x.go', meta: '2 行 · 11 B', targetKind: 'file' })
+  })
+
+  it('目录类工具标记目录目标，命令/关键词不标记', () => {
+    expect(describeToolStep('list_directory', '{"path":"internal"}').targetKind).toBe('dir')
+    expect(describeToolStep('Bash', '{"command":"ls"}').targetKind).toBeUndefined()
+    expect(describeToolStep('Grep', '{"pattern":"foo","path":"internal"}').targetKind).toBeUndefined()
   })
 
   it('Grep 取关键词，目录放 meta', () => {

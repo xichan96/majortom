@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Check, Circle, CircleAlert, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Target } from 'lucide-react'
 import { createSession, deleteSession, fetchHistory, fetchSessions, renameSession } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
@@ -24,11 +25,12 @@ const isSteerableChat = (text: string) => {
   return !text.startsWith('/') || text.startsWith('/dev')
 }
 
-function formatTime(s?: string): string {
-  if (!s) return ''
-  const d = new Date(s)
-  if (Number.isNaN(d.getTime())) return s.slice(0, 10)
-  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+/** 计划步骤状态图标：全部走 Lucide 线性描边，颜色跟随所在步骤状态。 */
+function PlanStepIcon({ status }: { status?: string }) {
+  if (status === 'completed') return <Check />
+  if (status === 'in_progress') return <LoaderCircle className="plan-step-spin" />
+  if (status === 'blocked') return <CircleAlert />
+  return <Circle />
 }
 
 const STARTERS = [
@@ -45,6 +47,10 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [sid, setSid] = useState('')
   const [drawer, setDrawer] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('majortom_sidebar_collapsed') === '1' } catch { return false }
+  })
+  const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 860px)').matches : false))
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
   const [conn, setConn] = useState<'connecting' | 'open' | 'reconnecting'>('connecting')
@@ -76,6 +82,27 @@ export default function App() {
     setToasts((prev) => [...prev, { id, text, error }])
     window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3200)
   }, [])
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 860px)')
+    const onChange = () => setIsMobile(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  const sidebarOpen = isMobile ? drawer : !sidebarCollapsed
+  const sidebarToggleLabel = sidebarOpen ? '收起会话列表' : '展开会话列表'
+  const toggleSidebar = () => {
+    if (isMobile) {
+      setDrawer((v) => !v)
+      return
+    }
+    setSidebarCollapsed((v) => {
+      const next = !v
+      try { localStorage.setItem('majortom_sidebar_collapsed', next ? '1' : '0') } catch { /* ignore */ }
+      return next
+    })
+  }
 
   const setStreamingBoth = (v: boolean) => { streamingRef.current = v; setStreaming(v) }
 
@@ -381,15 +408,15 @@ export default function App() {
   const showPlan = goal && goal.goal && !['completed', 'cancelled'].includes(goal.status || '')
 
   return (
-    <div className={`agent-page${drawer ? ' drawer-open' : ''}`}>
+    <div className={`agent-page${drawer ? ' drawer-open' : ''}${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       <div className={`sidebar-backdrop${drawer ? ' show' : ''}`} onClick={() => setDrawer(false)} />
       <aside className="agent-sidebar">
         <div className="agent-sidebar-head">
           <span className="agent-sidebar-title">智能体会话</span>
-          <button type="button" className="btn btn-solid btn-sm" onClick={newSession}>＋ 新会话</button>
+          <button type="button" className="btn btn-solid btn-sm" onClick={newSession}><Plus /> 新会话</button>
         </div>
         <div className="agent-sidebar-search">
-          <span className="search-icon">⌕</span>
+          <span className="search-icon"><Search /></span>
           <input type="search" placeholder="搜索会话…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <div className="agent-sidebar-list">
@@ -409,7 +436,16 @@ export default function App() {
 
       <main className="agent-main">
         <header className="agent-titlebar">
-          <button type="button" className="icon-btn mobile-only" aria-label="会话列表" onClick={() => setDrawer((v) => !v)}>☰</button>
+          <button
+            type="button"
+            className="icon-btn sidebar-toggle"
+            title={sidebarToggleLabel}
+            aria-label={sidebarToggleLabel}
+            aria-expanded={sidebarOpen}
+            onClick={toggleSidebar}
+          >
+            {sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
+          </button>
           <div className="agent-title-copy">
             <div className="eyebrow"><span className="logo-dot" /> majortom 智能体</div>
             <h1>{curTitle}</h1>
@@ -423,8 +459,8 @@ export default function App() {
           )}
           {contextText && <span className="chip chip-usage" title={ready?.usage || ''}>{contextText}</span>}
           <UsageBadge usage={usageBadge} />
-          <button type="button" className="icon-btn" title="设置（⌘/Ctrl + ,）" aria-label="设置" onClick={() => setSettingsOpen(true)}>⚙</button>
-          <button type="button" className="icon-btn" title="切换主题" onClick={toggleTheme}>{theme === 'dark' ? '☀' : '☾'}</button>
+          <button type="button" className="icon-btn" title="设置（⌘/Ctrl + ,）" aria-label="设置" onClick={() => setSettingsOpen(true)}><Settings /></button>
+          <button type="button" className="icon-btn" title="切换主题" aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'} onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}</button>
         </header>
 
         <section
@@ -484,14 +520,14 @@ export default function App() {
         <section className="agent-pending">
           {showPlan && goal && (
             <div className="plan-card">
-              <div className="plan-head">◆ 目标：{goal.goal} <span className="chip">{goal.status || 'planning'}</span>
+              <div className="plan-head"><Target className="plan-target-icon" /> 目标：{goal.goal} <span className="chip">{goal.status || 'planning'}</span>
                 {goal.budget_steps ? <span className="chip">预算 {goal.used_steps || 0}/{goal.budget_steps}</span> : null}
               </div>
               {goal.steps && goal.steps.length > 0 && (
                 <div className="plan-steps">
                   {goal.steps.map((st, i) => (
                     <div key={i} className={`plan-step${st.status === 'completed' ? ' done' : st.status === 'blocked' ? ' blocked' : ''}`}>
-                      <span>{st.status === 'completed' ? '✓' : st.status === 'in_progress' ? '↻' : st.status === 'blocked' ? '!' : '○'}</span>
+                      <span className="plan-step-icon"><PlanStepIcon status={st.status} /></span>
                       <span>{st.title}{st.detail ? ` — ${st.detail}` : ''}</span>
                     </div>
                   ))}
