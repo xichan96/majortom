@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderToString } from 'react-dom/server'
 import type { SettingsPayload, SettingsSnapshot } from '../../types'
 import { cloneSettings, editablePatch } from './SettingsModal'
-import { roleFilePreview, tomlPreview } from './sections'
+import { LlmSection, roleFilePreview, tomlPreview } from './sections'
 import { KvTable, ModelsTable, Seg, Switch } from './controls'
 
 const settings = (over: Partial<SettingsPayload> = {}): SettingsPayload => ({
@@ -71,6 +71,13 @@ describe('设置草稿差异（editablePatch）', () => {
     expect(base.models[0].model).toBe('a')
     expect(base.role_permissions.ops).toBe('ask')
   })
+
+  it('切换思考模式会把 reasoning_effort=off 放进补丁', () => {
+    const base = settings({ reasoning_effort: 'high' })
+    const draft = cloneSettings(base)
+    draft.reasoning_effort = 'off'
+    expect(editablePatch(draft, base)).toEqual({ reasoning_effort: 'off' })
+  })
 })
 
 describe('设置分区渲染冒烟', () => {
@@ -89,6 +96,29 @@ describe('设置分区渲染冒烟', () => {
     expect(off).toContain('aria-checked="false"')
   })
 
+  it('思考模式开关：关闭时隐藏档位，开启时展示档位', () => {
+    const renderLlm = (effort: string) => {
+      const s = settings({ reasoning_effort: effort })
+      return plain(renderToString(
+        <LlmSection ctx={{
+          draft: s, snapshot: snapshot(s),
+          set: () => undefined, onCommand: () => undefined, toast: () => undefined,
+          onSnapshot: () => undefined, reload: async () => undefined,
+        }} />,
+      ))
+    }
+    const off = renderLlm('off')
+    expect(off).toContain('思考模式')
+    expect(off).toContain('aria-checked="false"')
+    expect(off).toContain('思考 关闭')
+    expect(off).not.toContain('推理强度档位')
+
+    const on = renderLlm('high')
+    expect(on).toContain('aria-checked="true"')
+    expect(on).toContain('推理强度档位')
+    expect(on).toContain('xhigh')
+  })
+
   it('自定义模型表渲染行与空态', () => {
     const empty = plain(renderToString(<ModelsTable models={[]} onChange={() => undefined} />))
     expect(empty).toContain('还没有自定义模型')
@@ -101,17 +131,18 @@ describe('设置分区渲染冒烟', () => {
     expect(html).toContain('gpt-4o-mini')
     expect(html).toContain('128000')
     expect(html).toContain('checked')
-    expect(html).toContain('＋ 添加模型')
+    expect(html).toContain('添加模型')
+    expect(html).toContain('lucide-plus')
   })
 
   it('键值表显示已有行与删除按钮', () => {
     const html = plain(renderToString(
-      <KvTable rows={{ fast: 'openai/gpt-4o-mini' }} onChange={() => undefined} keyLabel="别名" valueLabel="指向" keyPlaceholder="alias" addLabel="＋ 添加别名" />,
+      <KvTable rows={{ fast: 'openai/gpt-4o-mini' }} onChange={() => undefined} keyLabel="别名" valueLabel="指向" keyPlaceholder="alias" addLabel="添加别名" />,
     ))
     expect(html).toContain('fast')
     expect(html).toContain('openai/gpt-4o-mini')
     expect(html).toContain('删除')
-    expect(html).toContain('＋ 添加别名')
+    expect(html).toContain('添加别名')
   })
 })
 

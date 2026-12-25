@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { deleteRole, saveRole, testConnection } from '../../api'
+import { FileIcon, FolderIcon } from '../FileIcon'
 import type {
   HookConfig, MCPServerConfig, ModelConfig, RoleDraft, RoleEntry, SettingsPayload, SettingsSnapshot,
 } from '../../types'
@@ -30,6 +32,17 @@ export function LlmSection({ ctx }: { ctx: SectionCtx }) {
   const [apiKeyInput, setApiKeyInput] = useState('')
   const [showKey, setShowKey] = useState(false)
   const [testing, setTesting] = useState(false)
+  // Remember the last non-off level so toggling the switch back on restores it.
+  const [lastEffort, setLastEffort] = useState(() => (draft.reasoning_effort && draft.reasoning_effort !== 'off' ? draft.reasoning_effort : ''))
+  const thinkingOn = draft.reasoning_effort !== 'off'
+  const toggleThinking = (on: boolean) => {
+    if (on) {
+      set('reasoning_effort', lastEffort)
+      return
+    }
+    if (draft.reasoning_effort !== 'off') setLastEffort(draft.reasoning_effort)
+    set('reasoning_effort', 'off')
+  }
 
   const modelOptions = useMemo(() => {
     const seen = new Set<string>()
@@ -75,7 +88,7 @@ export function LlmSection({ ctx }: { ctx: SectionCtx }) {
         <strong>{draft.provider} / {draft.model || '（未设置）'}</strong>
         <span className="sep">·</span><span>ctx {draft.context_window > 0 ? draft.context_window : '跟随模型'}</span>
         <span className="sep">·</span><span>max out {draft.max_tokens > 0 ? draft.max_tokens : '跟随模型'}</span>
-        {draft.reasoning_effort && (<><span className="sep">·</span><span>推理 {draft.reasoning_effort}</span></>)}
+        <span className="sep">·</span><span>{thinkingOn ? `思考 ${draft.reasoning_effort || '默认'}` : '思考 关闭'}</span>
         <span className="sep">·</span><span>{draft.api_key_set ? `key ${draft.api_key_mask}` : 'key 未配置'}</span>
       </div>
 
@@ -134,16 +147,35 @@ export function LlmSection({ ctx }: { ctx: SectionCtx }) {
           列表来源：<code>[[models]]</code> 自定义 → <code>model_aliases</code> → 当前模型；provier 的 <code>/models</code> 动态发现缓存在后端。
         </div>
 
-        <Field label="推理强度 reasoning_effort">
-          <Seg
-            value={draft.reasoning_effort}
-            options={[
-              { value: '', label: '默认' }, { value: 'off', label: 'off' }, { value: 'low', label: 'low' },
-              { value: 'medium', label: 'medium' }, { value: 'high', label: 'high' }, { value: 'xhigh', label: 'xhigh' },
-            ]}
-            onChange={(v) => set('reasoning_effort', v)}
-          />
-        </Field>
+        <div className="switch-row" style={{ marginTop: 12 }}>
+          <div className="txt">
+            <b>思考模式 reasoning_effort</b>
+            <span>
+              {thinkingOn
+                ? '开启：按下方档位发送思考参数；「默认」留空交给服务端（部分网关默认开启隐藏思考）。'
+                : '关闭：保存后请求发送 thinking disabled，不产生隐藏思考，响应更快、更省 token。'}
+            </span>
+          </div>
+          <Switch on={thinkingOn} onChange={toggleThinking} label="思考模式" />
+        </div>
+        {thinkingOn && (
+          <div className="field" style={{ marginTop: 10 }}>
+            <div className="field-head">
+              <span className="field-label">推理强度档位</span>
+            </div>
+            <Seg
+              value={draft.reasoning_effort}
+              options={[
+                { value: '', label: '默认' }, { value: 'low', label: 'low' },
+                { value: 'medium', label: 'medium' }, { value: 'high', label: 'high' }, { value: 'xhigh', label: 'xhigh' },
+              ]}
+              onChange={(v) => { setLastEffort(v); set('reasoning_effort', v) }}
+            />
+            <div className="field-hint">
+              low/medium/high/xhigh 会发送 <code>thinking enabled + budget_tokens</code>；部分网关忽略 budget_tokens，此时效果与「默认」接近。
+            </div>
+          </div>
+        )}
 
         <details className="adv">
           <summary>高级：上下文窗口与输出预算</summary>
@@ -177,7 +209,7 @@ export function LlmSection({ ctx }: { ctx: SectionCtx }) {
           rows={draft.model_aliases}
           onChange={(next) => set('model_aliases', next)}
           keyLabel="别名" valueLabel="指向（provider/model）" keyPlaceholder="fast"
-          addLabel="＋ 添加别名"
+          addLabel="添加别名"
         />
       </div>
 
@@ -287,7 +319,7 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
       <div className="panel-head">
         <div className="panel-title grow">已发现角色 · {snapshot.roles.length}</div>
         <button type="button" className="btn btn-sm" onClick={() => void reload()}>刷新</button>
-        <button type="button" className="btn btn-sm btn-solid" onClick={startCreate}>＋ 新建角色</button>
+        <button type="button" className="btn btn-sm btn-solid" onClick={startCreate}><Plus /> 新建角色</button>
       </div>
 
       <div className="role-list">
@@ -309,7 +341,7 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
                 {(r.allow_tools || []).length > 0 && <span className="chip">allow: {(r.allow_tools || []).join(', ')}</span>}
                 {(r.deny_tools || []).length > 0 && <span className="chip">deny: {(r.deny_tools || []).join(', ')}</span>}
               </div>
-              {r.path && <div className="role-path" title={r.path}>{r.path}</div>}
+              {r.path && <div className="role-path" title={r.path}><FileIcon path={r.path} /><span>{r.path}</span></div>}
             </div>
             <div className="role-actions">
               {r.active
@@ -414,7 +446,7 @@ export function SkillsSection({ ctx }: { ctx: SectionCtx }) {
                 <tr key={s.name}>
                   <td className="mono">{s.name}</td>
                   <td>{s.description || '—'}</td>
-                  <td className="mono">{s.path || '—'}</td>
+                  <td className="mono">{s.path ? <span className="path-cell" title={s.path}><FileIcon path={s.path} /><span>{s.path}</span></span> : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -459,7 +491,7 @@ export function PermSection({ ctx }: { ctx: SectionCtx }) {
         <KvTable
           rows={draft.role_permissions} onChange={(next) => set('role_permissions', next)}
           keyLabel="角色" valueLabel="权限画像" keyPlaceholder="ops"
-          valueOptions={PERMISSION_OPTIONS} addLabel="＋ 添加"
+          valueOptions={PERMISSION_OPTIONS} addLabel="添加"
         />
       </div>
 
@@ -468,7 +500,7 @@ export function PermSection({ ctx }: { ctx: SectionCtx }) {
         <KvTable
           rows={draft.workspace_permissions} onChange={(next) => set('workspace_permissions', next)}
           keyLabel="工作区路径" valueLabel="权限画像" keyPlaceholder="/srv/prod"
-          valueOptions={PERMISSION_OPTIONS} addLabel="＋ 添加"
+          valueOptions={PERMISSION_OPTIONS} addLabel="添加"
         />
       </div>
 
@@ -558,7 +590,7 @@ export function ExtSection({ ctx }: { ctx: SectionCtx }) {
       <div className="panel">
         <div className="panel-head">
           <div className="panel-title grow">MCP 服务器</div>
-          <button type="button" className="btn btn-sm" onClick={() => set('mcp_servers', [...servers, { name: '', command: '', args: [] }])}>＋ 添加 server</button>
+          <button type="button" className="btn btn-sm" onClick={() => set('mcp_servers', [...servers, { name: '', command: '', args: [] }])}><Plus /> 添加 server</button>
         </div>
         <div className="tbl-wrap">
           <table className="tbl">
@@ -580,7 +612,7 @@ export function ExtSection({ ctx }: { ctx: SectionCtx }) {
       <div className="panel">
         <div className="panel-head">
           <div className="panel-title grow">生命周期 Hooks</div>
-          <button type="button" className="btn btn-sm" onClick={() => set('hooks', [...hooks, { name: '', event: 'before_tool', command: '', timeout_seconds: 10, fail_closed: false }])}>＋ 添加 hook</button>
+          <button type="button" className="btn btn-sm" onClick={() => set('hooks', [...hooks, { name: '', event: 'before_tool', command: '', timeout_seconds: 10, fail_closed: false }])}><Plus /> 添加 hook</button>
         </div>
         <div className="tbl-wrap">
           <table className="tbl">
@@ -672,12 +704,12 @@ export function AboutSection({ ctx }: { ctx: SectionCtx }) {
         <div className="tbl-wrap">
           <table className="tbl">
             <tbody>
-              <tr><th>配置文件</th><td className="mono">{snapshot.config_path}</td></tr>
-              <tr><th>主目录</th><td className="mono">{snapshot.home}</td></tr>
-              <tr><th>数据目录</th><td className="mono">{snapshot.data_dir}</td></tr>
-              <tr><th>工作区</th><td className="mono">{snapshot.workspace}</td></tr>
-              <tr><th>角色目录</th><td className="mono">{snapshot.home}/roles/</td></tr>
-              <tr><th>技能目录</th><td className="mono">{snapshot.home}/skills/</td></tr>
+              <tr><th>配置文件</th><td className="mono"><span className="path-cell"><FileIcon path={snapshot.config_path} /><span>{snapshot.config_path}</span></span></td></tr>
+              <tr><th>主目录</th><td className="mono"><span className="path-cell"><FolderIcon /><span>{snapshot.home}</span></span></td></tr>
+              <tr><th>数据目录</th><td className="mono"><span className="path-cell"><FolderIcon /><span>{snapshot.data_dir}</span></span></td></tr>
+              <tr><th>工作区</th><td className="mono"><span className="path-cell"><FolderIcon /><span>{snapshot.workspace}</span></span></td></tr>
+              <tr><th>角色目录</th><td className="mono"><span className="path-cell"><FolderIcon /><span>{snapshot.home}/roles/</span></span></td></tr>
+              <tr><th>技能目录</th><td className="mono"><span className="path-cell"><FolderIcon /><span>{snapshot.home}/skills/</span></span></td></tr>
               <tr><th>版本</th><td className="mono">majortom {snapshot.version}</td></tr>
             </tbody>
           </table>
