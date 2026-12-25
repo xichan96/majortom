@@ -16,7 +16,7 @@ The agent runtime is built directly on top of cortex's session/factory pipeline.
 ## Build and quick start
 
 ```bash
-go build -o bin/majortom ./cmd/majortom
+go build -o bin/majortom ./cmd/server
 ./bin/majortom init          # generate a sample config at ~/.majortom/config.toml
 ./bin/majortom               # interactive TUI
 ./bin/majortom "check disk usage"   # one-shot
@@ -200,6 +200,7 @@ HTTP routes:
 | `GET` | `/api/files/roots` | browsable roots (majortom home + workspace) |
 | `GET` | `/api/files/list?root=&dir=` | list one directory |
 | `GET` | `/api/files/read?root=&path=` | read one file (truncated past 512 KB) |
+| `GET` | `/api/files/raw?root=&path=` | raw bytes of one file (images / binary previews) |
 | `GET` | `/api/v1/ws?session_id=` | session WebSocket (legacy alias: `/ws`) |
 
 WebSocket messages — the client sends `chat`, `command`, `shell`, `interrupt`, `approval_response`,
@@ -233,7 +234,7 @@ Measure concurrency end to end against a fake LLM (starts `majortom serve` on an
 so it never touches `~/.majortom`):
 
 ```bash
-go build -o bin/majortom ./cmd/majortom
+go build -o bin/majortom ./cmd/server
 node scripts/chat-concurrency-test.mjs --sessions 8 --delay 600 --rounds 3 --json /tmp/conc.json
 ```
 
@@ -244,7 +245,7 @@ early with a cancel error plus the "Interrupted this turn." notice. The port mus
 ## Repository layout
 
 ```
-cmd/majortom/
+cmd/server/
   main.go            entry point (calls run.Run)
   run/               subcommand dispatch, web server, local REPL, remote TUI client
   handler/           Gin handlers (session REST / WebSocket / commands / subagents / health check)

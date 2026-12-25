@@ -15,8 +15,8 @@ mirror is `.github/CODEOWNERS`.
 | Skill package install (upload) | `internal/app/skills/` | @xichan96 | 待指定 |
 | Telemetry / tracing | `internal/app/agent/telemetry/` | @xichan96 | 待指定 |
 | Prompt, roles, tools | `internal/app/agent/{prompt,role,tools,usage}/` | @xichan96 | 待指定 |
-| HTTP / WS service | `cmd/majortom/{router,handler,middleware}/`, `cmd/majortom/run/server.go` | @xichan96 | 待指定 |
-| CLI / REPL | `cmd/majortom/run/{local,remote,run}.go` | @xichan96 | 待指定 |
+| HTTP / WS service | `cmd/server/{router,handler,middleware}/`, `cmd/server/run/server.go` | @xichan96 | 待指定 |
+| CLI / REPL | `cmd/server/run/{local,remote,run}.go` | @xichan96 | 待指定 |
 | Terminal UI | `tui/` | @xichan96 | 待指定 |
 | Web console | `frontend/src/` | @xichan96 | 待指定 |
 | Config and home layout | `internal/config/`, `internal/appdto/` | @xichan96 | 待指定 |
@@ -48,15 +48,15 @@ too), and per-module repo cruft
 
 | If you add… | You also have to touch |
 |---|---|
-| an HTTP route | `cmd/majortom/router/router.go`, the handler in `cmd/majortom/handler/`, `README.md` route list, and a test in `cmd/majortom/router/router_test.go` |
-| a file-browser capability | the package `internal/app/files/` (`Manager` for the API surface, `List`/`Read`/`Roots` underneath), the DTO in `internal/appdto/files.go`, and the shared UI component `frontend/src/components/files/FileBrowser.tsx` |
-| a WS message type | `cmd/majortom/handler/agent_ws.go`, `frontend/src/types.ts`, the handler in `frontend/src/App.tsx`, and `tui/remote.go` |
+| an HTTP route | `cmd/server/router/router.go`, the handler in `cmd/server/handler/`, `README.md` route list, and a test in `cmd/server/router/router_test.go` |
+| a file-browser capability | the package `internal/app/files/` (`Manager` for the API surface, `List`/`Read`/`Roots`/`Raw` underneath), the DTO in `internal/appdto/files.go`, and the shared UI component `frontend/src/components/files/FileBrowser.tsx` (preview dispatch lives in `frontend/src/components/files/FilePreview.tsx` + `frontend/src/files/preview.ts`) |
+| a WS message type | `cmd/server/handler/agent_ws.go`, `frontend/src/types.ts`, the handler in `frontend/src/App.tsx`, and `tui/remote.go` |
 | a trace / Inspector message (`trace`, `turn_started`, `trace_subscribed`) | `frontend/src/inspector/types.ts`, `frontend/src/inspector/useInspector.ts`, the handler in `frontend/src/App.tsx`, and the contract in `docs/internals/inspector.md` §4.3 |
-| the `event` payload (`tool_call` args, …) | `internal/app/agent/core/types.go` (`Event`), `cmd/majortom/handler/agent_ws.go`, `frontend/src/types.ts`, `tui/remote.go` |
-| a config key | `internal/app/agent/config*.go`, the sample in `majortom init` (`cmd/majortom/run/local.go` usage text), `README.md` |
+| the `event` payload (`tool_call` args, …) | `internal/app/agent/core/types.go` (`Event`), `cmd/server/handler/agent_ws.go`, `frontend/src/types.ts`, `tui/remote.go` |
+| a config key | `internal/app/agent/config*.go`, the sample in `majortom init` (`cmd/server/run/local.go` usage text), `README.md` |
 | a project-level config file | its loader in `internal/config/` (`.mjt/` files), the trust gate in `internal/app/agent/core/` (`mcpServerConfigs`), `README.md` |
 | an agent tool | the tool package under `internal/app/agent/tools/` or cortex, the approval rules in `internal/app/agent/policy/`, and a test with a fake provider |
-| a slash command | `tui/input.go` (suggestions), `cmd/majortom/handler/agent_commands.go` (map + help), `frontend/src/components/Composer.tsx` (menu), the usage text in `cmd/majortom/run/local.go`, and — when it changes runtime state — `tui/commands.go` (in-process TUI) and `cmd/majortom/run/local.go` (plain REPL) |
+| a slash command | `tui/input.go` (suggestions), `cmd/server/handler/agent_commands.go` (map + help), `frontend/src/components/Composer.tsx` (menu), the usage text in `cmd/server/run/local.go`, and — when it changes runtime state — `tui/commands.go` (in-process TUI) and `cmd/server/run/local.go` (plain REPL) |
 | a lifecycle hook event | `internal/app/agent/adapters/hooks/hooks.go`, the call sites in `core/`, and the hook docs in `README.md` |
 | a gate or lint rule | `.github/workflows/ci.yml`, `Makefile`, `CONTRIBUTING.md`, and an ADR under `docs/adr/` |
 

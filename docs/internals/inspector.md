@@ -3,7 +3,7 @@
 - 状态：Proposed（v4，已根据第三轮评审收口全部契约）
 - 日期：2026-12-25
 - 原型：[docs/prototypes/inspector-prototype.html](../prototypes/inspector-prototype.html)
-- 范围：`frontend/`（Web 控制台）+ `cmd/majortom/{router,handler}/` + `internal/app/agent/{core,telemetry,adapters/store}/`
+- 范围：`frontend/`（Web 控制台）+ `cmd/server/{router,handler}/` + `internal/app/agent/{core,telemetry,adapters/store}/`
 
 > v4 相对 v3 的契约收口：
 > 1. **单有序队列**：取消双队列优先发送；`seq` 入队前分配，writer 严格 FIFO；summary 通过“预留容量（必要时驱逐最旧未发送普通 span）”保证入队，被驱逐的 seq 自然形成可检测缺口。
@@ -292,7 +292,7 @@ type SessionTrace struct {
 
 ### 4.2 HTTP API
 
-在 `cmd/majortom/router/router.go` 增加：
+在 `cmd/server/router/router.go` 增加：
 
 ```
 GET /api/sessions/:id/traces?limit=10
@@ -328,7 +328,7 @@ GET /api/sessions/:id/traces?limit=10
 
 - 直接复用 `telemetry.Event` 的 JSON 字段（新增 `schema` / `turn_id`），不另造 span schema。
 - 响应通过 `agent` facade 暴露；handler 不直接拼 trace 文件路径。
-- 按 `dev-map` 规则：修改 router、新增 handler（如 `cmd/majortom/handler/agent_traces.go`）、补 `router_test.go`、更新 `README.md` 路由列表。
+- 按 `dev-map` 规则：修改 router、新增 handler（如 `cmd/server/handler/agent_traces.go`）、补 `router_test.go`、更新 `README.md` 路由列表。
 
 ### 4.3 实时 trace 推送（WebSocket）
 
