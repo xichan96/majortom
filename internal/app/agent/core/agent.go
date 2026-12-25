@@ -654,6 +654,13 @@ func summarizeToolInput(name string, args map[string]interface{}) string {
 	if name == "" {
 		return ""
 	}
+	if name == "question" {
+		// question 工具的参数是结构化问题列表，卡片上只显示第一问的可读文本，
+		// 不把整个参数 JSON 摊到界面上。
+		if q := questionArgsSummary(args); q != "" {
+			return fmt.Sprintf("%s(%s)", name, q)
+		}
+	}
 	parts := []string{}
 	for _, k := range []string{"command", "file_path", "path", "pattern", "query", "url", "skill_name", "description", "goal", "action", "task"} {
 		if v, ok := args[k]; ok && v != nil {
@@ -668,6 +675,43 @@ func summarizeToolInput(name string, args map[string]interface{}) string {
 		parts = append(parts, clipRunes(sanitizeSummaryText(formatArgsMap(args)), 120))
 	}
 	return fmt.Sprintf("%s(%s)", name, strings.Join(parts, ", "))
+}
+
+// questionArgsSummary renders the question tool arguments as one readable line: the first
+// structured question's text (falling back to the header) or the legacy single "question" field.
+func questionArgsSummary(args map[string]interface{}) string {
+	text := ""
+	count := 0
+	if list, ok := args["questions"].([]interface{}); ok {
+		count = len(list)
+		for _, it := range list {
+			m, ok := it.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			cand, _ := m["question"].(string)
+			if strings.TrimSpace(cand) == "" {
+				cand, _ = m["header"].(string)
+			}
+			if cand = sanitizeSummaryText(cand); cand != "" {
+				text = cand
+				break
+			}
+		}
+	}
+	if text == "" {
+		if q, ok := args["question"].(string); ok {
+			text = sanitizeSummaryText(q)
+		}
+	}
+	if text == "" {
+		return ""
+	}
+	text = clipRunes(text, 120)
+	if count > 1 {
+		return fmt.Sprintf("questions=%d, question=%s", count, text)
+	}
+	return "question=" + text
 }
 
 // sanitizeSummaryText flattens tool arguments into a single line so multi-line commands/heredocs do not break TUI card layout.
