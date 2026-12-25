@@ -30,3 +30,4 @@ reader can derive from the code in under a minute.
 |---|---|---|
 | 0001 | [Package layering gate](0001-package-layering-gate.md) | Accepted |
 | 0002 | [File-size ratchet](0002-file-size-ratchet.md) | Accepted |
+| 0003 | [Desktop shell on mygo](0003-desktop-shell-mygo.md) | Proposed |
