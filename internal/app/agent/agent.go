@@ -52,6 +52,10 @@ type (
 	Agent            = core.Agent
 	SessionLog       = core.SessionLog
 	GoalManager      = core.GoalManager
+	// Live trace stream (docs/internals/inspector.md §4.3).
+	TraceHub        = core.TraceHub
+	TraceSubscriber = core.TraceSubscriber
+	ActiveTurn      = core.ActiveTurn
 )
 
 var (

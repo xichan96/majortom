@@ -12,4 +12,4 @@
 #   * When the file shrinks, lower its ceiling in the same commit.
 1168 tui/render.go
 1008 tui/remote.go
-930 internal/app/agent/telemetry/telemetry.go
+521 internal/app/agent/telemetry/telemetry.go

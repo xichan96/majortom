@@ -1,0 +1,107 @@
+package core
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"sync"
+	"time"
+)
+
+// turnGate serializes turns of one session. core is the single owner of turn
+// identity (docs/internals/inspector.md §3.1): a second entry point that tries
+// to start a turn waits for the gate instead of overwriting the running turn.
+type turnGate struct {
+	mu sync.Mutex
+}
+
+var sessionTurnGates = struct {
+	mu    sync.Mutex
+	gates map[string]*turnGate
+}{gates: map[string]*turnGate{}}
+
+// gateFor returns the turn gate of one session, creating it on first use.
+func gateFor(sessionID string) *turnGate {
+	sessionTurnGates.mu.Lock()
+	defer sessionTurnGates.mu.Unlock()
+	g := sessionTurnGates.gates[sessionID]
+	if g == nil {
+		g = &turnGate{}
+		sessionTurnGates.gates[sessionID] = g
+	}
+	return g
+}
+
+// newTurnID returns the 32-hex turn identity (16 random bytes).
+func newTurnID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		// crypto/rand failure is not recoverable; fall back to the clock so the
+		// identity stays unique enough to group spans.
+		return hex.EncodeToString([]byte(time.Now().Format("20060102150405.00000000")))
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// turnMeta is the per-turn metadata core keeps for the active turn, decoupled
+// from the telemetry switch: turn_id / started_at / ordinal exist even when
+// telemetry is off.
+type turnMeta struct {
+	turnID    string
+	startedAt time.Time
+	ordinal   int64
+}
+
+// CurrentTurnID returns the turn id of the turn currently running in this
+// runtime, or "" when idle. Hosts send it with tool_call / tool_result /
+// approval_request / question_request / done even when telemetry is off.
+func (rt *Runtime) CurrentTurnID() string {
+	if rt == nil {
+		return ""
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.currentTurnID
+}
+
+// CurrentTurnOrdinal returns the 1-based ordinal of the running turn.
+func (rt *Runtime) CurrentTurnOrdinal() int64 {
+	if rt == nil {
+		return 0
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.turnOrdinal
+}
+
+// LastTurnID returns the identity of the most recently started turn. It stays
+// readable after the turn ended, so a host can stamp done.turn_id once the
+// turn lifecycle has already cleared the active turn.
+func (rt *Runtime) LastTurnID() string {
+	if rt == nil {
+		return ""
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.lastTurnID
+}
+
+// beginTurn registers the active turn metadata and returns it.
+func (rt *Runtime) beginTurn(turnID string, startedAt time.Time) turnMeta {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.turnOrdinal++
+	rt.currentTurnID = turnID
+	rt.currentTurnStartedAt = startedAt
+	rt.lastTurnID = turnID
+	return turnMeta{turnID: turnID, startedAt: startedAt, ordinal: rt.turnOrdinal}
+}
+
+// endTurn clears the active turn metadata when it still belongs to turnID.
+func (rt *Runtime) endTurn(turnID string) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.currentTurnID == turnID {
+		rt.currentTurnID = ""
+		rt.currentTurnStartedAt = time.Time{}
+	}
+}

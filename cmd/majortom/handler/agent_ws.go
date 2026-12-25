@@ -16,6 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/xichan96/majortom/internal/app/agent"
+	"github.com/xichan96/majortom/internal/app/agent/telemetry"
 )
 
 type wsClient struct {
@@ -23,12 +24,41 @@ type wsClient struct {
 	writeMu sync.Mutex
 	pendMu  sync.Mutex
 	pending map[string]chan json.RawMessage
+	// turnID returns the turn id of the turn currently running in this
+	// connection's session (empty when idle). It is set by runTurn so
+	// approval_request / question_request carry the turn identity even when
+	// telemetry is off.
+	turnID func() string
+	// closeOnce guards the write-failure teardown: a timed-out trace write
+	// closes the connection once, without blocking the turn.
+	closeOnce sync.Once
 }
+
+// turnIDOrEmpty returns the active turn id, tolerating a client without one.
+func (c *wsClient) turnIDOrEmpty() string {
+	if c == nil || c.turnID == nil {
+		return ""
+	}
+	return c.turnID()
+}
+
+// wsWriteTimeout bounds one WebSocket write so a slow or dead connection cannot
+// stall the turn teardown (docs/internals/inspector.md §4.3).
+const wsWriteTimeout = 5 * time.Second
 
 func (c *wsClient) send(v any) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	_ = c.conn.WriteJSON(v)
+	_ = c.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	if err := c.conn.WriteJSON(v); err != nil {
+		c.closeConn()
+	}
+}
+
+// closeConn tears the connection down once (a write timeout must not leave a
+// dead socket behind).
+func (c *wsClient) closeConn() {
+	c.closeOnce.Do(func() { _ = c.conn.Close() })
 }
 
 func (c *wsClient) wait(ctx context.Context, reqID string) (json.RawMessage, error) {
@@ -79,6 +109,7 @@ func (a *wsApprover) ApproveScoped(ctx context.Context, req agent.ApprovalReques
 		"type": "approval_request", "request_id": id,
 		"title": req.Title, "device": req.Device, "detail": req.Detail,
 		"default_deny": req.DefaultDeny, "allow_remember": req.AllowRemember,
+		"turn_id": a.c.turnIDOrEmpty(),
 	})
 	raw, err := a.c.wait(ctx, id)
 	if err != nil {
@@ -95,7 +126,7 @@ type wsQuestioner struct{ c *wsClient }
 
 func (q *wsQuestioner) Ask(ctx context.Context, req agent.QuestionRequest) (map[string]string, error) {
 	id := newReqID()
-	q.c.send(map[string]any{"type": "question_request", "request_id": id, "questions": req.Questions})
+	q.c.send(map[string]any{"type": "question_request", "request_id": id, "questions": req.Questions, "turn_id": q.c.turnIDOrEmpty()})
 	raw, err := q.c.wait(ctx, id)
 	if err != nil {
 		return nil, err
@@ -155,6 +186,8 @@ func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
 		"permission": rt.EffectivePermissionProfile(),
 		"models":     agent.ListModels(cfg),
 		"plan_mode":  rt.PlanMode(), "goal": goal, "agents_running": agentsRunning,
+		// active_turn_id is the turn running in this session (empty when idle).
+		"active_turn_id": rt.CurrentTurnID(),
 	}
 }
 
@@ -180,7 +213,16 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 	if err != nil {
 		return
 	}
-	c := &wsClient{conn: conn, pending: map[string]chan json.RawMessage{}}
+	c := &wsClient{conn: conn, pending: map[string]chan json.RawMessage{}, turnID: slot.rt.CurrentTurnID}
+	// Trace subscriptions are connection-scoped and survive across turns: the
+	// writer goroutine starts on subscribe_trace and is torn down when the
+	// connection goes away (docs/internals/inspector.md §4.3).
+	var sub *agent.TraceSubscriber
+	defer func() {
+		if sub != nil {
+			slot.rt.TraceHub().Unsubscribe(sub)
+		}
+	}()
 	slot.rt.RunHook(context.Background(), agent.HookSessionStart, map[string]any{"platform": "server", "session": sessionID})
 	if slot.rt.Audit != nil {
 		slot.rt.Audit.Log(agent.AuditEntry{Event: "session_start", Session: sessionID, Role: slot.rt.ActiveRole, Detail: "server"})
@@ -240,6 +282,18 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 			})
 		case "resume":
 			go h.processResume(c, sessionID, msg.Text)
+		case "subscribe_trace":
+			if sub != nil {
+				slot.rt.TraceHub().Unsubscribe(sub)
+			}
+			sub = slot.rt.TraceHub().Subscribe(sessionID)
+			go writeTraceOutbox(c, sub)
+			c.send(traceSubscribedMsg(slot.rt, sessionID, sub))
+		case "unsubscribe_trace":
+			if sub != nil {
+				slot.rt.TraceHub().Unsubscribe(sub)
+				sub = nil
+			}
 		}
 	}
 }
@@ -390,6 +444,40 @@ func expandSlash(rt *agent.Runtime, sessionID string, c *wsClient, text string) 
 	return expanded, true
 }
 
+// traceSubscribedMsg answers subscribe_trace with the epoch, the running turn
+// and its open-span snapshot, so a reconnecting client can restore running
+// rows before the next end span arrives.
+func traceSubscribedMsg(rt *agent.Runtime, sessionID string, sub *agent.TraceSubscriber) map[string]any {
+	active, spans := rt.ActiveTurnSnapshot(sessionID)
+	if spans == nil {
+		spans = []telemetry.Event{}
+	}
+	return map[string]any{
+		"type":        "trace_subscribed",
+		"session_id":  sessionID,
+		"epoch":       sub.Epoch(),
+		"active_turn": active,
+		"open_spans":  spans,
+	}
+}
+
+// writeTraceOutbox drains one subscription's ordered outbox onto the socket.
+// The outbox is never closed: the writer leaves on done, so a concurrent
+// enqueue can never send on a closed channel.
+func writeTraceOutbox(c *wsClient, sub *agent.TraceSubscriber) {
+	for {
+		select {
+		case <-sub.Done():
+			return
+		case msg, ok := <-sub.Outbox():
+			if !ok {
+				return
+			}
+			c.send(msg)
+		}
+	}
+}
+
 // runTurn executes one model turn for the session, streaming its events to the client.
 func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, atts []agent.Attachment) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -403,6 +491,7 @@ func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, 
 			"type": "event", "kind": ev.Type, "content": ev.Content,
 			"tool_call_id": ev.ToolCallID, "tool_name": ev.ToolName,
 			"summary": ev.Summary, "is_error": ev.IsError,
+			"turn_id": rt.CurrentTurnID(),
 		}
 		if ev.ToolInput != "" {
 			// 原始参数 JSON：网页控制台按工具做可读摘要；TUI 不消费这个字段。
@@ -414,16 +503,23 @@ func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, 
 		c.send(msg)
 	}
 	err := rt.Agent.RunTurnWithAttachments(ctx, runText, atts)
+	// The turn identity survives until the turn ends, so read it before the
+	// deferred cleanup in RunTurnWithAttachments runs (it already ran: the
+	// call returned). done.turn_id comes from the last turn the runtime ran.
+	turnID := rt.LastTurnID()
 	rt.Agent.OnEvent = nil
 	errStr := ""
+	status := "ok"
 	if err != nil {
 		errStr = err.Error()
+		status = "error"
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			status = "cancelled"
 			c.send(map[string]any{"type": "message", "role": "system", "content": "Interrupted this turn."})
 		} else {
 			c.send(map[string]any{"type": "message", "role": "error", "content": "error: " + errStr})
 		}
 	}
-	c.send(map[string]any{"type": "done", "error": errStr})
+	c.send(map[string]any{"type": "done", "error": errStr, "turn_id": turnID, "status": status})
 	c.send(readyMsg(rt, slot.id))
 }

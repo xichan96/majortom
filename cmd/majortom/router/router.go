@@ -38,6 +38,7 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			sessions.GET("", h.ListSessionsAPI)
 			sessions.POST("", h.CreateSessionAPI)
 			sessions.GET("/:id", h.GetSessionAPI)
+			sessions.GET("/:id/traces", h.SessionTracesAPI)
 			sessions.PATCH("/:id", h.RenameSessionAPI)
 			sessions.DELETE("/:id", h.DeleteSessionAPI)
 		}

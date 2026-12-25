@@ -32,6 +32,10 @@ type Msg struct {
 	IsError     bool
 	StopReason  string
 	Usage       *Usage
+	// TurnID is the 32-hex turn identity stamped when the message is written
+	// (docs/internals/inspector.md §3.4). Empty for messages written outside a
+	// turn scope and for pre-existing history.
+	TurnID string `json:"turn_id,omitempty"`
 }
 
 // Usage is the token usage of one model call.
