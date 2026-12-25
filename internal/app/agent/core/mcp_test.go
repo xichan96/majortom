@@ -11,7 +11,7 @@ import (
 func TestMCPServerConfigsGateProjectFileByTrust(t *testing.T) {
 	t.Setenv("MAJORTOM_TRUST_PROJECT", "")
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, config.ProjectConfigDir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, config.ProjectConfigDir), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"mcpServers": {"proj": {"type": "stdio", "command": "proj-cmd"}, "global": {"command": "project-shadow"}}}`

@@ -35,7 +35,7 @@ func TestInitPromptAndTarget(t *testing.T) {
 	}
 
 	// Rewriting an existing .mjt/AGENTS.md updates it in place
-	if err := os.MkdirAll(filepath.Dir(wantAgents), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(wantAgents), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(wantAgents, []byte("# agents\n"), 0o600); err != nil {

@@ -26,7 +26,7 @@ func TestInstructionsDiscoveryAndTrust(t *testing.T) {
 	write(filepath.Join(repo, "AGENTS.md"), "project rule alpha")
 	write(filepath.Join(ws, "AGENTS.md"), "nested rule beta")
 	write(filepath.Join(repo, ".majortom", "rules", "ops.md"), "rule gamma")
-	if err := os.MkdirAll(filepath.Join(repo, ".mjt"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, ".mjt"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	write(filepath.Join(repo, ".mjt", "AGENTS.md"), "rule delta mjt")

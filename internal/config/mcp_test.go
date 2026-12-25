@@ -8,7 +8,7 @@ import (
 
 func writeProjectMCP(t *testing.T, root, body string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(root, ProjectConfigDir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ProjectConfigDir), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, ProjectConfigDir, ProjectMCPFile), []byte(body), 0o600); err != nil {
