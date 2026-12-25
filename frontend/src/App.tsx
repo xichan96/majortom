@@ -73,6 +73,9 @@ export default function App() {
   const [toolIndex, setToolIndex] = useState<ToolIndex>(() => new Map())
 
   const wsRef = useRef<WebSocket | null>(null)
+  /** 记录已发送 subscribe_trace 的 WebSocket 实例：ready 每回合都会来一次，
+   *  但连接级订阅跨回合持续，只需在每个新连接上订阅一次，避免每回合重建 epoch。 */
+  const subscribedSocketRef = useRef<WebSocket | null>(null)
   const sidRef = useRef('')
   const streamingRef = useRef(false)
   const queueRef = useRef<QueueItem[]>([])
@@ -177,8 +180,15 @@ export default function App() {
       setStreamingBoth(false)
       setTimeline((prev) => prev.map((it) => (it.kind === 'assistant' && it.streaming ? { ...it, streaming: false } : it)))
       void refreshSessions()
-      // Inspector：ready 后订阅该会话的 trace 广播（连接级订阅，跨回合持续）
-      try { wsRef.current?.send(JSON.stringify({ type: 'subscribe_trace' })) } catch { /* ignore */ }
+      // Inspector：ready 后订阅该会话的 trace 广播（连接级订阅，跨回合持续）。
+      // ready 在每回合结束也会重发；同一条连接只订阅一次。
+      const ws = wsRef.current
+      if (ws && subscribedSocketRef.current !== ws) {
+        try {
+          ws.send(JSON.stringify({ type: 'subscribe_trace' }))
+          subscribedSocketRef.current = ws
+        } catch { /* ignore */ }
+      }
     } else if (type === 'trace_subscribed') {
       inspectorRef.current.handleTraceSubscribed(m as unknown as TraceSubscribed)
       void inspectorRef.current.refreshToolIndex().then((index) => {

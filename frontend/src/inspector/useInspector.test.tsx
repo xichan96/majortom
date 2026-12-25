@@ -427,6 +427,66 @@ describe('useInspector: done 等待与结算', () => {
   })
 })
 
+describe('useInspector: 第二回合追踪', () => {
+  const TURN_ID_2 = 'cccccccccccccccccccccccccccccccc'
+  const T1 = T0 + 60_000_000
+
+  it('switches to the second turn and keeps tracking tools even if HTTP only has the first turn', async () => {
+    vi.useFakeTimers()
+    await act(async () => {
+      root.render(<HarnessComponent toolIndex={new Map()} />)
+    })
+    await advance(0)
+    act(() => {
+      getHarness().result.handleTraceSubscribed({ type: 'trace_subscribed', epoch: 'e2', active_turn: null, open_spans: [] })
+    })
+    await advance(REFRESH_DEBOUNCE_MS + 10)
+
+    // 第二回合开始
+    act(() => {
+      getHarness().result.handleTraceMessage({
+        type: 'turn_started',
+        epoch: 'e2',
+        seq: 1,
+        turn_id: TURN_ID_2,
+        turn: 4,
+        started_at_us: T1,
+      } satisfies TraceMessage)
+    })
+    act(() => {
+      getHarness().result.handleTraceMessage({
+        type: 'trace',
+        epoch: 'e2',
+        seq: 2,
+        phase: 'start',
+        turn_id: TURN_ID_2,
+        span: { schema: 2, ts_us: T1 + 1_000_000, kind: 'tool', turn_id: TURN_ID_2, call_id: 'call_2', name: 'Read', status: 'running' },
+      } satisfies TraceMessage)
+    })
+    act(() => {
+      getHarness().result.handleTraceMessage({
+        type: 'trace',
+        epoch: 'e2',
+        seq: 3,
+        phase: 'end',
+        turn_id: TURN_ID_2,
+        span: { schema: 2, ts_us: T1 + 1_000_000, kind: 'tool', turn_id: TURN_ID_2, call_id: 'call_2', name: 'Read', dur_us: 42_000, status: 'ok' },
+      } satisfies TraceMessage)
+    })
+    expect(getHarness().result.state.turnId).toBe(TURN_ID_2)
+    expect(getHarness().result.model.rows.some((r) => r.callId === 'call_2' && r.turnId === TURN_ID_2)).toBe(true)
+
+    // 此时 HTTP 刷新仍只返回第一回合（第二回合尚未落盘/结束）：不能把当前回合改回旧回合
+    await act(async () => {
+      await getHarness().result.refresh()
+    })
+    await flush()
+    expect(getHarness().result.state.turnId).toBe(TURN_ID_2)
+    expect(getHarness().result.state.turnMeta?.turnId).toBe(TURN_ID_2)
+    expect(getHarness().result.model.rows.some((r) => r.callId === 'call_2')).toBe(true)
+  })
+})
+
 describe('useInspector: 重连增量合并不覆盖 timeline', () => {
   it('merges spans idempotently across repeated refreshes', async () => {
     await act(async () => {

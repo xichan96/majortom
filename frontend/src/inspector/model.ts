@@ -505,25 +505,35 @@ export interface TurnStartedEvent {
 export function mergeTurnMeta(meta: TurnMeta | null, event: TurnStartedEvent): TurnMeta | null {
   const turnId = event.turn_id
   if (!turnId) return meta
-  // 只补充当前回合：另一个回合的 turn_started 不覆盖当前回合元数据
-  if (meta && meta.turnId !== turnId) return meta
-  const base: TurnMeta =
-    meta ??
-    {
+  const startedAtUs =
+    event.started_at_us !== undefined && event.started_at_us > 0
+      ? event.started_at_us
+      : undefined
+  // 新回合：切换到新的元数据。旧回合的 spans 仍保留在 state 中，但渲染时按
+  // turn_id 过滤；不能忽略新回合，否则第二回合起 Inspector 会一直停在旧回合。
+  if (meta && meta.turnId !== turnId) {
+    return {
       turnId,
-      startedAtUs: event.started_at_us ?? 0,
+      turn: event.turn,
+      startedAtUs: startedAtUs ?? 0,
       status: 'unknown',
       complete: false,
       ongoing: true,
     }
-  const startedAtUs =
-    event.started_at_us !== undefined && event.started_at_us > 0
-      ? event.started_at_us
-      : base.startedAtUs
+  }
+  const base: TurnMeta =
+    meta ??
+    {
+      turnId,
+      startedAtUs: startedAtUs ?? 0,
+      status: 'unknown',
+      complete: false,
+      ongoing: true,
+    }
   return {
     ...base,
     turn: event.turn ?? base.turn,
-    startedAtUs,
+    startedAtUs: startedAtUs ?? base.startedAtUs,
     ongoing: base.complete ? base.ongoing : true,
   }
 }
@@ -682,13 +692,18 @@ export function mergeTraceMessage(
 
   const turnId = msg.turn_id || span.turn_id
   if (turnId) {
-    // 其他回合的 span 不进入当前回合（严格按 turn_id 隔离）
+    // 其他回合的 span：旧回合的迟到 span 忽略；新回合（或旧回合已结束）的
+    // span 隐式切换到该回合，避免 turn_started 丢失时整轮数据被丢弃。
     if (next.turnMeta && next.turnMeta.turnId !== turnId) {
-      return { state: next, gap: seq.gap, newEpoch: seq.newEpoch, kind: span.kind }
+      const previousDone = next.turnMeta.complete || !next.turnMeta.ongoing
+      const newerSpan = previousDone || span.ts_us >= next.turnMeta.startedAtUs
+      if (!newerSpan) {
+        return { state: next, gap: seq.gap, newEpoch: seq.newEpoch, kind: span.kind }
+      }
     }
     const meta = ensureTurnMeta(next.turnMeta, turnId, span.ts_us)
     next.turnMeta = meta
-    if (!next.turnId) next.turnId = turnId
+    next.turnId = meta.turnId
   }
 
   if (span.kind === 'turn') {
@@ -750,8 +765,25 @@ export function mergeHistoryTrace(
   if (opts.scanTruncated !== undefined) next.scanTruncated = opts.scanTruncated
   if (turns.length === 0) return next
 
-  // 优先当前回合（或进行中的回合），否则取最新一个
+  // 优先当前回合；但实时进行中的回合可能尚未落盘（HTTP 只能返回旧回合），
+  // 这种情况下必须保留实时回合，不能用旧回合覆盖当前 turnMeta/spans。
+  const liveTurn =
+    state.turnMeta && state.turnMeta.ongoing && !state.turnMeta.complete
+      ? state.turnMeta
+      : null
+  const matching = liveTurn
+    ? turns.find((t) => t.turn_id === liveTurn.turnId)
+    : undefined
+  if (liveTurn && !matching) {
+    // 合并 HTTP 里已有的其他回合 span，但保持当前实时回合元数据不变
+    next.spans = mergeSpans(
+      state.spans,
+      turns.flatMap((t) => t.spans ?? []),
+    )
+    return next
+  }
   const current =
+    matching ??
     turns.find((t) => t.turn_id === state.turnId) ??
     turns.find((t) => t.ongoing) ??
     turns[0]

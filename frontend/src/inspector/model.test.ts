@@ -25,7 +25,9 @@ import {
 import type { InspectorSpan, InspectorState, LiveRow, TurnMeta } from './types'
 
 const TURN_ID = '8f4c2a1b9d3e4f60a1b2c3d4e5f60718'
+const TURN_ID_2 = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 const T0 = 1_766_660_000_000_000
+const T1 = T0 + 60_000_000
 
 const emptyState = (over: Partial<InspectorState> = {}): InspectorState => ({
   epoch: '',
@@ -507,6 +509,41 @@ describe('mergeTraceMessage', () => {
     })
   })
 
+  it('switches to a second turn after the first one completed', () => {
+    const firstDone = emptyState({
+      epoch: 'e1',
+      lastSeq: 5,
+      turnId: TURN_ID,
+      turnMeta: meta({ complete: true, ongoing: false, status: 'ok' }),
+      spans: [llmSpan()],
+    })
+    const started = mergeTraceMessage(firstDone, {
+      epoch: 'e1',
+      seq: 6,
+      turn_id: TURN_ID_2,
+      turn: 4,
+      started_at_us: T1,
+    })
+    expect(started.state.turnId).toBe(TURN_ID_2)
+    expect(started.state.turnMeta).toMatchObject({ turnId: TURN_ID_2, turn: 4, ongoing: true })
+
+    const withTool = mergeTraceMessage(started.state, {
+      epoch: 'e1',
+      seq: 7,
+      phase: 'end',
+      turn_id: TURN_ID_2,
+      span: toolSpan({ turn_id: TURN_ID_2, call_id: 'call_2', ts_us: T1 + 2_000_000 }),
+    })
+    expect(withTool.state.turnMeta?.turnId).toBe(TURN_ID_2)
+    const model = buildInspectorModel({
+      turn: withTool.state.turnMeta,
+      spans: mergeSpans(withTool.state.spans, withTool.state.openSpans),
+      live: withTool.state.live,
+      toolIndex: new Map(),
+    })
+    expect(model.rows.map((r) => r.callId)).toContain('call_2')
+  })
+
   it('flags a gap and needsRefresh when a seq is missing', () => {
     const base = emptyState({ epoch: 'e1', lastSeq: 1, turnId: TURN_ID, turnMeta: meta() })
     const { state, gap } = mergeTraceMessage(base, {
@@ -549,9 +586,34 @@ describe('mergeTurnMeta / mergeActiveTurn / ensureTurnMeta', () => {
     expect(mergeTurnMeta(existing, { turn_id: TURN_ID })).toEqual(existing)
   })
 
-  it('ignores events for another turn', () => {
-    const existing = meta()
-    expect(mergeTurnMeta(existing, { turn_id: 'other', turn: 9, started_at_us: 1 })).toBe(existing)
+  it('switches to the new turn when turn_started has a different id', () => {
+    const existing = meta({ turn: 3, startedAtUs: T0 })
+    const next = mergeTurnMeta(existing, { turn_id: TURN_ID_2, turn: 4, started_at_us: T1 })
+    expect(next).toMatchObject({
+      turnId: TURN_ID_2,
+      turn: 4,
+      startedAtUs: T1,
+      complete: false,
+      ongoing: true,
+      status: 'unknown',
+    })
+  })
+
+  it('tracks a span from a second turn implicitly when turn_started was missed', () => {
+    const existing = meta({ complete: true, ongoing: false })
+    const state = mergeTraceMessage(
+      emptyState({ epoch: 'e1', lastSeq: 1, turnId: TURN_ID, turnMeta: existing, spans: [llmSpan()] }),
+      {
+        epoch: 'e1',
+        seq: 2,
+        phase: 'end',
+        turn_id: TURN_ID_2,
+        span: toolSpan({ turn_id: TURN_ID_2, call_id: 'call_2', ts_us: T1 + 1_000_000 }),
+      },
+    ).state
+    expect(state.turnMeta?.turnId).toBe(TURN_ID_2)
+    expect(state.turnId).toBe(TURN_ID_2)
+    expect(state.spans.some((s) => s.turn_id === TURN_ID_2)).toBe(true)
   })
 
   it('merges the active_turn snapshot', () => {
@@ -598,6 +660,35 @@ describe('mergeHistoryTrace', () => {
     const state = mergeHistoryTrace(emptyState({ turnId: TURN_ID, turnMeta: meta({ ongoing: true, complete: false }) }), [trace])
     expect(state.turnId).toBe(TURN_ID)
     expect(state.turnMeta?.complete).toBe(true)
+  })
+
+  it('does not let HTTP history downgrade an ongoing live turn to an older one', () => {
+    const live = emptyState({
+      turnId: TURN_ID_2,
+      turnMeta: meta({
+        turnId: TURN_ID_2,
+        turn: 4,
+        startedAtUs: T1,
+        complete: false,
+        ongoing: true,
+        status: 'unknown',
+        endedAtUs: undefined,
+      }),
+      live: [{ turnId: TURN_ID_2, kind: 'tool', key: 'call_live', name: 'Bash', tsUs: T1 + 1_000_000, status: 'running', provisional: true }],
+    })
+    // 后端 trace 文件此时只有上一回合（turn 1），第二回合尚未结束/落盘
+    const merged = mergeHistoryTrace(live, [trace])
+    expect(merged.turnId).toBe(TURN_ID_2)
+    expect(merged.turnMeta?.turnId).toBe(TURN_ID_2)
+    expect(merged.turnMeta?.ongoing).toBe(true)
+    const model = buildInspectorModel({
+      turn: merged.turnMeta,
+      spans: mergeSpans(merged.spans, merged.openSpans),
+      live: merged.live,
+      toolIndex: new Map(),
+      nowMs: T1 + 2_000_000,
+    })
+    expect(model.rows.some((r) => r.callId === 'call_live')).toBe(true)
   })
 
   it('is a no-op for an empty turn list but still records availability', () => {
