@@ -6,6 +6,8 @@ export interface RawMsg {
   Role?: string; role?: string; Content?: string; content?: string
   ToolCalls?: ToolCall[]; ToolCallID?: string; ToolName?: string; IsError?: boolean
   Attachments?: Attachment[]
+  /** 回合标识（32 位 hex）；旧会话历史没有，不猜测归属。 */
+  TurnID?: string; turn_id?: string
 }
 export interface SessionMeta { ID?: string; id?: string; Updated?: string; updated?: string; Turns?: number; turns?: number; Preview?: string; preview?: string; Title?: string; title?: string }
 export interface ModelInfo { provider: string; id: string; context_window?: number; reasoning?: boolean }
@@ -38,6 +40,8 @@ export type ToolItem = {
   /** 客户端收到 tool_call / tool_result 的时间戳，用于轨迹耗时；历史回放没有 */
   startedAt?: number
   endedAt?: number
+  /** 回合标识：与 Inspector trace 按 `(turnId, callId)` 精确关联；旧历史没有 */
+  turnId?: string
 }
 export type Item =
   | { kind: 'user'; id: string; content: string; attachments?: Attachment[] }

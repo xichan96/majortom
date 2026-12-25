@@ -48,24 +48,35 @@ need only a table-driven test to move off zero.
 
 ## Frontend
 
-`npm test` runs `vitest run` with no DOM environment.
+`npm test` runs `vitest run`; most files run with no DOM environment, the
+interactive ones opt into `happy-dom` with a `// @vitest-environment happy-dom`
+pragma at the top of the file.
 
 | File | Tests | Covers |
 |---|---|---|
 | `src/markdown.test.ts` | 9 | escaping, inline markup, code fences, tables, CRLF |
-| `src/api.test.ts` | 5 | field-casing normalisation, 404 as empty history, URL escaping |
-| `src/history.test.ts` | 6 | `Input: {...}` envelope parsing, tool call flattening + replay order |
+| `src/api.test.ts` | 18 | field-casing normalisation, 404 as empty history, URL escaping, `fetchSessionTraces` contract |
+| `src/history.test.ts` | 10 | `Input: {...}` envelope parsing, tool call flattening + replay order, `turn_id` → `ToolItem.turnId` |
 | `src/skillPrompt.test.ts` | 5 | expanding a `/skill` turn back into `/name task` for display |
 | `src/toolFormat.test.ts` | 13 | per-tool arg summaries, result size / line counts, truncation |
-| `src/toolGroups.test.ts` | 11 | grouping adjacent tool items, step counts, duration, elapsed clock, step labels |
+| `src/toolGroups.test.ts` | 12 | grouping adjacent tool items, step counts, duration, elapsed clock, step labels |
 | `src/components/composer.test.ts` | 3 | slash-command popup filtering and insertion |
 | `src/components/agent-render.test.tsx` | 12 | `renderToString` smoke: tool group collapsed / live / failed / solo |
+| `src/inspector/model.test.ts` | 47 | span → row, `tool_exec` + approval + policy phase split, LLM TTFT, live provisional vs trace end, out-of-order `turn_started`, `(turn_id, call_id)` join, stats / filters / slow-excludes-LLM, `mergeTraceMessage` seq gaps + epoch, `mergeHistoryTrace` |
+| `src/inspector/breakpoints.test.ts` | 11 | `layoutMode` / `overlayMode` / `bottomDetailMode` / `sheetMode` / resizer gating + shared class names |
+| `src/inspector/prefs.test.ts` | 12 | `clampInspectorSize` bounds, prefs parse/serialise tolerance, reset / size helpers |
+| `src/inspector/format.test.ts` | 8 | ms / offset / percentage / timeline-tick formatting |
+| `src/inspector/inspector-render.test.tsx` | 15 | `renderToString` smoke: panel title / stats / filters / rows, notices (truncated, legacy, capture off), empty + error states, detail tabs, unlinked hints |
+| `src/inspector/InspectorResizer.test.tsx` | 17 | happy-dom: separator aria values, keyboard 16px + persistence, dblclick reset, pointer drag (CSS var during drag, commit on up, clamp), `ResizeObserver` breakpoints, sidebar-collapse re-clamp |
+| `src/inspector/useInspector.test.tsx` | 12 | happy-dom: `trace_subscribed` snapshot + forced refresh, `turn_started` after spans, seq-gap debounced refresh, `done` waiting for summary / timeout fallback, socket-close settlement, idempotent reconnect merge, tool index |
 
-Components (`App.tsx`, `Composer.tsx`, `ToolGroup.tsx`, …) have no DOM tests:
-they need a DOM environment (`jsdom` or `happy-dom`) which is not installed yet.
-`agent-render.test.tsx` only smokes their `renderToString` output.
-Adding one is welcome; until then keep logic that is worth testing out of the
-components — `markdown.ts` and `api.ts` are the model for that.
+`happy-dom` is a devDependency. The interactive tests mock what it lacks:
+`ResizeObserver`, `matchMedia`, pointer capture (`setPointerCapture`), and a
+memory `localStorage` fallback for Node 24 (where the global `localStorage` is
+disabled). `App.tsx`, `Composer.tsx` and `ToolGroup.tsx` still have no DOM
+tests beyond the `renderToString` smoke; keep logic worth testing out of the
+components — `markdown.ts`, `api.ts` and `src/inspector/model.ts` are the model
+for that.
 
 ## Lint
 
