@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { ArrowUp, CornerDownLeft, FolderOpen, Loader2, Paperclip, Square, X } from 'lucide-react'
+import { MAX_IMAGES_PER_MESSAGE, compressImageFile, splitDataUrl } from '../imageInput'
 import type { Attachment, ComposerCommand, ModelInfo, NamedInfo, QueueItem } from '../types'
 
 const COMMANDS: ComposerCommand[] = [
@@ -19,13 +21,14 @@ const COMMANDS: ComposerCommand[] = [
   { key: '/notes', label: '经验列表', hint: '已沉淀经验', insert: '/notes ' },
   { key: '/rules', label: '规则加载', hint: '全局/项目规则', insert: '/rules ' },
   { key: '/trust', label: '项目信任', hint: 'status/on/off', insert: '/trust ' },
+  { key: '/cd', label: '切换目录', hint: '查看或切换工作目录', insert: '/cd ' },
   { key: '/clear', label: '清空会话', hint: '清空历史上下文', insert: '/clear ' },
 ]
 
 interface Props {
   disabled: boolean
   streaming: boolean
-  ready: { models?: ModelInfo[]; roles?: NamedInfo[]; skills?: NamedInfo[]; model?: string; provider?: string; role?: string; approval_mode?: string } | null
+  ready: { models?: ModelInfo[]; roles?: NamedInfo[]; skills?: NamedInfo[]; model?: string; provider?: string; role?: string; approval_mode?: string; cwd?: string } | null
   queue: QueueItem[]
   onSend: (text: string, attachments: Attachment[]) => void
   onStop: () => void
@@ -33,16 +36,139 @@ interface Props {
   onRemoveQueued: (id: string) => void
 }
 
-const MAX_IMAGE_BYTES = 5 << 20
+const RECENT_DIRS_KEY = 'majortom_recent_dirs'
+const MAX_RECENT_DIRS = 6
+
+/** parentDir returns the parent of an absolute path; the filesystem root is its own parent. */
+export function parentDir(path: string): string {
+  const trimmed = path.replace(/[/\\]+$/, '')
+  if (!trimmed) return '/'
+  const idx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  if (idx <= 0) return '/'
+  return trimmed.slice(0, idx)
+}
+
+/** cwdLabel is the short directory name shown on the composer pill. */
+export function cwdLabel(cwd?: string): string {
+  if (!cwd) return '目录'
+  const trimmed = cwd.replace(/[/\\]+$/, '')
+  if (!trimmed) return '/'
+  const idx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  return idx >= 0 ? trimmed.slice(idx + 1) || '/' : trimmed
+}
+
+function loadRecentDirs(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_DIRS_KEY)
+    const list = raw ? (JSON.parse(raw) as unknown) : []
+    return Array.isArray(list) ? list.filter((d): d is string => typeof d === 'string' && d !== '') : []
+  } catch {
+    return []
+  }
+}
+
+function saveRecentDirs(dirs: string[]): void {
+  try {
+    localStorage.setItem(RECENT_DIRS_KEY, JSON.stringify(dirs))
+  } catch {
+    /* ignore quota / private-mode errors */
+  }
+}
+
+// CwdPopover lets the user switch the session's working directory without leaving the web UI:
+// type an absolute (or ~-relative) path, jump to the parent, or pick a recently used directory.
+export function CwdPopover({ current, recents, onPick }: { current?: string; recents: string[]; onPick: (dir: string) => void }) {
+  const [draft, setDraft] = useState(current || '')
+  useEffect(() => { setDraft(current || '') }, [current])
+  const parent = current ? parentDir(current) : ''
+  return (
+    <div className="popover cwd-popover">
+      <div className="pop-group">工作目录</div>
+      <div className="cwd-current" title={current || ''}>{current || '（未知）'}</div>
+      <form className="cwd-form" onSubmit={(e) => { e.preventDefault(); const v = draft.trim(); if (v) onPick(v) }}>
+        <input
+          className="cwd-input"
+          value={draft}
+          placeholder="/绝对路径 或 ~/项目目录"
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button type="submit" className="btn btn-sm btn-solid" disabled={!draft.trim()}>切换</button>
+      </form>
+      {current && parent !== current && (
+        <button type="button" className="pop-item" onClick={() => onPick(parent)}>
+          <span className="pop-key">↑</span>
+          <span className="pop-label">上级目录</span>
+          <span className="pop-hint">{parent}</span>
+        </button>
+      )}
+      {recents.filter((d) => d !== current).map((d) => (
+        <button type="button" key={d} className="pop-item" onClick={() => onPick(d)}>
+          <span className="pop-key">·</span>
+          <span className="pop-label">{d}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export type ApprovalMode = 'manual' | 'auto'
+
+// normalizeApprovalMode mirrors the TUI shift+tab cycle: only auto is special,
+// empty / unknown values fall back to the safe manual.
+export function normalizeApprovalMode(current?: string): ApprovalMode {
+  return current === 'auto' ? 'auto' : 'manual'
+}
+
+const APPROVAL_MODES: { mode: ApprovalMode; hint: string }[] = [
+  { mode: 'manual', hint: 'prompt / forbidden 需人工确认' },
+  { mode: 'auto', hint: 'allow / prompt 自动执行，forbidden 拒绝' },
+]
+
+// ApprovalModePopover 与模型 / 角色选择一致的弹层交互：点开菜单选 manual 或 auto，
+// 而不是直接把一条 /mode 命令发进对话。
+export function ApprovalModePopover({ current, onPick }: { current?: string; onPick: (mode: ApprovalMode) => void }) {
+  const active = normalizeApprovalMode(current)
+  return (
+    <div className="popover">
+      <div className="pop-group">审批模式</div>
+      {APPROVAL_MODES.map((m) => (
+        <button type="button" key={m.mode} className="pop-item" onClick={() => onPick(m.mode)}>
+          <span className="pop-key">{active === m.mode ? '✓' : ''}</span>
+          <span className="pop-label">{m.mode}</span>
+          <span className="pop-hint">{m.hint}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
 
 export function Composer({ disabled, streaming, ready, queue, onSend, onStop, onCommand, onRemoveQueued }: Props) {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [menuIdx, setMenuIdx] = useState(0)
   const [dismissed, setDismissed] = useState<string | null>(null)
-  const [pop, setPop] = useState<'model' | 'role' | null>(null)
+  const [pop, setPop] = useState<'model' | 'role' | 'mode' | 'cwd' | null>(null)
+  const [recents, setRecents] = useState<string[]>(() => loadRecentDirs())
+  const [attaching, setAttaching] = useState(false)
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+
+  const cwd = ready?.cwd || ''
+  // Remember every directory the session has been in so the popover offers quick jumps back.
+  useEffect(() => {
+    if (!cwd) return
+    setRecents((prev) => {
+      if (prev[0] === cwd) return prev
+      const next = [cwd, ...prev.filter((d) => d !== cwd)].slice(0, MAX_RECENT_DIRS)
+      saveRecentDirs(next)
+      return next
+    })
+  }, [cwd])
+
+  const pickCwd = (dir: string) => {
+    setPop(null)
+    onCommand(`/cd ${dir}`)
+  }
 
   useEffect(() => {
     const el = areaRef.current
@@ -102,17 +228,23 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() }
   }
 
-  const addImages = (files: FileList | File[]) => {
-    for (const f of Array.from(files)) {
-      if (!f.type.startsWith('image/') || f.size > MAX_IMAGE_BYTES) continue
-      const reader = new FileReader()
-      reader.onload = () => {
-        const url = String(reader.result)
-        const idx = url.indexOf(',')
-        if (idx < 0) return
-        setAttachments((prev) => [...prev, { mime_type: f.type, data: url.slice(idx + 1) }])
+  const addImages = async (files: FileList | File[]) => {
+    setAttaching(true)
+    try {
+      for (const f of Array.from(files)) {
+        if (!f.type.startsWith('image/')) continue
+        try {
+          const dataUrl = await compressImageFile(f)
+          const next = splitDataUrl(dataUrl, f.type)
+          setAttachments((prev) =>
+            prev.length >= MAX_IMAGES_PER_MESSAGE ? prev : [...prev, next],
+          )
+        } catch {
+          // 压缩失败（太大/解码失败）静默跳过：不让一次坏文件打断输入。
+        }
       }
-      reader.readAsDataURL(f)
+    } finally {
+      setAttaching(false)
     }
   }
 
@@ -122,7 +254,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
         {queue.map((q) => (
           <span className="queue-chip" key={q.id}>
             <span>排队：{q.text}</span>
-            <button type="button" onClick={() => onRemoveQueued(q.id)} title="移除">×</button>
+            <button type="button" onClick={() => onRemoveQueued(q.id)} title="移除" aria-label="移除"><X /></button>
           </span>
         ))}
       </div>
@@ -130,7 +262,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
         {attachments.map((a, i) => (
           <span className="attach-chip" key={i}>
             <img src={`data:${a.mime_type};base64,${a.data}`} alt="" />
-            <button type="button" onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))} title="移除">×</button>
+            <button type="button" onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))} title="移除" aria-label="移除"><X /></button>
           </span>
         ))}
       </div>
@@ -167,16 +299,36 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
         <div className="composer-left">
           <button type="button" className="pill-btn" title="切换模型" onClick={() => setPop((p) => (p === 'model' ? null : 'model'))}>{ready?.model || '模型'}</button>
           <button type="button" className="pill-btn" title="切换角色" onClick={() => setPop((p) => (p === 'role' ? null : 'role'))}>@{ready?.role || 'ops'}</button>
-          <button type="button" className="pill-btn subtle" title="当前审批模式" onClick={() => onCommand('/mode')}>{ready?.approval_mode || 'manual'}</button>
-          <button type="button" className="icon-btn sm" title="附加图片" onClick={() => fileRef.current?.click()}>🖼</button>
+          <button type="button" className="pill-btn subtle" title="切换审批模式（manual / auto）" onClick={() => setPop((p) => (p === 'mode' ? null : 'mode'))}>{ready?.approval_mode || 'manual'}</button>
+          <button
+            type="button"
+            className="pill-btn cwd-pill"
+            title={cwd ? `当前工作目录：${cwd}（点击切换）` : '切换工作目录'}
+            onClick={() => setPop((p) => (p === 'cwd' ? null : 'cwd'))}
+          >
+            <FolderOpen aria-hidden="true" />{cwdLabel(cwd)}
+          </button>
+          <button
+            type="button"
+            className="icon-btn sm composer-attach-btn"
+            disabled={attaching}
+            title="附加图片（可粘贴或拖拽）"
+            aria-label={attaching ? '正在处理附件' : '附加图片'}
+            onClick={() => fileRef.current?.click()}
+          >
+            {attaching ? <Loader2 className="composer-spinner" /> : <Paperclip />}
+          </button>
           <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files) addImages(e.target.files); e.target.value = '' }} />
         </div>
         <div className="composer-right">
-          <span className="composer-hint">{streaming ? 'Enter 加入队列 · 点击 ■ 中断' : 'Enter 发送 · Shift+Enter 换行'}</span>
+          <span className="composer-hint">
+            <CornerDownLeft />
+            {streaming ? 'Enter 加入队列' : 'Enter 发送 · Shift+Enter 换行'}
+          </span>
           {streaming ? (
-            <button type="button" className="send-btn stop" title="中断当前任务" onClick={onStop}>■</button>
+            <button type="button" className="send-btn stop" title="中断当前任务" aria-label="中断当前任务" onClick={onStop}><Square /></button>
           ) : (
-            <button type="button" className="send-btn" title="发送" disabled={!text.trim()} onClick={submit}>↑</button>
+            <button type="button" className="send-btn" title="发送" aria-label="发送" disabled={!text.trim()} onClick={submit}><ArrowUp /></button>
           )}
         </div>
       </div>
@@ -211,6 +363,13 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
           ))}
         </div>
       )}
+      {pop === 'mode' && (
+        <ApprovalModePopover
+          current={ready?.approval_mode}
+          onPick={(m) => { setPop(null); onCommand(`/mode ${m}`) }}
+        />
+      )}
+      {pop === 'cwd' && <CwdPopover current={cwd} recents={recents} onPick={pickCwd} />}
     </div>
   )
 }

@@ -4,9 +4,13 @@ import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
 import { Markdown } from './components/Markdown'
 import { QuestionCard } from './components/QuestionCard'
-import { ToolCard } from './components/ToolCard'
+import { SettingsModal } from './components/settings/SettingsModal'
+import { ToolGroup } from './components/ToolGroup'
+import { UsageBadge } from './components/UsageBadge'
+import { mapHistory } from './history'
+import { groupTimeline } from './toolGroups'
 import type {
-  AgentTask, ApprovalReq, Attachment, GoalState, Item, QueueItem, QuestionReq, RawMsg, Ready, SessionMeta,
+  ApprovalReq, Attachment, GoalState, Item, QueueItem, QuestionReq, Ready, SessionMeta,
 } from './types'
 
 let seq = 0
@@ -26,35 +30,6 @@ function formatTime(s?: string): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-function mapHistory(raw: RawMsg[]): Item[] {
-  const out: Item[] = []
-  const toolIndex = new Map<string, number>()
-  for (const m of raw) {
-    const role = m.Role || m.role || ''
-    const content = m.Content ?? m.content ?? ''
-    if (role === 'user') {
-      out.push({ kind: 'user', id: uid(), content, attachments: m.Attachments })
-    } else if (role === 'assistant') {
-      if (content) out.push({ kind: 'assistant', id: uid(), content })
-      for (const tc of m.ToolCalls || []) {
-        const id = tc.ID || uid()
-        const args = typeof tc.Arguments === 'string' ? tc.Arguments : JSON.stringify(tc.Arguments || {})
-        toolIndex.set(id, out.length)
-        out.push({ kind: 'tool', id, name: tc.Name || 'tool', summary: args, status: 'completed' })
-      }
-    } else if (role === 'tool') {
-      const id = m.ToolCallID || ''
-      const idx = toolIndex.get(id)
-      if (idx !== undefined && out[idx]?.kind === 'tool') {
-        out[idx] = { kind: 'tool', id, name: m.ToolName || (out[idx] as { name?: string }).name || 'tool', summary: (out[idx] as { summary?: string }).summary, content, status: m.IsError ? 'failed' : 'completed' }
-      } else {
-        out.push({ kind: 'tool', id: id || uid(), name: m.ToolName || 'tool', summary: '', content, status: m.IsError ? 'failed' : 'completed' })
-      }
-    }
-  }
-  return out
-}
-
 const STARTERS = [
   '检查当前仓库结构并总结关键模块',
   '/init',
@@ -69,6 +44,7 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [sid, setSid] = useState('')
   const [drawer, setDrawer] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
   const [conn, setConn] = useState<'connecting' | 'open' | 'reconnecting'>('connecting')
   const [ready, setReady] = useState<Ready | null>(null)
@@ -78,8 +54,6 @@ export default function App() {
   const [questions, setQuestions] = useState<QuestionReq[]>([])
   const [goal, setGoal] = useState<GoalState | null>(null)
   const [queue, setQueue] = useState<QueueItem[]>([])
-  const [agents, setAgents] = useState<AgentTask[]>([])
-  const [agentsOpen, setAgentsOpen] = useState(false)
   const [toasts, setToasts] = useState<{ id: number; text: string; error?: boolean }[]>([])
 
   const wsRef = useRef<WebSocket | null>(null)
@@ -184,7 +158,11 @@ export default function App() {
       } else if (kind === 'notice') {
         setTimeline((prev) => [...prev, { kind: 'notice', id: uid(), content }])
       } else if (kind === 'tool_call') {
-        setTimeline((prev) => [...prev, { kind: 'tool', id: String(m.tool_call_id || uid()), name: String(m.tool_name || 'tool'), summary: String(m.summary || ''), status: 'running' }])
+        setTimeline((prev) => [...prev, {
+          kind: 'tool', id: String(m.tool_call_id || uid()), name: String(m.tool_name || 'tool'),
+          summary: String(m.summary || ''), args: typeof m.args === 'string' ? m.args : undefined,
+          status: 'running', startedAt: Date.now(),
+        }])
       } else if (kind === 'tool_result') {
         const id = String(m.tool_call_id || '')
         const isErr = Boolean(m.is_error)
@@ -193,7 +171,14 @@ export default function App() {
           const next = prev.map((it) => {
             if (it.kind === 'tool' && it.id === id) {
               found = true
-              return { ...it, name: String(m.tool_name || it.name), summary: String(m.summary || it.summary || ''), content, status: isErr ? 'failed' : 'completed' } as Item
+              return {
+                ...it,
+                name: String(m.tool_name || it.name),
+                summary: String(m.summary || it.summary || ''),
+                content,
+                status: isErr ? 'failed' : 'completed',
+                endedAt: Date.now(),
+              } as Item
             }
             return it
           })
@@ -224,8 +209,6 @@ export default function App() {
       setApprovals((prev) => [...prev, m as unknown as ApprovalReq])
     } else if (type === 'question_request') {
       setQuestions((prev) => [...prev, m as unknown as QuestionReq])
-    } else if (type === 'agents') {
-      setAgents((m.tasks as AgentTask[]) || [])
     }
   }
 
@@ -304,6 +287,18 @@ export default function App() {
     document.title = `majortom · ${title}`
   }, [sessions, sid])
 
+  // ⌘/Ctrl + , 打开设置（方案 C 居中模态）；Esc 的关闭由模态自己处理。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+        e.preventDefault()
+        setSettingsOpen((v) => !v)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
   const filteredSessions = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return sessions
@@ -311,6 +306,11 @@ export default function App() {
   }, [sessions, search])
 
   const curTitle = sessions.find((s) => s.ID === sid)?.Preview || (sid ? `会话 ${sid}` : '新会话')
+  const nodes = useMemo(() => groupTimeline(timeline), [timeline])
+  // 轮次还在进行时，最后一段工具轨迹保持「执行中」：工具间隙（等模型下一步）也不折叠，
+  // 直到 done / ready 结束本轮才收起。
+  const lastNode = nodes[nodes.length - 1]
+  const liveToolsKey = streaming && lastNode?.type === 'tools' ? lastNode.key : ''
 
   const respondApproval = (requestId: string, allowed: boolean, scope: 'once' | 'session' | 'always') => {
     wsRef.current?.send(JSON.stringify({ type: 'approval_response', request_id: requestId, decision: { allowed, scope: allowed ? scope : 'once' } }))
@@ -334,24 +334,21 @@ export default function App() {
     document.documentElement.dataset.theme = next
     localStorage.setItem('majortom_theme', next)
   }
-  const openAgents = () => {
-    const next = !agentsOpen
-    setAgentsOpen(next)
-    if (next) wsRef.current?.send(JSON.stringify({ type: 'agents_list' }))
-  }
-  const cancelAgent = (taskId: string) => { wsRef.current?.send(JSON.stringify({ type: 'agents_cancel', task_id: taskId })) }
-
-  const usageText = useMemo(() => {
-    if (!ready) return ''
-    const parts: string[] = []
-    if (ready.context_window) parts.push(`ctx ${Math.round(((ready.context_tokens || 0) / ready.context_window) * 100)}%`)
-    const total = (ready.prompt_tokens || 0) + (ready.completion_tokens || 0)
-    if (total) parts.push(`${total} tok`)
-    if (ready.cost_usd && ready.cost_usd > 0) parts.push(`$${ready.cost_usd.toFixed(4)}`)
-    return parts.join(' · ')
+  const usageBadge = useMemo(() => {
+    if (!ready) return null
+    const tokens = (ready.prompt_tokens || 0) + (ready.completion_tokens || 0)
+    if (tokens <= 0) return null
+    return {
+      tokens,
+      promptTokens: ready.prompt_tokens ?? null,
+      completionTokens: ready.completion_tokens ?? null,
+      costUsd: ready.cost_usd ?? null,
+    }
   }, [ready])
+  const contextText = ready?.context_window
+    ? `ctx ${Math.round(((ready.context_tokens || 0) / ready.context_window) * 100)}%`
+    : ''
 
-  const runningAgents = ready?.agents_running || agents.filter((a) => a.status === 'running').length
   const showPlan = goal && goal.goal && !['completed', 'cancelled'].includes(goal.status || '')
 
   return (
@@ -394,10 +391,9 @@ export default function App() {
           {(ready?.plan_mode || showPlan) && (
             <span className="chip chip-mint">计划模式{goal?.goal ? ` · ${goal.goal.slice(0, 16)}` : ''}</span>
           )}
-          {usageText && <span className="chip chip-usage" title={ready?.usage || ''}>{usageText}</span>}
-          <button type="button" className="icon-btn" title="子代理任务" onClick={openAgents}>
-            ◈{runningAgents > 0 && <span className="badge">{runningAgents}</span>}
-          </button>
+          {contextText && <span className="chip chip-usage" title={ready?.usage || ''}>{contextText}</span>}
+          <UsageBadge usage={usageBadge} />
+          <button type="button" className="icon-btn" title="设置（⌘/Ctrl + ,）" aria-label="设置" onClick={() => setSettingsOpen(true)}>⚙</button>
           <button type="button" className="icon-btn" title="切换主题" onClick={toggleTheme}>{theme === 'dark' ? '☀' : '☾'}</button>
         </header>
 
@@ -423,7 +419,11 @@ export default function App() {
               </div>
             </div>
           )}
-          {timeline.map((it) => {
+          {nodes.map((node) => {
+            if (node.type === 'tools') {
+              return <ToolGroup key={node.key} tools={node.tools} live={node.key === liveToolsKey} />
+            }
+            const it = node.item
             if (it.kind === 'user') {
               return (
                 <div className="agent-row agent-row-user" key={it.id}>
@@ -446,9 +446,6 @@ export default function App() {
                   <div className={`bubble${it.streaming ? ' streaming' : ''}`}><Markdown content={it.content} /></div>
                 </div>
               )
-            }
-            if (it.kind === 'tool') {
-              return <ToolCard key={it.id} name={it.name} summary={it.summary} content={it.content} status={it.status} />
             }
             return <div key={it.id} className={`notice${it.error ? ' error' : ''}`}>{it.content}</div>
           })}
@@ -498,32 +495,11 @@ export default function App() {
         />
       </main>
 
-      <aside className={`agents-panel${agentsOpen ? ' open' : ''}`}>
-        <div className="agents-panel-head">
-          <strong>子代理任务</strong>
-          <span className="spacer" />
-          <button type="button" className="icon-btn sm" title="刷新" onClick={() => wsRef.current?.send(JSON.stringify({ type: 'agents_list' }))}>↻</button>
-          <button type="button" className="icon-btn sm" title="关闭" onClick={() => setAgentsOpen(false)}>×</button>
-        </div>
-        <div className="agents-panel-body">
-          {agents.length === 0 && <div className="agents-empty">暂无子代理任务</div>}
-          {agents.map((t) => (
-            <div className="agent-task" key={t.task_id}>
-              <div className="agent-task-head">
-                <span className={`agent-tool-state ${t.status === 'running' ? 'running' : t.status === 'completed' ? 'completed' : 'failed'}`}>
-                  <i className="dot" />{t.status || 'unknown'}
-                </span>
-                <span className="agent-task-name">{t.task_name || t.task_id}</span>
-                <span className="spacer" />
-                {t.status === 'running' && <button type="button" className="btn btn-sm btn-ghost" onClick={() => cancelAgent(t.task_id)}>取消</button>}
-              </div>
-              <div className="agent-task-meta">@{t.agent || 'general'}{t.duration_ms ? ` · ${Math.round(t.duration_ms / 1000)}s` : ''}{t.progress ? ` · ${t.progress}` : ''}</div>
-              {(t.worktree_branch || t.diff_stat) && <div className="agent-task-meta">{t.worktree_branch} {t.diff_stat}</div>}
-              {(t.output || t.error) && <pre className="agent-task-body">{t.error || t.output}</pre>}
-            </div>
-          ))}
-        </div>
-      </aside>
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onCommand={(text) => { void handleCommand(text) }}
+      />
 
       <div className="toasts">
         {toasts.map((t) => <div key={t.id} className={`toast${t.error ? ' error' : ''}`}>{t.text}</div>)}
