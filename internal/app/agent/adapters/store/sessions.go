@@ -532,6 +532,11 @@ func MsgToCortex(m Msg) cortextypes.Message { return msgToCortex(m) }
 func (r *RoutingStore) AddMessage(ctx context.Context, msg chatstore.Message) error {
 	m := cortexToMsg(msg)
 	if err := r.update(ctx, "session_add_message", func(d *SessionData) {
+		// Stamp the turn identity inside the storage lock that appends the
+		// message, so a concurrent EndSessionTurn cannot tear the pair apart.
+		if id, ok := SessionFor(ctx); ok {
+			m.TurnID = CurrentSessionTurnID(id)
+		}
 		d.Messages = append(d.Messages, m)
 	}); err != nil {
 		return err

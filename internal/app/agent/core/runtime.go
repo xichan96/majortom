@@ -84,9 +84,17 @@ type Runtime struct {
 	memorySvc     *memory.Service
 	mcp           *tools.MCPManager
 	telemetry     *telemetry.Recorder
-	toolDedup     atomic.Pointer[toolDedupState]
-	planStopped   bool
-	closeOnce     sync.Once
+	// currentTurnID / currentTurnStartedAt / turnOrdinal are the active turn
+	// metadata owned by core (guarded by mu); they exist even with telemetry off.
+	currentTurnID        string
+	currentTurnStartedAt time.Time
+	turnOrdinal          int64
+	lastTurnID           string
+	// traceHub fans live spans out to the subscribed WebSocket connections.
+	traceHub    *TraceHub
+	toolDedup   atomic.Pointer[toolDedupState]
+	planStopped bool
+	closeOnce   sync.Once
 
 	// borrowed marks a per-session runtime: it shares the host services (store, audit, hooks, policy,
 	// MCP) with its parent and must not close them in Close.
@@ -158,6 +166,8 @@ func NewRuntime(opts Options) (*Runtime, error) {
 			rt.telemetry = rec
 		}
 	}
+	rt.traceHub = NewTraceHub()
+	rt.wireTelemetrySink()
 	rt.routing.Observe = rt.observeStorage
 	if strings.TrimSpace(cfg.BaseURL) != "" {
 		go prewarmGateway(rt.baseCtx, cfg.BaseURL)

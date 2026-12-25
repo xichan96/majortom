@@ -33,6 +33,35 @@ func (rt *Runtime) currentTurn() *telemetry.Turn {
 	return rt.telemetry.Current()
 }
 
+// wireTelemetrySink installs the live span sink: every span the recorder
+// produces is handed to the TraceHub, which fans it out to the subscribers of
+// the session. The hub is per-runtime and shared with the WebSocket handler.
+func (rt *Runtime) wireTelemetrySink() {
+	if rt == nil || rt.telemetry == nil || rt.traceHub == nil {
+		return
+	}
+	hub := rt.traceHub
+	rt.telemetry.SetSink(func(phase string, ev telemetry.Event) {
+		hub.Dispatch(ev.Session, phase, ev)
+	})
+}
+
+// TraceHub returns the live trace hub of this runtime (nil on a nil runtime).
+func (rt *Runtime) TraceHub() *TraceHub {
+	if rt == nil {
+		return nil
+	}
+	return rt.traceHub
+}
+
+// ActiveTurnSnapshot returns the running turn and its open spans for a session.
+func (rt *Runtime) ActiveTurnSnapshot(sessionID string) (*ActiveTurn, []telemetry.Event) {
+	if rt == nil || rt.traceHub == nil {
+		return nil, nil
+	}
+	return rt.traceHub.ActiveTurnSnapshot(sessionID)
+}
+
 func (rt *Runtime) observeStorage(op string, dur time.Duration, bytes int, isErr bool) {
 	if tr := rt.currentTurn(); tr != nil {
 		tr.AddStorage(op, dur, bytes, isErr)
@@ -62,7 +91,7 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 			if hint, hit := dedup.before(name, c.Args); hit {
 				if turn := rt.currentTurn(); turn != nil {
 					start := time.Now()
-					turn.ToolExecStart()
+					turn.ToolExecStart(c.ID, name)
 					turn.ToolExecEnd(c.ID, name, time.Since(start), 0, false, time.Now())
 				}
 				return hint, nil
@@ -82,7 +111,7 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 			preStart = start
 		}
 		pre := start.Sub(preStart)
-		turn.ToolExecStart()
+		turn.ToolExecStart(c.ID, name)
 		out, err := c.Tool.Execute(ctx, c.Args)
 		turn.ToolExecEnd(c.ID, name, time.Since(start), pre, err != nil, time.Now())
 		if dedup != nil {
@@ -128,4 +157,27 @@ func (rt *Runtime) TelemetryPath() string {
 		return ""
 	}
 	return rt.telemetry.Path()
+}
+
+// CaptureEnabled reports whether this runtime currently records telemetry.
+// History stays readable when capture is off (see LoadSessionTraces).
+func (rt *Runtime) CaptureEnabled() bool {
+	return rt != nil && rt.telemetry != nil
+}
+
+// LoadSessionTraces reads the persisted trace of one session from the data dir
+// (docs/internals/inspector.md §4.1). The query path is derived from the data
+// directory, not from a live runtime, so history is readable even when the
+// session has no runtime or capture is currently off.
+func (rt *Runtime) LoadSessionTraces(sessionID string, limit int) telemetry.SessionTrace {
+	if rt == nil || rt.Store == nil {
+		return telemetry.SessionTrace{SessionID: sessionID, Turns: []telemetry.TurnTrace{}}
+	}
+	path := telemetry.PathForDataDir(rt.Store.Dir)
+	out, err := telemetry.LoadSessionTraces(path, sessionID, limit)
+	if err != nil {
+		return telemetry.SessionTrace{SessionID: sessionID, Turns: []telemetry.TurnTrace{}}
+	}
+	out.CaptureEnabled = rt.CaptureEnabled()
+	return out
 }
