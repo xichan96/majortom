@@ -11,6 +11,8 @@ mirror is `.github/CODEOWNERS`.
 | Runtime host | `internal/app/agent/core/`, `internal/app/agent/agent.go` | @xichan96 | 待指定 |
 | Approval policy | `internal/app/agent/policy/` | @xichan96 | 待指定 |
 | Host adapters | `internal/app/agent/adapters/` | @xichan96 | 待指定 |
+| Host management (file browser) | `internal/app/files/` | @xichan96 | 待指定 |
+| Skill package install (upload) | `internal/app/skills/` | @xichan96 | 待指定 |
 | Telemetry / tracing | `internal/app/agent/telemetry/` | @xichan96 | 待指定 |
 | Prompt, roles, tools | `internal/app/agent/{prompt,role,tools,usage}/` | @xichan96 | 待指定 |
 | HTTP / WS service | `cmd/majortom/{router,handler,middleware}/`, `cmd/majortom/run/server.go` | @xichan96 | 待指定 |
@@ -47,6 +49,7 @@ too), and per-module repo cruft
 | If you add… | You also have to touch |
 |---|---|
 | an HTTP route | `cmd/majortom/router/router.go`, the handler in `cmd/majortom/handler/`, `README.md` route list, and a test in `cmd/majortom/router/router_test.go` |
+| a file-browser capability | the package `internal/app/files/` (`Manager` for the API surface, `List`/`Read`/`Roots` underneath), the DTO in `internal/appdto/files.go`, and the shared UI component `frontend/src/components/files/FileBrowser.tsx` |
 | a WS message type | `cmd/majortom/handler/agent_ws.go`, `frontend/src/types.ts`, the handler in `frontend/src/App.tsx`, and `tui/remote.go` |
 | a trace / Inspector message (`trace`, `turn_started`, `trace_subscribed`) | `frontend/src/inspector/types.ts`, `frontend/src/inspector/useInspector.ts`, the handler in `frontend/src/App.tsx`, and the contract in `docs/internals/inspector.md` §4.3 |
 | the `event` payload (`tool_call` args, …) | `internal/app/agent/core/types.go` (`Event`), `cmd/majortom/handler/agent_ws.go`, `frontend/src/types.ts`, `tui/remote.go` |

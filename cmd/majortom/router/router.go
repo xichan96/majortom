@@ -53,6 +53,14 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			settings.POST("/skills/upload", h.UploadSkillAPI)
 		}
 		api.GET("/v1/ws", h.AgentWSAPI)
+
+		// 文件浏览：设置模态里的通用文件树 / 文件查看器数据源。
+		files := api.Group("/files")
+		{
+			files.GET("/roots", h.FileRootsAPI)
+			files.GET("/list", h.ListFilesAPI)
+			files.GET("/read", h.ReadFileAPI)
+		}
 	}
 	// Keep the legacy WS path working.
 	r.GET("/ws", h.AgentWSAPI)
