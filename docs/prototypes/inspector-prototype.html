@@ -1,0 +1,1082 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>majortom · Inspector 原型（调用列表 + 瀑布）</title>
+<style>
+:root {
+  color-scheme: light;
+  --outer: #e4e7ec;
+  --page-base: #eef0f3;
+  --surface: #ffffff;
+  --surface-2: #f5f6f8;
+  --surface-3: #eef0f2;
+  --card: #ffffff;
+  --text: #24272d;
+  --text-soft: #454a53;
+  --muted: #71777f;
+  --muted-2: #9aa1ab;
+  --line: #e8eaee;
+  --line-strong: #d9dce1;
+  --mint: #cfe6dc;
+  --mint-strong: #3f8a6d;
+  --mint-soft: #eff7f3;
+  --coral: #b45a63;
+  --coral-soft: #fbf0f1;
+  --amber: #a9762f;
+  --amber-soft: #faf4e9;
+  --accent-blue: #4b63c0;
+  --purple: #7c5cc4;
+  --solid-bg: #1b1e24;
+  --solid-fg: #ffffff;
+  --code-bg: #f4f5f8;
+  --code-text: #343a4e;
+  --warn-text: #a9781f;
+  --danger-text: #b94f59;
+  --hover-bg: #fafbfc;
+  --shadow-card: 0 8px 20px rgba(17, 20, 26, 0.05);
+  --shadow-float: 0 18px 48px rgba(17, 20, 26, 0.14);
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Segoe UI", sans-serif;
+  --font-mono: "SFMono-Regular", "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --outer: #08090c;
+  --page-base: #0f1217;
+  --surface: #1d2129;
+  --surface-2: #181b21;
+  --surface-3: #262b34;
+  --card: #1f232b;
+  --text: #e7eaf0;
+  --text-soft: #c2c8d3;
+  --muted: #8d95a3;
+  --muted-2: #6d7684;
+  --line: #262b34;
+  --line-strong: #343a46;
+  --mint: #2f4d42;
+  --mint-strong: #67c7a4;
+  --mint-soft: #17251f;
+  --coral: #e08d95;
+  --coral-soft: #2b1a1d;
+  --amber: #d8a75f;
+  --amber-soft: #2a2114;
+  --accent-blue: #8aa0f1;
+  --purple: #b39ddb;
+  --solid-bg: #dfe4ec;
+  --solid-fg: #14171c;
+  --code-bg: #101318;
+  --code-text: #c8cee6;
+  --warn-text: #d8a75f;
+  --danger-text: #e08d95;
+  --hover-bg: rgba(255, 255, 255, 0.035);
+  --shadow-card: 0 8px 20px rgba(0, 0, 0, 0.2);
+  --shadow-float: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--outer); color: var(--text); font: 13px/1.6 var(--font-ui); }
+[hidden] { display: none !important; }
+.spacer { flex: 1 1 auto; }
+.mono { font-family: var(--font-mono); }
+svg.lucide { width: 15px; height: 15px; flex: none; }
+.ficon { width: 13px; height: 13px; flex: 0 0 13px; display: inline-block; vertical-align: middle; }
+
+/* ---------- 原型控制条 ---------- */
+.proto-bar {
+  position: sticky; top: 0; z-index: 200; display: flex; align-items: center; gap: 10px;
+  height: 48px; padding: 0 16px; background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.proto-title { font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
+.proto-hint { font-size: 10.5px; color: var(--muted-2); white-space: nowrap; }
+.proto-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--surface); color: var(--text-soft); font: inherit; font-size: 11px; cursor: pointer;
+}
+.proto-btn:hover { border-color: var(--line-strong); color: var(--text); }
+.proto-btn svg { width: 13px; height: 13px; }
+.proto-seg { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); gap: 2px; }
+.proto-seg button { border: 0; background: none; padding: 4px 9px; border-radius: 6px; color: var(--muted); font: inherit; font-size: 10.5px; cursor: pointer; white-space: nowrap; }
+.proto-seg button.on { background: var(--surface); color: var(--text); font-weight: 650; box-shadow: var(--shadow-card); }
+
+/* ---------- 舞台与应用外框 ---------- */
+.stage { height: calc(100vh - 48px); min-height: 640px; padding: 14px 16px 16px; }
+.frame {
+  height: 100%; display: grid; grid-template-columns: 220px minmax(0, 1fr);
+  border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface);
+  box-shadow: var(--shadow-float); overflow: hidden;
+}
+.frame.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
+.frame.sidebar-collapsed .mock-sidebar { display: none; }
+
+/* ---------- 会话侧边栏 mock ---------- */
+.mock-sidebar { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--surface-2); }
+.sb-head { display: flex; align-items: center; gap: 8px; padding: 13px 12px 10px; }
+.sb-title { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.sb-new { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 8px; background: var(--solid-bg); color: var(--solid-fg); font-size: 10.5px; white-space: nowrap; }
+.sb-new svg { width: 11px; height: 11px; }
+.sb-search { display: flex; align-items: center; gap: 6px; height: 32px; margin: 0 10px 8px; padding: 0 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted-2); font-size: 11.5px; }
+.sb-search svg { width: 13px; height: 13px; }
+.sb-list { flex: 1; min-height: 0; overflow: hidden; padding: 0 7px 10px; display: flex; flex-direction: column; gap: 2px; }
+.sb-item { display: flex; flex-direction: column; gap: 2px; padding: 8px 9px; border-radius: 9px; color: var(--text-soft); font-size: 11.5px; }
+.sb-item .pv { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-item .meta { display: flex; gap: 6px; color: var(--muted-2); font-size: 9.5px; }
+.sb-item.active { background: var(--surface-3); color: var(--text); box-shadow: inset 2px 0 0 var(--accent-blue); }
+
+/* ---------- 工作区（对话 + Inspector） ---------- */
+.workspace { position: relative; display: flex; min-width: 0; min-height: 0; }
+.chat { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+
+.mock-titlebar { display: flex; align-items: center; gap: 7px; padding: 9px 14px; border-bottom: 1px solid var(--line); min-width: 0; }
+.title-copy { min-width: 0; flex: 0 1 auto; }
+.eyebrow { display: flex; align-items: center; gap: 5px; color: var(--muted-2); font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.logo-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mint-strong); }
+.title-copy h1 { margin: 1px 0 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title-copy .sub { color: var(--muted-2); font-size: 9.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn { position: relative; display: inline-grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text-soft); cursor: pointer; }
+.icon-btn svg { width: 15px; height: 15px; }
+.icon-btn:hover { background: var(--surface-3); color: var(--text); }
+.icon-btn.sm { width: 24px; height: 24px; }
+.icon-btn.sm svg { width: 13px; height: 13px; }
+.icon-btn.on { background: color-mix(in srgb, var(--accent-blue) 12%, var(--surface)); color: var(--accent-blue); border-color: color-mix(in srgb, var(--accent-blue) 24%, var(--line)); }
+.conn-chip { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 10px; white-space: nowrap; }
+.conn-chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--mint-strong); }
+
+.mock-messages {
+  flex: 1; min-height: 0; overflow: hidden; padding: 16px 18px 10px; display: flex; flex-direction: column; gap: 12px;
+  background: radial-gradient(60% 40% at 50% 0%, var(--surface-2), transparent 70%), var(--surface);
+}
+.bubble-row { display: flex; flex-direction: column; gap: 4px; }
+.bubble-row.user { align-items: flex-end; }
+.bubble-row .who { color: var(--muted-2); font-size: 9px; font-weight: 680; padding: 0 4px; }
+.bubble { max-width: min(520px, 92%); padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); font-size: 12px; line-height: 1.65; }
+.bubble-row.user .bubble { border-bottom-right-radius: 5px; background: var(--surface-2); color: var(--text); }
+.bubble-row.agent .bubble { border-bottom-left-radius: 5px; background: var(--card); color: var(--text-soft); box-shadow: var(--shadow-card); }
+.bubble code { background: var(--code-bg); color: var(--code-text); padding: 1px 5px; border-radius: 5px; font: 10.5px var(--font-mono); }
+.mini-tools { display: flex; align-items: center; gap: 7px; width: min(520px, 92%); padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text-soft); font-size: 10.5px; }
+.mini-tools .name { font: 650 10.5px var(--font-mono); color: var(--text); }
+.mini-tools .chev { width: 12px; height: 12px; color: var(--muted-2); }
+.mini-tools .chip { display: inline-flex; align-items: center; height: 17px; padding: 0 6px; border-radius: 999px; background: var(--surface-3); color: var(--muted); font: 600 8.5px var(--font-mono); }
+.mini-tools .dur { margin-left: auto; color: var(--muted-2); font: 9px var(--font-mono); }
+.mock-composer { margin: 0 14px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow-card); color: var(--muted-2); font-size: 11.5px; display: flex; align-items: center; gap: 8px; }
+.mock-composer .send { margin-left: auto; width: 26px; height: 26px; border-radius: 8px; background: var(--solid-bg); display: inline-grid; place-items: center; color: var(--solid-fg); }
+.mock-composer .send svg { width: 13px; height: 13px; }
+
+/* ---------- Inspector 抽屉 ---------- */
+.inspector {
+  width: clamp(560px, 48vw, 700px); flex: 0 0 auto; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; max-height: 100%; background: var(--surface);
+}
+.frame.inspector-closed .inspector { display: none; }
+
+/* 可拖拽分隔把柄：右侧模式调整左右宽度，底部模式调整上下高度 */
+.resizer {
+  position: relative; z-index: 6; flex: 0 0 6px; width: 6px; cursor: col-resize; touch-action: none;
+  background: transparent; outline: none;
+}
+.resizer::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 1px;
+  background: var(--line-strong); transition: background .12s, width .12s, left .12s, opacity .12s;
+}
+.resizer::after {
+  content: ""; position: absolute; left: 2px; top: 50%; width: 2px; height: 24px; transform: translateY(-50%);
+  border-radius: 999px; background: var(--line-strong); opacity: .85; transition: background .12s, opacity .12s, left .12s, width .12s;
+}
+.resizer:hover::before, .resizer:focus-visible::before, .resizer.dragging::before {
+  left: 1px; width: 3px; background: var(--accent-blue); opacity: .5;
+}
+.resizer:hover::after, .resizer:focus-visible::after, .resizer.dragging::after {
+  left: 1.5px; width: 3px; background: var(--accent-blue); opacity: 1;
+}
+.workspace.dock-bottom .resizer { width: auto; height: 6px; flex: 0 0 6px; cursor: row-resize; }
+.workspace.dock-bottom .resizer::before { left: 0; right: 0; top: 2px; bottom: auto; width: auto; height: 1px; }
+.workspace.dock-bottom .resizer::after { left: 50%; top: 2px; width: 24px; height: 2px; transform: translateX(-50%); }
+.workspace.dock-bottom .resizer:hover::before, .workspace.dock-bottom .resizer:focus-visible::before, .workspace.dock-bottom .resizer.dragging::before {
+  left: 0; right: 0; top: 1px; width: auto; height: 3px;
+}
+.workspace.dock-bottom .resizer:hover::after, .workspace.dock-bottom .resizer:focus-visible::after, .workspace.dock-bottom .resizer.dragging::after {
+  top: 1.5px; height: 3px;
+}
+.frame.inspector-closed .resizer { display: none; }
+body.is-resizing { user-select: none; }
+body.is-resizing.resizing-col, body.is-resizing.resizing-col * { cursor: col-resize !important; }
+body.is-resizing.resizing-row, body.is-resizing.resizing-row * { cursor: row-resize !important; }
+
+/* 底部停靠：对话在上，Inspector 在底部；底部空间按左右两栏排列表与详情 */
+.workspace.dock-bottom { flex-direction: column; }
+.workspace.dock-bottom .inspector {
+  width: auto; height: clamp(300px, 42%, 420px); flex: 0 0 auto;
+  display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, .95fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+.workspace.dock-bottom .insp-head { grid-column: 1 / -1; grid-row: 1; padding: 7px 12px; }
+.workspace.dock-bottom .insp-head .insp-sub { display: none; }
+.workspace.dock-bottom .insp-stats { grid-column: 1 / -1; grid-row: 2; }
+.workspace.dock-bottom .insp-toolbar { grid-column: 1 / -1; grid-row: 3; padding: 6px 12px; }
+.workspace.dock-bottom .insp-content { grid-column: 1; grid-row: 4; min-height: 0; }
+.workspace.dock-bottom .detail {
+  grid-column: 2; grid-row: 4; height: auto; min-height: 0;
+  border-top: 0; border-left: 1px solid var(--line-strong);
+}
+.workspace.dock-bottom .detail-head { flex-wrap: wrap; row-gap: 4px; }
+.workspace.dock-bottom .detail-body { padding: 8px 10px 10px; }
+.frame.inspector-closed .workspace.dock-bottom .inspector { display: none; }
+
+.dock-seg { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); gap: 2px; flex: 0 0 auto; }
+.dock-seg button { display: inline-grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); cursor: pointer; }
+.dock-seg button svg { width: 13px; height: 13px; }
+.dock-seg button:hover { color: var(--text); }
+.dock-seg button.on { background: var(--surface); color: var(--accent-blue); box-shadow: var(--shadow-card); }
+.insp-head { padding: 9px 12px 8px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.insp-head-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.insp-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--text); white-space: nowrap; }
+.insp-title svg { width: 15px; height: 15px; color: var(--accent-blue); }
+.chip { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; background: var(--surface-3); color: var(--muted); font-size: 9px; font-weight: 650; white-space: nowrap; }
+.chip-mint { background: var(--mint-soft); color: var(--mint-strong); }
+.chip-amber { background: var(--amber-soft); color: var(--warn-text); }
+.chip-coral { background: var(--coral-soft); color: var(--danger-text); }
+.insp-sub { margin-top: 2px; color: var(--muted-2); font-size: 9.5px; }
+.insp-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; background: var(--line); border-bottom: 1px solid var(--line); }
+.stat { background: var(--surface-2); padding: 6px 9px; min-width: 0; }
+.stat .lbl { display: block; color: var(--muted-2); font-size: 8px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+.stat b { display: block; color: var(--text); font: 650 10.5px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat b.is-failed { color: var(--danger-text); }
+.stat b.is-warn { color: var(--warn-text); }
+
+.insp-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.filters { display: flex; gap: 4px; flex-wrap: wrap; }
+.fchip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 10px; cursor: pointer; white-space: nowrap;
+}
+.fchip em { font-style: normal; font-family: var(--font-mono); font-size: 8.5px; color: var(--muted-2); }
+.fchip:hover { border-color: var(--line-strong); color: var(--text); }
+.fchip.on { border-color: color-mix(in srgb, var(--accent-blue) 45%, var(--line)); background: color-mix(in srgb, var(--accent-blue) 8%, var(--surface)); color: var(--text); }
+.fchip.on em { color: var(--accent-blue); }
+.fchip[data-filter="failed"].on { border-color: color-mix(in srgb, var(--coral) 45%, var(--line)); background: var(--coral-soft); }
+.fchip[data-filter="failed"].on em { color: var(--danger-text); }
+.search { display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted-2); flex: 1 1 150px; min-width: 120px; max-width: 210px; margin-left: auto; }
+.search svg { width: 12px; height: 12px; }
+.search input { border: 0; background: none; outline: none; color: var(--text); font: inherit; font-size: 10.5px; width: 100%; min-width: 0; }
+
+.insp-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.view-net { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.net-head {
+  display: grid; grid-template-columns: 18px minmax(82px, .7fr) minmax(125px, 1.45fr) 56px 62px minmax(118px, 1.15fr);
+  align-items: center; gap: 7px; height: 26px; padding: 0 12px; border-bottom: 1px solid var(--line);
+  background: var(--surface-2); color: var(--muted-2); font-size: 8.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+}
+.net-head > span:nth-child(4), .net-head > span:nth-child(5) { text-align: right; }
+.net-head .time-head { display: flex; justify-content: space-between; padding: 0 1px; font: 500 8px var(--font-mono); letter-spacing: 0; text-transform: none; }
+.net-list { flex: 1; min-height: 0; overflow: auto; }
+.net-row {
+  display: grid; grid-template-columns: 18px minmax(82px, .7fr) minmax(125px, 1.45fr) 56px 62px minmax(118px, 1.15fr);
+  align-items: center; gap: 7px; height: 33px; padding: 0 12px; border-bottom: 1px solid var(--line);
+  cursor: pointer; font-size: 11px;
+}
+.net-row:hover { background: var(--hover-bg); }
+.net-row.selected { background: color-mix(in srgb, var(--accent-blue) 7%, var(--surface)); box-shadow: inset 2px 0 0 var(--accent-blue); }
+.net-row.is-failed .cell-name .name { color: var(--danger-text); }
+.st { display: grid; place-items: center; }
+.st svg { width: 13px; height: 13px; }
+.st.ok { color: var(--mint-strong); }
+.st.failed { color: var(--coral); }
+.st.warn { color: var(--warn-text); }
+.cell-name { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.cell-name .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 10px var(--font-mono); color: var(--text); }
+.kind-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 6px; background: var(--mint-strong); }
+.kind-dot.k-llm { background: var(--accent-blue); }
+.kind-dot.k-approval { background: var(--amber); }
+.kind-dot.k-mcp { background: var(--purple); }
+.kind-dot.k-tool { background: var(--mint-strong); }
+.cell-target { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-soft); }
+.cell-target .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cell-target .txt.is-mono { font: 9.5px var(--font-mono); }
+.cell-target .lucide { width: 13px; height: 13px; }
+.cell-target .icon-muted { color: var(--muted); }
+.cell-dur, .cell-size { font: 9.5px var(--font-mono); color: var(--muted); white-space: nowrap; text-align: right; }
+.cell-dur.is-slow { color: var(--warn-text); }
+.wf { position: relative; height: 18px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.wf::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+  background-size: 12.5% 100%; opacity: .85;
+}
+.wf-bar { position: absolute; top: 5px; height: 8px; border-radius: 4px; background: var(--mint-strong); min-width: 2px; }
+.wf-bar.k-llm { background: var(--accent-blue); }
+.wf-bar.k-approval { background: var(--amber); }
+.wf-bar.k-mcp { background: var(--purple); }
+.wf-bar.is-failed { background: var(--coral); }
+
+/* ---------- 详情面板 ---------- */
+.detail { flex: 0 0 auto; height: 280px; border-top: 1px solid var(--line-strong); background: var(--surface-2); display: flex; flex-direction: column; min-height: 170px; }
+.detail-empty { flex: 1; display: grid; place-items: center; color: var(--muted-2); font-size: 11px; padding: 16px; text-align: center; }
+.detail-head { display: flex; align-items: center; gap: 7px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface); min-width: 0; }
+.detail-head strong { flex: 0 0 auto; color: var(--text); font: 650 10.5px var(--font-mono); }
+.detail-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 9.5px var(--font-mono); }
+.detail-tabs { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); gap: 2px; flex: 0 0 auto; }
+.detail-tabs button { border: 0; background: none; padding: 2px 7px; border-radius: 5px; color: var(--muted); font: inherit; font-size: 9.5px; cursor: pointer; }
+.detail-tabs button.on { background: var(--surface); color: var(--text); font-weight: 650; }
+.detail-body { flex: 1; min-height: 0; overflow: auto; padding: 9px 12px 12px; }
+.detail-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+.dstat { min-width: 0; padding: 5px 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.dstat span { display: block; color: var(--muted-2); font-size: 8px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.dstat b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font: 650 10px var(--font-mono); }
+.dstat b.is-failed { color: var(--danger-text); }
+.section-title { margin: 0 0 5px; color: var(--muted-2); font-size: 8.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.phase { display: grid; grid-template-columns: 74px minmax(0, 1fr) 58px; gap: 8px; align-items: center; margin-bottom: 5px; font-size: 10px; }
+.phase .pl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); }
+.phase .pv { text-align: right; white-space: nowrap; color: var(--muted); font: 9.5px var(--font-mono); }
+.pbar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.pbar i { display: block; height: 100%; border-radius: 4px; background: var(--mint-strong); }
+.pbar i.tone-blue { background: var(--accent-blue); }
+.pbar i.tone-amber { background: var(--amber); }
+.pbar i.tone-coral { background: var(--coral); }
+.pbar i.tone-purple { background: var(--purple); }
+.pbar i.tone-muted { background: var(--muted-2); }
+.code-wrap { border: 1px solid var(--line); border-radius: 8px; background: var(--code-bg); overflow: hidden; }
+.code-wrap .code-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-bottom: 1px solid var(--line); color: var(--muted-2); font-size: 9px; }
+.code-wrap pre { margin: 0; padding: 8px 10px; color: var(--code-text); font: 10px/1.55 var(--font-mono); white-space: pre-wrap; word-break: break-word; max-height: 145px; overflow: auto; }
+.code-wrap pre.is-error { color: var(--danger-text); }
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; right: 18px; bottom: 18px; z-index: 400; padding: 7px 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--card); color: var(--text); box-shadow: var(--shadow-float);
+  font-size: 11px; opacity: 0; transform: translateY(6px); transition: opacity .16s, transform .16s; pointer-events: none;
+}
+.toast.show { opacity: 1; transform: none; }
+
+@media (max-width: 1180px) {
+  .frame { grid-template-columns: 190px minmax(0, 1fr); }
+  .workspace:not(.dock-bottom) .inspector { position: absolute; top: 0; right: 0; bottom: 0; width: min(680px, 90vw); max-width: 90vw; z-index: 40; box-shadow: var(--shadow-float); }
+  .workspace:not(.dock-bottom) .resizer { display: none; }
+}
+@media (max-width: 900px) {
+  .stage { padding: 8px; }
+  .frame { grid-template-columns: minmax(0, 1fr); }
+  .mock-sidebar { display: none; }
+  .insp-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .detail { height: 230px; }
+  .proto-hint { display: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="proto-bar">
+  <span class="proto-title">majortom · Inspector 原型</span>
+  <span class="proto-hint">调用列表 + 行内瀑布 · 点击行查看参数 / 结果 · 拖拽分隔线调整尺寸</span>
+  <span class="spacer"></span>
+  <div class="proto-seg" role="group" aria-label="停靠位置">
+    <button type="button" data-dock="right" class="on">右侧停靠</button>
+    <button type="button" data-dock="bottom">底部停靠</button>
+  </div>
+  <button class="proto-btn" id="protoToggleInsp">关闭 Inspector</button>
+  <button class="proto-btn" id="themeBtn"><i data-lucide="moon"></i><span>深色</span></button>
+</header>
+
+<main class="stage">
+  <div class="frame" id="frame">
+    <aside class="mock-sidebar">
+      <div class="sb-head">
+        <span class="sb-title">智能体会话</span>
+        <span class="sb-new"><i data-lucide="plus"></i>新会话</span>
+      </div>
+      <div class="sb-search"><i data-lucide="search"></i>搜索会话…</div>
+      <div class="sb-list">
+        <div class="sb-item active"><span class="pv">修复折叠后布局错位</span><span class="meta"><span>12/25 19:36</span><span>6 轮</span></span></div>
+        <div class="sb-item"><span class="pv">增加会话列表折叠能力</span><span class="meta"><span>12/25 19:20</span><span>4 轮</span></span></div>
+        <div class="sb-item"><span class="pv">调整图标风格：Lucide + VS Code</span><span class="meta"><span>12/25 18:55</span><span>9 轮</span></span></div>
+        <div class="sb-item"><span class="pv">会话列表按更新时间排序</span><span class="meta"><span>12/25 18:40</span><span>3 轮</span></span></div>
+        <div class="sb-item"><span class="pv">检查磁盘和进程状态</span><span class="meta"><span>12/24 22:10</span><span>2 轮</span></span></div>
+      </div>
+    </aside>
+
+    <div class="workspace" id="workspace">
+      <section class="chat">
+        <header class="mock-titlebar">
+          <button class="icon-btn" id="sidebarToggle" title="收起 / 展开会话列表"><i data-lucide="panelLeftClose"></i></button>
+          <div class="title-copy">
+            <div class="eyebrow"><span class="logo-dot"></span> majortom 智能体</div>
+            <h1>修复折叠后布局错位</h1>
+            <div class="sub">anthropic / claude-sonnet-4 · @dev · dev · /Volumes/MacAPP/project/go/src/github.com/xichan96/majortom</div>
+          </div>
+          <span class="conn-chip"><i></i>已连接</span>
+          <button class="icon-btn insp-toggle on" id="inspToggle" title="工具调用检查器（调用列表 + 瀑布）" aria-pressed="true"><i data-lucide="activity"></i></button>
+          <button class="icon-btn" title="设置"><i data-lucide="sliders"></i></button>
+        </header>
+
+        <div class="mock-messages">
+          <div class="bubble-row user">
+            <span class="who">你</span>
+            <div class="bubble">侧边栏折叠后，对话和输入框都挤到左边去了；另外希望加一个类似浏览器开发者工具的工具调用检查器。</div>
+          </div>
+          <div class="mini-tools">
+            <i data-lucide="chevronRight" class="chev"></i>
+            <span class="name">工作轨迹</span>
+            <span>20 步</span>
+            <span class="chip">Read ×4</span>
+            <span class="chip">Bash ×3</span>
+            <span class="chip">LLM ×4</span>
+            <span class="dur">30.7s</span>
+          </div>
+          <div class="bubble-row agent">
+            <span class="who">智能体</span>
+            <div class="bubble">
+              已修复折叠布局：侧边栏隐藏后主区域改成单列并占满宽度。检查器原型已放在右侧抽屉里，默认展示 <code>调用列表 + 行内瀑布</code>。
+            </div>
+          </div>
+        </div>
+
+        <div class="mock-composer">
+          输入消息；/ 命令与技能；@ 角色；! 执行 shell…
+          <span class="send"><i data-lucide="arrowUp"></i></span>
+        </div>
+      </section>
+
+      <div class="resizer" id="resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="拖拽调整 Inspector 宽度" title="拖拽调整尺寸，双击恢复默认"></div>
+
+      <aside class="inspector" id="inspector" aria-label="工具调用检查器">
+        <div class="insp-head">
+          <div class="insp-head-row">
+            <span class="insp-title"><i data-lucide="activity"></i>Inspector</span>
+            <span class="chip chip-mint">Turn 3</span>
+            <span class="chip">实时</span>
+            <span class="spacer"></span>
+            <div class="dock-seg" role="group" aria-label="停靠位置">
+              <button type="button" data-dock="right" class="on" title="停靠到右侧" aria-label="停靠到右侧"><i data-lucide="panelRight"></i></button>
+              <button type="button" data-dock="bottom" title="停靠到底部" aria-label="停靠到底部"><i data-lucide="panelBottom"></i></button>
+            </div>
+            <button class="icon-btn sm" id="inspClose" title="关闭 Inspector"><i data-lucide="x"></i></button>
+          </div>
+          <div class="insp-sub">会话 s-20261225-ab12 · 工具调用与 LLM 阶段时序（演示数据）</div>
+        </div>
+
+        <div class="insp-stats" id="inspStats"></div>
+
+        <div class="insp-toolbar">
+          <div class="filters" id="filterBar">
+            <button type="button" class="fchip on" data-filter="all">全部 <em id="cntAll"></em></button>
+            <button type="button" class="fchip" data-filter="tool">工具 <em id="cntTool"></em></button>
+            <button type="button" class="fchip" data-filter="failed">失败 <em id="cntFailed"></em></button>
+            <button type="button" class="fchip" data-filter="slow">慢 &gt;1s <em id="cntSlow"></em></button>
+          </div>
+          <label class="search">
+            <i data-lucide="search"></i>
+            <input id="searchInput" type="search" placeholder="搜索工具 / 路径 / 参数…" autocomplete="off" />
+          </label>
+        </div>
+
+        <div class="insp-content">
+          <div class="view-net" id="viewNet">
+            <div class="net-head">
+              <span></span>
+              <span>名称</span>
+              <span>目标</span>
+              <span>耗时</span>
+              <span>大小</span>
+              <span class="time-head"><span>0s</span><span>8s</span><span>16s</span><span>24s</span><span>32s</span></span>
+            </div>
+            <div class="net-list" id="netList"></div>
+          </div>
+
+        </div>
+
+        <div class="detail" id="detail"></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   图标：UI 用 Lucide 线性描边；文件用 VS Code 彩色 SVG
+   ============================================================ */
+const ICON = {
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+  sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.7 8.9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1 1 0 0 1 1.6 0C13.5 3.8 16 5 18 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  panelLeftClose: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+  panelLeftOpen: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
+  panelRight: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+  panelBottom: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>',
+  arrowUp: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>'
+};
+
+function svg(name, cls = '') {
+  return `<svg class="lucide${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ''}</svg>`;
+}
+
+function fileIcon(path) {
+  const base = (path || '').split(/[\\/]/).pop().toLowerCase();
+  const ext = base.includes('.') ? base.slice(base.lastIndexOf('.') + 1) : '';
+  const palette = {
+    go: ['#00add8', 'GO', '#fff', 4.6],
+    ts: ['#3178c6', 'TS', '#fff', 5.0],
+    tsx: ['#3178c6', 'TS', '#fff', 5.0],
+    js: ['#f0db4f', 'JS', '#1f2328', 5.0],
+    jsx: ['#f0db4f', 'JS', '#1f2328', 5.0],
+    json: ['#e8a317', '{}', '#fff', 5.4],
+    css: ['#42a5f5', '#', '#fff', 6.0],
+    scss: ['#cf649a', 'S', '#fff', 5.2],
+    html: ['#e44d26', '<>', '#fff', 4.8],
+    md: ['#519aba', 'M↓', '#fff', 4.2],
+    py: ['#3776ab', 'Py', '#fff', 4.8]
+  }[ext] || ['#7c8696', '', '#fff', 4.6];
+  const [color, label, fg, fs] = palette;
+  const glyph = label
+    ? `<text x="7.4" y="12.3" text-anchor="middle" fill="${fg}" font-size="${fs}" font-weight="800" font-family="ui-monospace,SFMono-Regular,Menlo,monospace">${label}</text>`
+    : '<rect x="4.4" y="8" width="6" height="1" rx=".5" fill="#fff" opacity=".9"/><rect x="4.4" y="10.2" width="6" height="1" rx=".5" fill="#fff" opacity=".9"/><rect x="4.4" y="12.4" width="4" height="1" rx=".5" fill="#fff" opacity=".9"/>';
+  return `<svg class="ficon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 1.4h5.6L13 5.2V14a.8.8 0 0 1-.8.8H3.2a.8.8 0 0 1-.8-.8V2.2a.8.8 0 0 1 .8-.8z" fill="${color}"/><path d="M8.8 1.4v3a.8.8 0 0 0 .8.8H13z" fill="#fff" opacity=".28"/>${glyph}</svg>`;
+}
+
+const TOTAL = 32;
+const state = {
+  filter: 'all', q: '', selectedId: 'read-agent',
+  detailTab: 'overview', inspectorOpen: true, dock: 'right',
+  rightWidth: null, bottomHeight: null
+};
+
+/* 演示数据：一轮 Turn 3 的 LLM / 工具 / 审批 / MCP spans */
+const SPANS = [
+  {
+    id: 'llm-1', kind: 'llm', name: 'LLM #1', target: '分析仓库结构并修复折叠布局',
+    start: 0, dur: 3.8, size: '4.2k→146 tok', status: 'ok', icon: 'sparkles',
+    phases: [{ label: '首字 TTFT', ms: 620, tone: 'blue' }, { label: '流式生成', ms: 3180, tone: 'blue' }],
+    args: '{\n  "model": "claude-sonnet-4",\n  "stream": true,\n  "tools": 11,\n  "messages": 6\n}',
+    result: 'tool_calls:\n  - Read(agent.go)\n  - Grep("tool_call", internal/)\n  - Read(types.go)\n  - Glob("frontend/src/**/*.tsx")'
+  },
+  {
+    id: 'read-agent', kind: 'tool', name: 'Read', target: 'internal/app/agent/core/agent.go',
+    file: 'internal/app/agent/core/agent.go', start: 3.9, dur: 0.042, size: '2.1 KB', status: 'ok',
+    phases: [{ label: '策略检查', ms: 2, tone: 'mint' }, { label: '工具执行', ms: 38, tone: 'mint' }, { label: '结果回传', ms: 2, tone: 'muted' }],
+    args: '{\n  "file_path": "internal/app/agent/core/agent.go",\n  "offset": 1,\n  "limit": 120\n}',
+    result: '  1│ package core\n  2│\n  3│ import (\n  4│     "context"\n  5│     "fmt"\n  6│ )\n...\n+ 118 lines'
+  },
+  {
+    id: 'grep-tool', kind: 'tool', name: 'Grep', target: '"tool_call" · internal/',
+    icon: 'search', start: 4.05, dur: 0.13, size: '3.4 KB', status: 'ok',
+    phases: [{ label: '策略检查', ms: 2, tone: 'mint' }, { label: '扫描文件', ms: 124, tone: 'mint' }, { label: '结果回传', ms: 4, tone: 'muted' }],
+    args: '{\n  "pattern": "tool_call",\n  "path": "internal",\n  "output_mode": "content"\n}',
+    result: 'internal/app/agent/core/agent.go:328: a.emit(Event{Type: "tool_call", ...})\ncmd/majortom/router/ws_handler.go:114: case "tool_call":\n...\n12 matches in 4 files'
+  },
+  {
+    id: 'read-types', kind: 'tool', name: 'Read', target: 'internal/app/agent/core/types.go',
+    file: 'internal/app/agent/core/types.go', start: 4.12, dur: 0.018, size: '1.2 KB', status: 'ok',
+    phases: [{ label: '策略检查', ms: 1, tone: 'mint' }, { label: '工具执行', ms: 15, tone: 'mint' }, { label: '结果回传', ms: 2, tone: 'muted' }],
+    args: '{\n  "file_path": "internal/app/agent/core/types.go"\n}',
+    result: '  1│ package core\n  2│\n  3│ type Event struct {\n  4│     Type       string\n  5│     ToolCallID string\n  6│ ✓ 24 lines'
+  },
+  {
+    id: 'glob-src', kind: 'tool', name: 'Glob', target: 'frontend/src/**/*.tsx',
+    icon: 'search', start: 4.21, dur: 0.024, size: '0.8 KB', status: 'ok',
+    phases: [{ label: '策略检查', ms: 1, tone: 'mint' }, { label: '匹配路径', ms: 21, tone: 'mint' }, { label: '结果回传', ms: 2, tone: 'muted' }],
+    args: '{\n  "pattern": "frontend/src/**/*.tsx"\n}',
+    result: 'frontend/src/App.tsx\nfrontend/src/components/ToolGroup.tsx\nfrontend/src/components/Composer.tsx\n... 12 files'
+  },
+  {
+    id: 'approval-bash', kind: 'approval', name: 'Approval', target: 'Bash · go test ./...',
+    icon: 'shield', start: 4.5, dur: 1.4, size: '—', status: 'ok',
+    phases: [{ label: '等待用户确认', ms: 1380, tone: 'amber' }, { label: '回执处理', ms: 20, tone: 'muted' }],
+    args: '{\n  "tool": "Bash",\n  "command": "go test ./...",\n  "approval_mode": "manual"\n}',
+    result: 'allowed · once · 用户点击「允许一次」'
+  },
+  {
+    id: 'bash-test', kind: 'tool', name: 'Bash', target: 'go test ./...',
+    icon: 'terminal', start: 5.9, dur: 2.35, size: '1.8 KB', status: 'failed',
+    phases: [{ label: '策略 + 审批', ms: 1410, tone: 'amber' }, { label: '命令执行', ms: 930, tone: 'coral' }, { label: '结果回传', ms: 10, tone: 'muted' }],
+    args: '{\n  "command": "go test ./...",\n  "cwd": "/Volumes/MacAPP/project/go/src/github.com/xichan96/majortom"\n}',
+    result: '--- FAIL: TestToolPendingIconWidthAlignment (0.01s)\n    dotmatrix_test.go:193: pending icon must align with status icon\nFAIL\tmajortom/tui\t0.823s'
+  },
+  {
+    id: 'mcp-github', kind: 'mcp', name: 'mcp__github__search_issues', target: 'repo:majortom 图标',
+    icon: 'plug', start: 5.95, dur: 1.25, size: '5.2 KB', status: 'ok',
+    phases: [{ label: '建立连接', ms: 120, tone: 'purple' }, { label: '远程调用', ms: 1080, tone: 'purple' }, { label: '解析结果', ms: 50, tone: 'muted' }],
+    args: '{\n  "server": "github",\n  "tool": "search_issues",\n  "arguments": { "q": "repo:xichan96/majortom 图标" }\n}',
+    result: '3 issues found:\n  #42 sidebar collapse\n  #41 icon style\n  #37 inspector idea'
+  },
+  {
+    id: 'read-app', kind: 'tool', name: 'Read', target: 'frontend/src/App.tsx',
+    file: 'frontend/src/App.tsx', start: 8.35, dur: 0.038, size: '7.9 KB', status: 'ok',
+    phases: [{ label: '策略检查', ms: 2, tone: 'mint' }, { label: '工具执行', ms: 34, tone: 'mint' }, { label: '结果回传', ms: 2, tone: 'muted' }],
+    args: '{\n  "file_path": "frontend/src/App.tsx",\n  "offset": 440,\n  "limit": 60\n}',
+    result: '440│ <div className={`agent-page${drawer ? \' drawer-open\' : \'\'}`}>\n441│   <div className={`sidebar-backdrop${drawer ? \' show\' : \'\'}`} />\n...\n✓ 60 lines'
+  },
+  {
+    id: 'edit-app', kind: 'tool', name: 'Edit', target: 'frontend/src/App.tsx',
+    file: 'frontend/src/App.tsx', start: 8.5, dur: 0.064, size: 'diff 1.8 KB', status: 'ok',
+    phases: [{ label: '策略检查', ms: 2, tone: 'mint' }, { label: '写入文件', ms: 59, tone: 'mint' }, { label: '结果回传', ms: 3, tone: 'muted' }],
+    args: '{\n  "file_path": "frontend/src/App.tsx",\n  "old_string": "const [drawer, setDrawer] = useState(false)",\n  "new_string": "const [drawer, setDrawer] = useState(false)\\nconst [sidebarCollapsed, setSidebarCollapsed] = useState(false)"\n}',
+    result: 'ok · 1 replacement\n+ const [sidebarCollapsed, setSidebarCollapsed] = useState(false)'
+  },
+  {
+    id: 'write-proto', kind: 'tool', name: 'Write', target: 'docs/prototypes/inspector-prototype.html',
+    file: 'docs/prototypes/inspector-prototype.html', start: 8.7, dur: 0.22, size: '18.4 KB', status: 'ok',
+    phases: [{ label: '策略检查', ms: 2, tone: 'mint' }, { label: '写入文件', ms: 214, tone: 'mint' }, { label: '结果回传', ms: 4, tone: 'muted' }],
+    args: '{\n  "file_path": "docs/prototypes/inspector-prototype.html",\n  "content": "<!doctype html>..."\n}',
+    result: 'wrote 18.4 KB (512 lines)'
+  },
+  {
+    id: 'llm-2', kind: 'llm', name: 'LLM #2', target: '实现 Inspector 抽屉与调用列表',
+    start: 9.0, dur: 5.4, size: '6.8k→412 tok', status: 'ok', icon: 'sparkles',
+    phases: [{ label: '首字 TTFT', ms: 740, tone: 'blue' }, { label: '流式生成', ms: 4660, tone: 'blue' }],
+    args: '{\n  "model": "claude-sonnet-4",\n  "stream": true,\n  "context_tokens": 6820\n}',
+    result: 'tool_calls:\n  - Read(ToolGroup.tsx)\n  - Bash("npm test")\n  - mcp__filesystem__read_file(styles.css)'
+  },
+  {
+    id: 'read-toolgroup', kind: 'tool', name: 'Read', target: 'frontend/src/components/ToolGroup.tsx',
+    file: 'frontend/src/components/ToolGroup.tsx', start: 14.5, dur: 0.031, size: '4.3 KB', status: 'ok',
+    phases: [{ label: '策略检查', ms: 2, tone: 'mint' }, { label: '工具执行', ms: 27, tone: 'mint' }, { label: '结果回传', ms: 2, tone: 'muted' }],
+    args: '{\n  "file_path": "frontend/src/components/ToolGroup.tsx"\n}',
+    result: '  1│ /**\n  2│  * 工具轨迹组 —— 连续的工具调用收成一行的「工作轨迹」。\n  3│  */\n...\n✓ 249 lines'
+  },
+  {
+    id: 'bash-npmtest', kind: 'tool', name: 'Bash', target: 'npm test',
+    icon: 'terminal', start: 14.7, dur: 4.2, size: '6.1 KB', status: 'ok',
+    phases: [{ label: '策略检查', ms: 2, tone: 'mint' }, { label: '命令执行', ms: 4180, tone: 'mint' }, { label: '结果回传', ms: 18, tone: 'muted' }],
+    args: '{\n  "command": "npm test",\n  "cwd": "frontend"\n}',
+    result: ' ✓ src/api.test.ts (7 tests)\n ✓ src/components/ToolGroup.test.tsx\n Test Files  11 passed (11)\n Tests  85 passed (85)'
+  },
+  {
+    id: 'mcp-fs', kind: 'mcp', name: 'mcp__filesystem__read_file', target: 'frontend/src/styles.css',
+    file: 'frontend/src/styles.css', start: 14.8, dur: 0.62, size: '12.6 KB', status: 'ok',
+    phases: [{ label: '建立连接', ms: 80, tone: 'purple' }, { label: '读取文件', ms: 480, tone: 'purple' }, { label: '解析结果', ms: 60, tone: 'muted' }],
+    args: '{\n  "server": "filesystem",\n  "tool": "read_file",\n  "arguments": { "path": "frontend/src/styles.css" }\n}',
+    result: '/* majortom 网页智能体界面样式 */\n:root { ... }\n...\n✓ 800 lines'
+  },
+  {
+    id: 'llm-3', kind: 'llm', name: 'LLM #3', target: '修复侧边栏折叠后的 grid 布局',
+    start: 19.1, dur: 4.6, size: '9.1k→268 tok', status: 'ok', icon: 'sparkles',
+    phases: [{ label: '首字 TTFT', ms: 560, tone: 'blue' }, { label: '流式生成', ms: 4040, tone: 'blue' }],
+    args: '{\n  "model": "claude-sonnet-4",\n  "stream": true,\n  "context_tokens": 9120\n}',
+    result: 'tool_calls:\n  - Edit(styles.css)\n  - Bash("go build -o bin/majortom ./cmd/majortom")'
+  },
+  {
+    id: 'edit-styles', kind: 'tool', name: 'Edit', target: 'frontend/src/styles.css',
+    file: 'frontend/src/styles.css', start: 23.8, dur: 0.088, size: 'diff 2.4 KB', status: 'ok',
+    phases: [{ label: '策略检查', ms: 2, tone: 'mint' }, { label: '写入文件', ms: 83, tone: 'mint' }, { label: '结果回传', ms: 3, tone: 'muted' }],
+    args: '{\n  "file_path": "frontend/src/styles.css",\n  "old_string": ".agent-page.sidebar-collapsed { grid-template-columns: 0 minmax(0, 1fr); }",\n  "new_string": ".agent-page.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }"\n}',
+    result: 'ok · 1 replacement\n- grid-template-columns: 0 minmax(0, 1fr);\n+ grid-template-columns: minmax(0, 1fr);'
+  },
+  {
+    id: 'bash-build', kind: 'tool', name: 'Bash', target: 'go build -o bin/majortom ./cmd/majortom',
+    icon: 'terminal', start: 24.0, dur: 3.4, size: '0 B', status: 'ok',
+    phases: [{ label: '策略检查', ms: 2, tone: 'mint' }, { label: '命令执行', ms: 3390, tone: 'mint' }, { label: '结果回传', ms: 8, tone: 'muted' }],
+    args: '{\n  "command": "go build -o bin/majortom ./cmd/majortom"\n}',
+    result: '(no output · exit 0)'
+  },
+  {
+    id: 'llm-4', kind: 'llm', name: 'LLM #4', target: '总结改动并给出验证结果',
+    start: 27.5, dur: 3.2, size: '10.2k→190 tok', status: 'ok', icon: 'sparkles',
+    phases: [{ label: '首字 TTFT', ms: 510, tone: 'blue' }, { label: '流式生成', ms: 2690, tone: 'blue' }],
+    args: '{\n  "model": "claude-sonnet-4",\n  "stream": true,\n  "context_tokens": 10180\n}',
+    result: '已修复折叠布局并重新构建 frontend/dist 与 bin/majortom。\n验证：typecheck / 85 tests / lint / build 全部通过。'
+  }
+];
+/* ============================================================
+   渲染与交互
+   ============================================================ */
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+function esc(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function fmtDur(sec) {
+  if (sec < 1) return Math.max(1, Math.round(sec * 1000)) + ' ms';
+  return sec.toFixed(2) + ' s';
+}
+function fmtMs(ms) {
+  if (ms < 1000) return ms + ' ms';
+  return (ms / 1000).toFixed(2) + ' s';
+}
+function pct(v) {
+  return Math.min(100, Math.max(0, (v / TOTAL) * 100));
+}
+function kindLabel(kind) {
+  return { llm: 'LLM', tool: 'Tool', approval: 'Approval', mcp: 'MCP' }[kind] || kind;
+}
+function isSlow(s) {
+  return s.kind !== 'llm' && s.dur >= 1;
+}
+function filteredSpans() {
+  const q = state.q.trim().toLowerCase();
+  return SPANS.filter((s) => {
+    if (state.filter === 'tool' && s.kind !== 'tool' && s.kind !== 'mcp') return false;
+    if (state.filter === 'failed' && s.status !== 'failed') return false;
+    if (state.filter === 'slow' && !isSlow(s)) return false;
+    if (q && !`${s.name} ${s.target} ${s.kind}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+function maxConcurrency(spans) {
+  const events = [];
+  for (const s of spans) {
+    if (s.kind === 'llm') continue;
+    events.push([s.start, 1]);
+    events.push([s.start + s.dur, -1]);
+  }
+  events.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let cur = 0, max = 0;
+  for (const [, delta] of events) {
+    cur += delta;
+    if (cur > max) max = cur;
+  }
+  return max;
+}
+function spanIconHtml(s) {
+  if (s.file) return fileIcon(s.file);
+  if (s.icon) return svg(s.icon);
+  if (s.kind === 'llm') return svg('sparkles');
+  if (s.kind === 'approval') return svg('shield');
+  if (s.kind === 'mcp') return svg('plug');
+  if (s.name === 'Bash') return svg('terminal');
+  return svg('search');
+}
+function targetHtml(s) {
+  const mono = Boolean(s.file) || s.kind === 'tool' || s.kind === 'mcp' || s.kind === 'approval';
+  return `${spanIconHtml(s)}<span class="txt${mono ? ' is-mono' : ''}" title="${esc(s.target)}">${esc(s.target)}</span>`;
+}
+
+function renderStats() {
+  const total = Math.max(...SPANS.map((s) => s.start + s.dur));
+  const sum = (pred) => SPANS.filter(pred).reduce((acc, s) => acc + s.dur, 0);
+  const llm = sum((s) => s.kind === 'llm');
+  const tools = sum((s) => s.kind === 'tool' || s.kind === 'mcp');
+  const approval = sum((s) => s.kind === 'approval');
+  const failed = SPANS.filter((s) => s.status === 'failed').length;
+  const peak = maxConcurrency(SPANS);
+  $('#inspStats').innerHTML = `
+    <div class="stat"><span class="lbl">总耗时</span><b>${fmtDur(total)}</b></div>
+    <div class="stat"><span class="lbl">LLM</span><b>${fmtDur(llm)}</b></div>
+    <div class="stat"><span class="lbl">工具 / MCP</span><b>${fmtDur(tools)}</b></div>
+    <div class="stat"><span class="lbl">审批等待</span><b class="is-warn">${fmtDur(approval)}</b></div>
+    <div class="stat"><span class="lbl">失败</span><b class="${failed ? 'is-failed' : ''}">${failed}</b></div>
+    <div class="stat"><span class="lbl">峰值并发</span><b>${peak}</b></div>`;
+  $('#cntAll').textContent = SPANS.length;
+  $('#cntTool').textContent = SPANS.filter((s) => s.kind === 'tool' || s.kind === 'mcp').length;
+  $('#cntFailed').textContent = failed;
+  $('#cntSlow').textContent = SPANS.filter(isSlow).length;
+}
+
+function netRowHtml(s) {
+  const slow = isSlow(s);
+  const failed = s.status === 'failed';
+  const stCls = failed ? 'failed' : s.status === 'running' ? 'warn' : 'ok';
+  const stIcon = failed ? 'alert' : s.status === 'running' ? 'loader' : 'check';
+  return `<div class="net-row${s.id === state.selectedId ? ' selected' : ''}${failed ? ' is-failed' : ''}" data-id="${s.id}">
+    <span class="st ${stCls}">${svg(stIcon)}</span>
+    <span class="cell-name"><span class="kind-dot k-${s.kind}" title="${kindLabel(s.kind)}"></span><span class="name">${esc(s.name)}</span></span>
+    <span class="cell-target">${targetHtml(s)}</span>
+    <span class="cell-dur${slow ? ' is-slow' : ''}">${fmtDur(s.dur)}</span>
+    <span class="cell-size">${esc(s.size || '—')}</span>
+    <span class="wf"><span class="wf-bar k-${s.kind}${failed ? ' is-failed' : ''}" style="left:${pct(s.start)}%;width:${Math.max(1.4, pct(s.dur))}%" title="+${s.start.toFixed(2)}s · ${fmtDur(s.dur)}"></span></span>
+  </div>`;
+}
+function renderList() {
+  const list = filteredSpans();
+  const el = $('#netList');
+  const top = el.scrollTop;
+  el.innerHTML = list.length
+    ? list.map(netRowHtml).join('')
+    : '<div style="padding:24px;text-align:center;color:var(--muted-2);font-size:11px">没有匹配的记录</div>';
+  el.scrollTop = top;
+}
+
+function renderDetail() {
+  const s = SPANS.find((x) => x.id === state.selectedId);
+  const el = $('#detail');
+  if (!s) {
+    el.innerHTML = '<div class="detail-empty">选择一条记录查看参数、结果与耗时拆解</div>';
+    return;
+  }
+  const tab = state.detailTab;
+  const tabBtn = (key, label) => `<button type="button" class="${tab === key ? 'on' : ''}" data-tab="${key}">${label}</button>`;
+  let body = '';
+  if (tab === 'overview') {
+    const phases = s.phases || [];
+    const max = Math.max(1, ...phases.map((p) => p.ms));
+    body = `<div class="detail-grid">
+        <div class="dstat"><span>类型</span><b>${kindLabel(s.kind)}</b></div>
+        <div class="dstat"><span>开始</span><b>+${s.start.toFixed(2)} s</b></div>
+        <div class="dstat"><span>耗时</span><b>${fmtDur(s.dur)}</b></div>
+        <div class="dstat"><span>状态</span><b class="${s.status === 'failed' ? 'is-failed' : ''}">${s.status === 'failed' ? 'failed' : 'completed'}</b></div>
+      </div>
+      <div class="section-title">耗时拆解</div>
+      ${phases.length ? phases.map((p) => `<div class="phase">
+        <span class="pl">${esc(p.label)}</span>
+        <div class="pbar"><i class="tone-${p.tone || 'mint'}" style="width:${Math.max(2, (p.ms / max) * 100)}%"></i></div>
+        <span class="pv">${fmtMs(p.ms)}</span>
+      </div>`).join('') : '<div style="color:var(--muted-2);font-size:10px">无阶段数据</div>'}
+      <div class="section-title" style="margin-top:10px">附加信息</div>
+      <div class="detail-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <div class="dstat"><span>结束</span><b>+${(s.start + s.dur).toFixed(2)} s</b></div>
+        <div class="dstat"><span>大小 / 用量</span><b>${esc(s.size || '—')}</b></div>
+      </div>`;
+  } else if (tab === 'args') {
+    body = `<div class="code-wrap">
+      <div class="code-head"><span>请求参数</span><span>${esc(kindLabel(s.kind))} · ${esc(s.name)}</span></div>
+      <pre>${esc(s.args || '（无参数）')}</pre>
+    </div>`;
+  } else {
+    body = `<div class="code-wrap">
+      <div class="code-head"><span>结果</span><span>${s.status === 'failed' ? '失败' : '成功'} · ${esc(s.size || '—')}</span></div>
+      <pre class="${s.status === 'failed' ? 'is-error' : ''}">${esc(s.result || '（无结果）')}</pre>
+    </div>`;
+  }
+  el.innerHTML = `<div class="detail-head">
+      <span class="kind-dot k-${s.kind}"></span>
+      <strong>${esc(s.name)}</strong>
+      <span class="detail-target" title="${esc(s.target)}">${esc(s.target)}</span>
+      <span class="spacer"></span>
+      <div class="detail-tabs">${tabBtn('overview', '概览')}${tabBtn('args', '参数')}${tabBtn('result', '结果')}</div>
+      <button class="icon-btn sm" data-copy title="复制当前内容">${svg('copy')}</button>
+    </div>
+    <div class="detail-body">${body}</div>`;
+}
+
+function syncSelection(list) {
+  if (!list.length) {
+    state.selectedId = null;
+    return;
+  }
+  if (!list.some((s) => s.id === state.selectedId)) {
+    state.selectedId = list[0].id;
+    state.detailTab = 'overview';
+  }
+}
+function selectSpan(id) {
+  if (!id || id === state.selectedId) return;
+  state.selectedId = id;
+  state.detailTab = 'overview';
+  renderList();
+  renderDetail();
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1400);
+}
+
+function setDock(dock) {
+  state.dock = dock === 'bottom' ? 'bottom' : 'right';
+  const bottom = state.dock === 'bottom';
+  $('#workspace').classList.toggle('dock-bottom', bottom);
+  $$('[data-dock]').forEach((btn) => {
+    const on = btn.dataset.dock === state.dock;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  const inspector = $('#inspector');
+  const resizer = $('#resizer');
+  inspector.style.width = '';
+  inspector.style.height = '';
+  if (bottom) {
+    if (state.bottomHeight) inspector.style.height = state.bottomHeight + 'px';
+    resizer.setAttribute('aria-orientation', 'horizontal');
+    resizer.setAttribute('aria-label', '拖拽调整 Inspector 高度');
+  } else {
+    if (state.rightWidth) inspector.style.width = state.rightWidth + 'px';
+    resizer.setAttribute('aria-orientation', 'vertical');
+    resizer.setAttribute('aria-label', '拖拽调整 Inspector 宽度');
+  }
+}
+function setInspector(open) {
+  state.inspectorOpen = open;
+  $('#frame').classList.toggle('inspector-closed', !open);
+  $('#inspToggle').classList.toggle('on', open);
+  $('#inspToggle').setAttribute('aria-pressed', String(open));
+  $('#protoToggleInsp').textContent = open ? '关闭 Inspector' : '打开 Inspector';
+}
+
+/* ---------- 静态图标替换 ---------- */
+$$('[data-lucide]').forEach((el) => {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = svg(el.dataset.lucide, el.className || '');
+  const node = tpl.content.firstElementChild;
+  if (node) el.replaceWith(node);
+});
+
+/* ---------- 事件 ---------- */
+$('#filterBar').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-filter]');
+  if (!btn) return;
+  state.filter = btn.dataset.filter;
+  $$('#filterBar .fchip').forEach((x) => x.classList.toggle('on', x === btn));
+  const list = filteredSpans();
+  syncSelection(list);
+  renderList();
+  renderDetail();
+});
+$('#searchInput').addEventListener('input', (e) => {
+  state.q = e.target.value;
+  const list = filteredSpans();
+  syncSelection(list);
+  renderList();
+  renderDetail();
+});
+$('#netList').addEventListener('click', (e) => {
+  const row = e.target.closest('.net-row');
+  if (row) selectSpan(row.dataset.id);
+});
+$('#detail').addEventListener('click', (e) => {
+  const tab = e.target.closest('[data-tab]');
+  if (tab) {
+    state.detailTab = tab.dataset.tab;
+    renderDetail();
+    return;
+  }
+  const copy = e.target.closest('[data-copy]');
+  if (copy) {
+    const s = SPANS.find((x) => x.id === state.selectedId);
+    if (!s) return;
+    const text = state.detailTab === 'args'
+      ? (s.args || '')
+      : state.detailTab === 'result'
+        ? (s.result || '')
+        : `${s.name} · ${s.target} · ${fmtDur(s.dur)}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast('已复制'), () => toast('复制失败'));
+    } else {
+      toast('当前环境不支持剪贴板');
+    }
+  }
+});
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-dock]');
+  if (btn) setDock(btn.dataset.dock);
+});
+/* ---------- 分隔把柄拖拽 ---------- */
+(function initResizer() {
+  const resizer = $('#resizer');
+  const inspector = $('#inspector');
+  const workspace = $('#workspace');
+  let drag = null;
+
+  const MIN_RIGHT = 360;
+  const MIN_CHAT = 280;
+  const MIN_BOTTOM = 230;
+  const MIN_TOP = 200;
+
+  function clamp(v, min, max) {
+    return Math.min(max, Math.max(min, v));
+  }
+  function applyWidth(width) {
+    const ws = workspace.getBoundingClientRect();
+    const max = Math.max(MIN_RIGHT, ws.width - MIN_CHAT - 6);
+    const next = clamp(width, MIN_RIGHT, max);
+    state.rightWidth = next;
+    inspector.style.width = next + 'px';
+  }
+  function applyHeight(height) {
+    const ws = workspace.getBoundingClientRect();
+    const max = Math.max(MIN_BOTTOM, ws.height - MIN_TOP - 6);
+    const next = clamp(height, MIN_BOTTOM, max);
+    state.bottomHeight = next;
+    inspector.style.height = next + 'px';
+  }
+
+  resizer.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const rect = inspector.getBoundingClientRect();
+    drag = {
+      id: e.pointerId,
+      dock: state.dock,
+      x: e.clientX,
+      y: e.clientY,
+      w: rect.width,
+      h: rect.height,
+    };
+    resizer.setPointerCapture(e.pointerId);
+    resizer.classList.add('dragging');
+    document.body.classList.add('is-resizing', state.dock === 'bottom' ? 'resizing-row' : 'resizing-col');
+    e.preventDefault();
+  });
+  resizer.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (drag.dock === 'right') applyWidth(drag.w - (e.clientX - drag.x));
+    else applyHeight(drag.h - (e.clientY - drag.y));
+  });
+  function endDrag(e) {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    try { resizer.releasePointerCapture(drag.id); } catch { /* ignore */ }
+    resizer.classList.remove('dragging');
+    document.body.classList.remove('is-resizing', 'resizing-col', 'resizing-row');
+    drag = null;
+  }
+  resizer.addEventListener('pointerup', endDrag);
+  resizer.addEventListener('pointercancel', endDrag);
+
+  // 键盘可访问：方向键调整 16px
+  resizer.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    const current = state.dock === 'bottom'
+      ? inspector.getBoundingClientRect().height
+      : inspector.getBoundingClientRect().width;
+    if (state.dock === 'bottom') {
+      if (e.key === 'ArrowUp') { applyHeight(current + 16); e.preventDefault(); }
+      if (e.key === 'ArrowDown') { applyHeight(current - 16); e.preventDefault(); }
+    } else {
+      if (e.key === 'ArrowLeft') { applyWidth(current + 16); e.preventDefault(); }
+      if (e.key === 'ArrowRight') { applyWidth(current - 16); e.preventDefault(); }
+    }
+  });
+
+  // 双击恢复默认尺寸
+  resizer.addEventListener('dblclick', () => {
+    if (state.dock === 'bottom') {
+      state.bottomHeight = null;
+      inspector.style.height = '';
+    } else {
+      state.rightWidth = null;
+      inspector.style.width = '';
+    }
+  });
+})();
+
+$('#inspToggle').addEventListener('click', () => setInspector(!state.inspectorOpen));
+$('#inspClose').addEventListener('click', () => setInspector(false));
+$('#protoToggleInsp').addEventListener('click', () => setInspector(!state.inspectorOpen));
+$('#themeBtn').addEventListener('click', () => {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+  $('#themeBtn').innerHTML = `${svg(dark ? 'moon' : 'sun')}<span>${dark ? '深色' : '浅色'}</span>`;
+});
+let sidebarCollapsed = false;
+$('#sidebarToggle').addEventListener('click', () => {
+  sidebarCollapsed = !sidebarCollapsed;
+  $('#frame').classList.toggle('sidebar-collapsed', sidebarCollapsed);
+  $('#sidebarToggle').innerHTML = svg(sidebarCollapsed ? 'panelLeftOpen' : 'panelLeftClose');
+});
+
+/* ---------- 初始化 ---------- */
+renderStats();
+renderList();
+renderDetail();
+setDock('right');
+</script>
+</body>
+</html>
