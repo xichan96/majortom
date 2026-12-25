@@ -348,7 +348,7 @@ func TestToolCallLoopAndPlanModeStop(t *testing.T) {
 	if st == nil || len(st.Steps) != 2 || st.Status != "executing" {
 		t.Fatalf("unexpected goal: %+v", st)
 	}
-	foundPlan, foundFinal, foundToolResult := false, false, false
+	foundPlan, foundFinal, foundToolResult, foundToolInput := false, false, false, false
 	for _, ev := range events {
 		switch ev.Type {
 		case "plan":
@@ -359,11 +359,19 @@ func TestToolCallLoopAndPlanModeStop(t *testing.T) {
 			if strings.Contains(ev.Content, "Plan updated") {
 				foundFinal = true
 			}
+		case "tool_call":
+			// The web console renders tool args, so tool_call must carry the raw arguments JSON.
+			if ev.ToolName == "update_plan" && strings.Contains(ev.ToolInput, "investigate disk") {
+				foundToolInput = true
+			}
 		case "tool_result":
 			if ev.ToolName == "update_plan" && ev.Summary != "" {
 				foundToolResult = true
 			}
 		}
+	}
+	if !foundToolInput {
+		t.Fatalf("tool_call event missing ToolInput: %+v", events)
 	}
 	if !foundPlan || !foundFinal || !foundToolResult {
 		t.Fatalf("missing events: plan=%v final=%v toolResult=%v events=%+v", foundPlan, foundFinal, foundToolResult, events)

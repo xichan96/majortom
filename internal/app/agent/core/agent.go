@@ -325,7 +325,7 @@ func (a *Agent) handleEvent(ctx context.Context, rt *Runtime, sess *cortexsessio
 		if tr := rt.currentTurn(); tr != nil {
 			tr.NoteToolCall(ev.ToolCallID, ev.ToolName, now)
 		}
-		a.emit(Event{Type: "tool_call", ToolCallID: ev.ToolCallID, ToolName: ev.ToolName, Summary: summary})
+		a.emit(Event{Type: "tool_call", ToolCallID: ev.ToolCallID, ToolName: ev.ToolName, Summary: summary, ToolInput: toolArgsForUI(ev.ToolInput)})
 		rt.writeSessionLog("tool call", summary)
 	case cortexsession.EventTypeToolResult:
 		content := formatToolOutput(ev.ToolOutput)

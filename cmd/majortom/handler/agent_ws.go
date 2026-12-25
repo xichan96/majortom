@@ -404,6 +404,10 @@ func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, 
 			"tool_call_id": ev.ToolCallID, "tool_name": ev.ToolName,
 			"summary": ev.Summary, "is_error": ev.IsError,
 		}
+		if ev.ToolInput != "" {
+			// 原始参数 JSON：网页控制台按工具做可读摘要；TUI 不消费这个字段。
+			msg["args"] = ev.ToolInput
+		}
 		if ev.Type == "plan" && rt.Goal != nil {
 			msg["goal"] = rt.Goal.Snapshot()
 		}
