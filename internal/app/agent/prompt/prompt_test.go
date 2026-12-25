@@ -7,7 +7,7 @@ import (
 
 func TestPromptIsGenericAndDelegatesToolRules(t *testing.T) {
 	p := Build("")
-	for _, want := range []string{"# 效率规则", "# 调研与防发散", "# 通用行为", "只读完成任务必需的文件", "codegraph"} {
+	for _, want := range []string{"# Efficiency rules", "# Research and anti-drift", "# General behavior", "Read only the files required for the task", "codegraph"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt missing %q", want)
 		}

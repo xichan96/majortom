@@ -364,7 +364,7 @@ func (rt *Runtime) installSubagents(f sessionfactory.Factory) {
 			return store.WithSessionID(rt.baseContext(), rt.ActiveSessionID())
 		},
 		ToolName:  subagentDelegateToolName,
-		ExtraHint: prompt.SubagentHint,
+		ExtraHint: prompt.SubagentHint(),
 	})
 	if err != nil {
 		return
