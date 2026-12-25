@@ -134,13 +134,18 @@ func SessionExists(root, id string) bool {
 	return err == nil
 }
 
+// sessionPreview builds the one-line preview shown in the session list. Expanded skill
+// prompts (`<skill name="x">…`) are folded back to `/<name> <request>` so the list shows what
+// the user asked for instead of the skill body (or a bare "(skill invocation)").
 func sessionPreview(content string) string {
 	content = strings.TrimSpace(content)
-	if strings.Contains(content, "<skill name=") {
-		if idx := strings.Index(content, "User request: "); idx >= 0 {
-			content = strings.TrimSpace(content[idx+len("User request: "):])
-		} else {
-			content = "(skill invocation)"
+	if text, ok := inputEnvelopeText(content); ok {
+		content = text
+	}
+	if name, request, ok := splitSkillPrompt(content); ok {
+		content = "/" + name
+		if request != "" {
+			content += " " + request
 		}
 	}
 	content = strings.Join(strings.Fields(content), " ")
@@ -149,6 +154,67 @@ func sessionPreview(content string) string {
 		content = string(r[:60]) + "…"
 	}
 	return content
+}
+
+// inputEnvelopeText unwraps the `Input: {...}` envelope cortex's memory adapter writes for
+// messages that carry structured parts (text + images). Without unwrapping, the session list
+// preview shows raw JSON (or just the truncated blob) instead of what the user typed.
+func inputEnvelopeText(content string) (string, bool) {
+	const prefix = "Input: "
+	if !strings.HasPrefix(content, prefix) {
+		return "", false
+	}
+	var env struct {
+		Input string `json:"input"`
+		Parts []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"parts"`
+	}
+	if json.Unmarshal([]byte(strings.TrimPrefix(content, prefix)), &env) != nil {
+		return "", false
+	}
+	parts := make([]string, 0, len(env.Parts)+1)
+	for _, p := range env.Parts {
+		if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
+			parts = append(parts, p.Text)
+		}
+	}
+	if strings.TrimSpace(env.Input) != "" {
+		parts = append(parts, env.Input)
+	}
+	if len(parts) == 0 {
+		// 只有图片的消息：别把整段 base64 JSON 当预览。
+		if strings.Contains(content, `"image_data"`) {
+			return "[图片]", true
+		}
+		return "", false
+	}
+	return strings.Join(parts, " "), true
+}
+
+// splitSkillPrompt extracts the skill name and the trailing user request from an expanded
+// skill prompt. The request trailer exists in two spellings (English and older Chinese prompts);
+// the last occurrence wins so sample text inside the skill body is not mistaken for it.
+func splitSkillPrompt(content string) (name, request string, ok bool) {
+	const marker = `<skill name="`
+	idx := strings.Index(content, marker)
+	if idx < 0 {
+		return "", "", false
+	}
+	rest := content[idx+len(marker):]
+	end := strings.Index(rest, `"`)
+	if end <= 0 {
+		return "", "", false
+	}
+	name = rest[:end]
+	for _, req := range []string{"User request: ", "用户请求："} {
+		if at := strings.LastIndex(content, req); at >= 0 {
+			request = strings.TrimSpace(content[at+len(req):])
+			break
+		}
+	}
+	return name, request, true
 }
 
 // ListSessions lists recent sessions (newest update first).
