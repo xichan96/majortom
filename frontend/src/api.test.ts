@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSession, deleteSession, fetchHistory, fetchSessions, renameSession, sortSessionsByUpdated } from './api'
+import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSessionTraces, renameSession, sortSessionsByUpdated } from './api'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -143,5 +143,74 @@ describe('renameSession', () => {
   it('surfaces the server error message', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ error: 'session not found: x' }, 404)))
     await expect(renameSession('x', '新名字')).rejects.toThrow('session not found: x')
+  })
+})
+
+describe('fetchSessionTraces', () => {
+  const traceBody = {
+    session_id: 's-1',
+    capture_enabled: true,
+    available: true,
+    scan_truncated: false,
+    turns: [
+      {
+        turn_id: '8f4c2a1b9d3e4f60a1b2c3d4e5f60718',
+        turn: 3,
+        started_at_us: 1766660000000000,
+        ended_at_us: 1766660030700000,
+        status: 'ok',
+        complete: true,
+        ongoing: false,
+        summary: { wall_us: 30700000, llm_us: 17000000, tool_exec_us: 4750000, tool_max_concurrent: 2, approval_us: 1400000, mcp_us: 1870000 },
+        spans: [
+          { schema: 2, ts_us: 1766660000000000, kind: 'llm', turn_id: '8f4c2a1b9d3e4f60a1b2c3d4e5f60718', dur_us: 3800000, first_us: 620000, status: 'ok', attrs: { iteration: 1 } },
+        ],
+      },
+    ],
+  }
+
+  it('requests the traces endpoint with the limit and returns the payload', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(traceBody))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await fetchSessionTraces('s-1')
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/sessions/s-1/traces?limit=10')
+    expect(got).toEqual(traceBody)
+  })
+
+  it('encodes the session id and honours a custom limit', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(traceBody))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchSessionTraces('a/b c', 3)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/sessions/a%2Fb%20c/traces?limit=3')
+  })
+
+  it('keeps capture_enabled=false with historical turns available', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(jsonResponse({ ...traceBody, capture_enabled: false, available: true })),
+    )
+    const got = await fetchSessionTraces('s-1')
+    expect(got.capture_enabled).toBe(false)
+    expect(got.available).toBe(true)
+    expect(got.turns).toHaveLength(1)
+  })
+
+  it('normalises a missing turns array to empty', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ session_id: 's-1' })))
+    const got = await fetchSessionTraces('s-1')
+    expect(got).toEqual({
+      session_id: 's-1',
+      capture_enabled: false,
+      available: false,
+      scan_truncated: false,
+      turns: [],
+    })
+  })
+
+  it('surfaces the server error message on 404', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ error: 'session not found: x' }, 404)))
+    await expect(fetchSessionTraces('x')).rejects.toThrow('session not found: x')
   })
 })

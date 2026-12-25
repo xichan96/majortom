@@ -1,6 +1,7 @@
 import type {
   RawMsg, RoleDraft, SessionMeta, SettingsSaveResponse, SettingsSnapshot,
 } from './types'
+import type { SessionTrace } from './inspector/types'
 
 function normSession(s: SessionMeta): SessionMeta {
   return {
@@ -48,8 +49,27 @@ export async function fetchHistory(id: string): Promise<{ messages: RawMsg[] }> 
   return { messages: (j.messages || j.Messages || []) as RawMsg[] }
 }
 
-/** 删除一条会话记录（持久化历史与 Markdown 日志）。 */
-export async function deleteSession(id: string): Promise<void> {
+/**
+ * 拉取会话最近若干回合的 trace（`GET /api/sessions/:id/traces?limit=N`）。
+ *
+ * 响应契约见 docs/internals/inspector.md §4.2：`capture_enabled` 与 `available`
+ * 分开返回——关闭采集但存在历史数据时仍返回 `turns`。
+ */
+export async function fetchSessionTraces(id: string, limit = 10): Promise<SessionTrace> {
+  const r = await fetch(
+    `/api/sessions/${encodeURIComponent(id)}/traces?limit=${encodeURIComponent(String(limit))}`,
+  )
+  const j = await jsonOrThrow<Partial<SessionTrace>>(r, '加载调用轨迹失败')
+  return {
+    session_id: j?.session_id || id,
+    capture_enabled: Boolean(j?.capture_enabled),
+    available: Boolean(j?.available),
+    scan_truncated: Boolean(j?.scan_truncated),
+    turns: Array.isArray(j?.turns) ? j.turns : [],
+  }
+}
+
+/** 删除一条会话记录（持久化历史与 Markdown 日志）。 */export async function deleteSession(id: string): Promise<void> {
   const r = await fetch('/api/sessions/' + encodeURIComponent(id), { method: 'DELETE' })
   await jsonOrThrow<{ deleted?: string }>(r, '删除会话失败')
 }

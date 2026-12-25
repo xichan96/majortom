@@ -77,3 +77,70 @@ describe('mapHistory: 历史回放', () => {
     expect(items.map((it) => it.kind)).toEqual(['user', 'assistant'])
   })
 })
+
+describe('mapHistory: turn_id 关联', () => {
+  const turnA = '8f4c2a1b9d3e4f60a1b2c3d4e5f60718'
+  const turnB = 'ffffffffffffffffffffffffffffffff'
+
+  it('keeps turnId on tool items from RawMsg.turn_id', () => {
+    const items = mapHistory([
+      { Role: 'user', Content: '跑一下', turn_id: turnA },
+      {
+        Role: 'assistant',
+        Content: '好了',
+        turn_id: turnA,
+        ToolCalls: [{ ID: 't1', Name: 'Bash', Arguments: { command: 'ls' } }],
+      },
+      { Role: 'tool', ToolCallID: 't1', ToolName: 'Bash', Content: 'ok', turn_id: turnA },
+    ])
+    const tool = items.find((it) => it.kind === 'tool')
+    expect(tool).toMatchObject({ kind: 'tool', id: 't1', turnId: turnA })
+  })
+
+  it('keeps the tool_call turn id when the result message has none', () => {
+    const items = mapHistory([
+      {
+        Role: 'assistant',
+        Content: '',
+        turn_id: turnA,
+        ToolCalls: [{ ID: 't1', Name: 'Read', Arguments: { file_path: 'a.go' } }],
+      },
+      { Role: 'tool', ToolCallID: 't1', ToolName: 'Read', Content: 'package a' },
+    ])
+    expect(items[0]).toMatchObject({ kind: 'tool', turnId: turnA })
+  })
+
+  it('does not guess a turn id for legacy history', () => {
+    const items = mapHistory([
+      {
+        Role: 'assistant',
+        Content: '旧回复',
+        ToolCalls: [{ ID: 't1', Name: 'Bash', Arguments: { command: 'ls' } }],
+      },
+      { Role: 'tool', ToolCallID: 't1', ToolName: 'Bash', Content: 'ok' },
+    ])
+    expect(items[0]).toMatchObject({ kind: 'tool' })
+    expect((items[0] as { turnId?: string }).turnId).toBeUndefined()
+  })
+
+  it('keeps the same call_id from different turns separate', () => {
+    const items = mapHistory([
+      {
+        Role: 'assistant',
+        Content: '',
+        turn_id: turnA,
+        ToolCalls: [{ ID: 'call_1', Name: 'Read', Arguments: { file_path: 'a.go' } }],
+      },
+      { Role: 'tool', ToolCallID: 'call_1', ToolName: 'Read', Content: 'A', turn_id: turnA },
+      {
+        Role: 'assistant',
+        Content: '',
+        turn_id: turnB,
+        ToolCalls: [{ ID: 'call_1', Name: 'Read', Arguments: { file_path: 'b.go' } }],
+      },
+      { Role: 'tool', ToolCallID: 'call_1', ToolName: 'Read', Content: 'B', turn_id: turnB },
+    ])
+    const tools = items.filter((it) => it.kind === 'tool')
+    expect(tools.map((t) => (t as { turnId?: string }).turnId)).toEqual([turnA, turnB])
+  })
+})

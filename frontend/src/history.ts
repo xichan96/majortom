@@ -63,6 +63,8 @@ export function mapHistory(raw: RawMsg[]): Item[] {
   for (const m of raw) {
     const role = m.Role || m.role || ''
     const content = m.Content ?? m.content ?? ''
+    // 回合标识：新写入的消息带 turn_id；旧会话历史没有，不猜测归属。
+    const turnId = m.TurnID || m.turn_id || undefined
     if (role === 'user') {
       const parsed = parseInputEnvelope(content)
       // 技能调用落库的是展开后的整段提示词；回放时还原成 /技能名 任务。
@@ -80,14 +82,14 @@ export function mapHistory(raw: RawMsg[]): Item[] {
         const id = tc.ID || uid()
         const args = typeof tc.Arguments === 'string' ? tc.Arguments : JSON.stringify(tc.Arguments || {})
         toolIndex.set(id, out.length)
-        out.push({ kind: 'tool', id, name: tc.Name || 'tool', args, status: 'completed' })
+        out.push({ kind: 'tool', id, name: tc.Name || 'tool', args, status: 'completed', turnId })
       }
       if (content) out.push({ kind: 'assistant', id: uid(), content })
     } else if (role === 'tool') {
       const id = m.ToolCallID || ''
       const idx = toolIndex.get(id)
       if (idx !== undefined && out[idx]?.kind === 'tool') {
-        const prev = out[idx] as { name?: string; args?: string; summary?: string }
+        const prev = out[idx] as { name?: string; args?: string; summary?: string; turnId?: string }
         out[idx] = {
           kind: 'tool', id,
           name: m.ToolName || prev.name || 'tool',
@@ -95,9 +97,11 @@ export function mapHistory(raw: RawMsg[]): Item[] {
           summary: prev.summary,
           content,
           status: m.IsError ? 'failed' : 'completed',
+          // 结果消息的 turn_id 优先，其次沿用 tool_call 那条消息的回合标识
+          turnId: turnId || prev.turnId,
         }
       } else {
-        out.push({ kind: 'tool', id: id || uid(), name: m.ToolName || 'tool', summary: '', content, status: m.IsError ? 'failed' : 'completed' })
+        out.push({ kind: 'tool', id: id || uid(), name: m.ToolName || 'tool', summary: '', content, status: m.IsError ? 'failed' : 'completed', turnId })
       }
     }
   }

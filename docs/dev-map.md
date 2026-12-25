@@ -48,6 +48,7 @@ too), and per-module repo cruft
 |---|---|
 | an HTTP route | `cmd/majortom/router/router.go`, the handler in `cmd/majortom/handler/`, `README.md` route list, and a test in `cmd/majortom/router/router_test.go` |
 | a WS message type | `cmd/majortom/handler/agent_ws.go`, `frontend/src/types.ts`, the handler in `frontend/src/App.tsx`, and `tui/remote.go` |
+| a trace / Inspector message (`trace`, `turn_started`, `trace_subscribed`) | `frontend/src/inspector/types.ts`, `frontend/src/inspector/useInspector.ts`, the handler in `frontend/src/App.tsx`, and the contract in `docs/internals/inspector.md` §4.3 |
 | the `event` payload (`tool_call` args, …) | `internal/app/agent/core/types.go` (`Event`), `cmd/majortom/handler/agent_ws.go`, `frontend/src/types.ts`, `tui/remote.go` |
 | a config key | `internal/app/agent/config*.go`, the sample in `majortom init` (`cmd/majortom/run/local.go` usage text), `README.md` |
 | a project-level config file | its loader in `internal/config/` (`.mjt/` files), the trust gate in `internal/app/agent/core/` (`mcpServerConfigs`), `README.md` |
