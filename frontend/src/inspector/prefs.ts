@@ -42,7 +42,7 @@ export interface InspectorPrefs {
 
 export const DEFAULT_PREFS: InspectorPrefs = {
   open: false,
-  dock: 'right',
+  dock: 'bottom',
   rightWidth: null,
   bottomHeight: null,
 }
@@ -90,7 +90,7 @@ export function parsePrefs(raw: {
   bottomHeight?: string | null
 }): InspectorPrefs {
   const open = raw.open === '1' || raw.open === 'true'
-  const dock: Dock = raw.dock === 'bottom' ? 'bottom' : 'right'
+  const dock: Dock = raw.dock === 'right' ? 'right' : 'bottom'
   const rightWidth = parseSize(raw.rightWidth)
   const bottomHeight = parseSize(raw.bottomHeight)
   return { open, dock, rightWidth, bottomHeight }
@@ -109,7 +109,7 @@ function parseSize(value: string | null | undefined): number | null {
 export function serializePrefs(prefs: InspectorPrefs): Record<string, string> {
   const out: Record<string, string> = {
     [PREFS_KEYS.open]: prefs.open ? '1' : '0',
-    [PREFS_KEYS.dock]: prefs.dock === 'bottom' ? 'bottom' : 'right',
+    [PREFS_KEYS.dock]: prefs.dock === 'right' ? 'right' : 'bottom',
   }
   if (prefs.rightWidth !== null && Number.isFinite(prefs.rightWidth)) {
     out[PREFS_KEYS.rightWidth] = String(Math.round(prefs.rightWidth))

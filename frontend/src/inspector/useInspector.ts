@@ -189,11 +189,11 @@ export interface UseInspectorResult {
   pushLive: (row: LiveRow) => void
   /** 用会话历史刷新工具索引（含 turn_id 关联）。 */
   refreshToolIndex: () => Promise<ToolIndex>
-  /** 可切换的回合列表（最新在前，包含进行中的实时回合）。 */
+  /** 回合列表（最新在前，包含进行中的实时回合）。 */
   turns: TurnMeta[]
-  /** 当前展示的回合 id。 */
+  /** 当前展示的回合 id（仅用于兼容旧调用；列表默认展示所有回合）。 */
   selectedTurnId: string
-  /** 切换查看的回合。 */
+  /** 切换查看的回合（仅用于兼容旧调用）。 */
   selectTurn: (turnId: string) => void
 }
 
@@ -552,14 +552,6 @@ export function useInspector(options: UseInspectorOptions): UseInspectorResult {
     () => (selectedHistoryTurn ? selectedHistoryTurn.spans ?? [] : state.spans),
     [selectedHistoryTurn, state.spans],
   )
-  const displayOpenSpans = useMemo(
-    () => (selectedHistoryTurn ? [] : state.openSpans),
-    [selectedHistoryTurn, state.openSpans],
-  )
-  const displayLive = useMemo(
-    () => (selectedHistoryTurn ? [] : state.live),
-    [selectedHistoryTurn, state.live],
-  )
 
   const viewState = useMemo<InspectorState>(() => {
     if (!selectedHistoryTurn) return state
@@ -573,16 +565,24 @@ export function useInspector(options: UseInspectorOptions): UseInspectorResult {
     }
   }, [state, selectedHistoryTurn, effectiveSelectedId, displayMeta, displaySpans])
 
+  // 默认展示所有回合：把历史回合的 spans 与实时回合合并后一次性建模。
+  const allSpans = useMemo(() => {
+    const histSpans = historyTurns.flatMap((t) => t.spans ?? [])
+    return mergeSpans(state.spans, histSpans)
+  }, [historyTurns, state.spans])
+  const allOpenSpans = useMemo(() => state.openSpans, [state.openSpans])
+  const allLive = useMemo(() => state.live, [state.live])
+
   const model = useMemo(
     () =>
       buildInspectorModel({
-        turn: displayMeta,
-        spans: mergeSpans(displaySpans, displayOpenSpans),
-        live: displayLive,
+        turns,
+        spans: mergeSpans(allSpans, allOpenSpans),
+        live: allLive,
         toolIndex,
         nowMs: nowRef.current(),
       }),
-    [displayMeta, displaySpans, displayOpenSpans, displayLive, toolIndex],
+    [turns, allSpans, allOpenSpans, allLive, toolIndex],
   )
 
   return {

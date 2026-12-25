@@ -11,6 +11,8 @@ import type { InspectorRow } from './types'
 const row = (i: number): InspectorRow => ({
   id: `t:tool:c${i}`,
   turnId: 't',
+  turnLabel: 'T',
+  turnIndex: 0,
   kind: 'tool',
   name: 'Read',
   target: `file-${i}.go`,

@@ -7,13 +7,10 @@
  * 布局由 `.agent-content` 上的 class 驱动（`layout-*` / `dock-*` / `is-overlay` /
  * `is-sheet` / `detail-sheet`）；这里只负责内容与状态。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Activity,
   CircleAlert,
-  Download,
-  FileJson,
-  FileText,
   PanelBottom,
   PanelRight,
   Search,
@@ -25,15 +22,9 @@ import { InspectorList } from './InspectorList'
 import { FILTER_LABELS, filterCounts, filterInspectorRows } from './model'
 import { formatMs } from './format'
 import { bottomDetailMode, sheetMode, type LayoutMode } from './breakpoints'
-import {
-  buildInspectorExport,
-  downloadTextFile,
-  exportFilename,
-  inspectorExportJSON,
-  inspectorExportMarkdown,
-} from './export'
 import type { Dock, InspectorModel, InspectorState, TurnMeta } from './types'
 import type { InspectorFilter } from './model'
+import { usePanelDockDrag } from '../components/PanelDockDrag'
 
 export interface InspectorPanelProps {
   sessionId: string
@@ -44,7 +35,7 @@ export interface InspectorPanelProps {
   onDockChange: (dock: Dock) => void
   onClose: () => void
   onRetry: () => void
-  /** 可切换的回合列表（最新在前）；为空时退化为只显示当前回合 chip。 */
+  /** 回合列表（最新在前）；保留以兼容旧调用。 */
   turns?: TurnMeta[]
   selectedTurnId?: string
   onSelectTurn?: (turnId: string) => void
@@ -62,19 +53,6 @@ function statusChip(state: InspectorState, model: InspectorModel): { text: strin
   return { text: t('历史'), cls: 'chip' }
 }
 
-function turnLabel(turn: TurnMeta): string {
-  const base =
-    turn.turn !== undefined
-      ? `Turn ${turn.turn}`
-      : turn.turnId
-        ? `Turn ${turn.turnId.slice(0, 8)}`
-        : 'Turn'
-  if (turn.ongoing && !turn.complete) return `${base} · ${t('进行中')}`
-  if (turn.status === 'error') return `${base} · ${t('失败')}`
-  if (turn.status === 'cancelled') return `${base} · ${t('已中断')}`
-  return base
-}
-
 /** 空态文案（区分无数据 / 未开启采集 / 搜索无结果）。 */
 function emptyStateText(state: InspectorState, model: InspectorModel, filtered: boolean): string {
   if (state.error) return t('读取失败，请重试')
@@ -88,7 +66,6 @@ function emptyStateText(state: InspectorState, model: InspectorModel, filtered: 
 }
 
 export function InspectorPanel({
-  sessionId,
   model,
   state,
   dock,
@@ -96,48 +73,18 @@ export function InspectorPanel({
   onDockChange,
   onClose,
   onRetry,
-  turns = [],
-  selectedTurnId = '',
-  onSelectTurn,
 }: InspectorPanelProps) {
   const [filter, setFilter] = useState<InspectorFilter>('all')
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tab, setTab] = useState<DetailTab>('overview')
   const [sheetDetailOpen, setSheetDetailOpen] = useState(false)
-  const [exportOpen, setExportOpen] = useState(false)
-  const exportRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!exportOpen) return
-    const onPointerDown = (event: PointerEvent) => {
-      if (exportRef.current && !exportRef.current.contains(event.target as Node)) {
-        setExportOpen(false)
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setExportOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [exportOpen])
-
-  const canExport = Boolean(state.turnMeta || model.rows.length > 0 || state.spans.length > 0)
-  const runExport = (ext: 'json' | 'md') => {
-    const data = buildInspectorExport({ sessionId, state, model })
-    const content = ext === 'json' ? inspectorExportJSON(data) : inspectorExportMarkdown(data)
-    const filename = exportFilename(sessionId, state.turnMeta?.turn, ext)
-    downloadTextFile(
-      filename,
-      content,
-      ext === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8',
-    )
-    setExportOpen(false)
-  }
+  // 拖拽标题栏把整个面板在右侧 / 底部停靠之间换位（窄屏 sheet 不启用）。
+  const dockDrag = usePanelDockDrag({
+    dock,
+    enabled: !sheetMode(layout),
+    onDockChange,
+  })
 
   const counts = useMemo(() => filterCounts(model.rows), [model.rows])
   const rows = useMemo(
@@ -161,8 +108,7 @@ export function InspectorPanel({
     if (bottomDetailMode(layout) === 'sheet') setSheetDetailOpen(true)
   }
 
-  const turnOptions = turns.length > 0 ? turns : state.turnMeta ? [state.turnMeta] : []
-  const activeTurnId = selectedTurnId || state.turnMeta?.turnId || ''
+  const multiTurn = (model.turns?.length ?? 0) > 1
 
   const notices: string[] = []
   if (model.truncated) {
@@ -196,6 +142,7 @@ export function InspectorPanel({
       timelineTotalMs={model.timelineTotalMs}
       emptyText={emptyStateText(state, model, Boolean(query.trim()) || filter !== 'all')}
       notices={notices}
+      showTurn={multiTurn}
     />
   )
   const detailEl = (
@@ -209,59 +156,32 @@ export function InspectorPanel({
   )
 
   return (
-    <aside className="inspector" aria-label={t('工具调用检查器')}>
-      <div className="insp-head">
+    <aside
+      className={`inspector${dockDrag.dragging ? ' is-dragging' : ''}${dockDrag.dropDock ? ` drop-${dockDrag.dropDock}` : ''}`}
+      aria-label={t('工具调用检查器')}
+    >
+      <div
+        className="insp-head"
+        title={t('拖拽面板可切换停靠位置')}
+        onPointerDown={dockDrag.onPointerDown}
+        onPointerMove={dockDrag.onPointerMove}
+        onPointerUp={dockDrag.onPointerUp}
+        onPointerCancel={dockDrag.onPointerCancel}
+      >
         <div className="insp-head-row">
           <span className="insp-title">
             <Activity aria-hidden="true" />
             Inspector
           </span>
-          {turnOptions.length > 1 && onSelectTurn ? (
-            <select
-              className="insp-turn-select"
-              aria-label={t('选择回合')}
-              value={activeTurnId}
-              onChange={(e) => onSelectTurn(e.target.value)}
-            >
-              {turnOptions.map((turn) => (
-                <option key={turn.turnId} value={turn.turnId}>
-                  {turnLabel(turn)}
-                </option>
-              ))}
-            </select>
+          {multiTurn ? (
+            <span className="chip chip-mint">
+              {t('{n} 个回合', { n: model.turns?.length ?? 0 })}
+            </span>
           ) : (
-            state.turnMeta?.turn !== undefined && (
-              <span className="chip chip-mint">Turn {state.turnMeta.turn}</span>
-            )
+            state.turnMeta?.turn !== undefined && <span className="chip chip-mint">Turn {state.turnMeta.turn}</span>
           )}
           <span className={statusChip(state, model).cls}>{statusChip(state, model).text}</span>
           <span className="spacer" />
-          <div className="insp-export" ref={exportRef}>
-            <button
-              type="button"
-              className="icon-btn sm"
-              title={t('导出当前回合')}
-              aria-label={t('导出当前回合')}
-              aria-haspopup="menu"
-              aria-expanded={exportOpen}
-              disabled={!canExport}
-              onClick={() => setExportOpen((v) => !v)}
-            >
-              <Download />
-            </button>
-            {exportOpen && (
-              <div className="insp-export-menu" role="menu" aria-label={t('导出格式')}>
-                <button type="button" role="menuitem" onClick={() => runExport('json')}>
-                  <FileJson aria-hidden="true" />
-                  {t('导出 JSON')}
-                </button>
-                <button type="button" role="menuitem" onClick={() => runExport('md')}>
-                  <FileText aria-hidden="true" />
-                  {t('导出 Markdown')}
-                </button>
-              </div>
-            )}
-          </div>
           {!compact && (
             <div className="insp-dock-seg" role="group" aria-label={t('停靠位置')}>
               <button
@@ -295,19 +215,18 @@ export function InspectorPanel({
           >
             <X />
           </button>
+          <span className="spacer" />
         </div>
-        <div className="insp-sub">
-          {t('会话 {id} · 工具调用与 LLM 阶段时序', { id: sessionId || '—' })}
-        </div>
-      </div>
-
-      <div className="insp-stats">
-        {stats.map((s) => (
-          <div className="insp-stat" key={s.label}>
-            <span className="insp-stat-label">{s.label}</span>
-            <b className={s.cls}>{s.value}</b>
+        <div className="insp-head-row insp-head-row-sub">
+          <div className="insp-stats" role="group" aria-label={t('回合统计')}>
+            {stats.map((s) => (
+              <span className="insp-stat" key={s.label}>
+                <span className="insp-stat-label">{s.label}</span>
+                <b className={s.cls}>{s.value}</b>
+              </span>
+            ))}
           </div>
-        ))}
+        </div>
       </div>
 
       <div className="insp-toolbar">

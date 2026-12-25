@@ -487,11 +487,11 @@ describe('useInspector: 第二回合追踪', () => {
   })
 })
 
-describe('useInspector: 多回合切换', () => {
+describe('useInspector: 多回合合并展示', () => {
   const TURN_ID_2 = 'dddddddddddddddddddddddddddddddd'
   const T1 = T0 + 60_000_000
 
-  it('lists turns, switches to a historical turn, and keeps live updates separate', async () => {
+  it('merges all turns into one model and keeps live updates', async () => {
     const twoTurns = {
       session_id: 's-1',
       capture_enabled: true,
@@ -533,16 +533,15 @@ describe('useInspector: 多回合切换', () => {
     })
     await flush()
     expect(getHarness().result.turns.map((t) => t.turnId)).toEqual([TURN_ID_2, TURN_ID])
-    expect(getHarness().result.selectedTurnId).toBe(TURN_ID_2)
-    expect(getHarness().result.model.rows.some((r) => r.callId === 'call_2')).toBe(true)
+    // 默认展示所有回合：两个回合的行都在同一个模型里
+    expect(getHarness().result.model.rows.map((r) => r.callId).filter(Boolean).sort()).toEqual(['call_1', 'call_2'])
+    expect(getHarness().result.model.turns?.map((t) => t.turnId)).toEqual([TURN_ID, TURN_ID_2])
+    // 行带回合标签 / 配色索引
+    const row2 = getHarness().result.model.rows.find((r) => r.callId === 'call_2')
+    expect(row2?.turnLabel).toBe('T4')
+    expect(row2?.turnIndex).toBe(1)
 
-    act(() => getHarness().result.selectTurn(TURN_ID))
-    expect(getHarness().result.selectedTurnId).toBe(TURN_ID)
-    expect(getHarness().result.state.turnId).toBe(TURN_ID)
-    expect(getHarness().result.model.rows.some((r) => r.callId === 'call_1')).toBe(true)
-    expect(getHarness().result.model.rows.some((r) => r.callId === 'call_2')).toBe(false)
-
-    // A new live turn appears while the user is inspecting an older turn: keep the user's selection.
+    // 新的实时回合出现时也并入同一个模型
     act(() => {
       getHarness().result.handleTraceSubscribed({ type: 'trace_subscribed', epoch: 'e3', active_turn: null, open_spans: [] })
       getHarness().result.handleTraceMessage({
@@ -554,12 +553,8 @@ describe('useInspector: 多回合切换', () => {
         started_at_us: T1 + 10_000_000,
       } satisfies TraceMessage)
     })
-    expect(getHarness().result.selectedTurnId).toBe(TURN_ID)
     expect(getHarness().result.turns.map((t) => t.turnId)).toContain('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')
     expect(getHarness().result.model.rows.some((r) => r.callId === 'call_1')).toBe(true)
-
-    act(() => getHarness().result.selectTurn('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'))
-    expect(getHarness().result.selectedTurnId).toBe('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')
   })
 })
 

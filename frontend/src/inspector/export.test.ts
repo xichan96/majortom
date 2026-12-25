@@ -15,6 +15,8 @@ const T0 = 1_766_660_000_000_000
 const row = (over: Partial<InspectorRow> = {}): InspectorRow => ({
   id: `${TURN_ID}:tool:call_1`,
   turnId: TURN_ID,
+  turnLabel: 'T3',
+  turnIndex: 0,
   kind: 'tool',
   name: 'Read',
   target: 'internal/app/x.go',

@@ -286,6 +286,22 @@ describe('InspectorResizer: pointer drag', () => {
     act(() => { el.dispatchEvent(pointer('pointermove', 400)) })
     expect(onResize).not.toHaveBeenCalled()
   })
+
+  it('supports a custom CSS variable and label (workspace files panel)', () => {
+    const { el, onResize, target } = renderResizer({ cssVar: '--files-panel-size', label: '拖拽调整文件面板宽度' })
+    expect(el.getAttribute('aria-label')).toContain('文件面板')
+    act(() => { el.dispatchEvent(pointer('pointerdown', 500)) })
+    act(() => { el.dispatchEvent(pointer('pointermove', 460)) })
+    expect(target.style.getPropertyValue('--files-panel-size')).toBe('640px')
+    expect(target.style.getPropertyValue('--inspector-size')).toBe('')
+    act(() => { el.dispatchEvent(pointer('pointerup', 460)) })
+    expect(onResize).toHaveBeenLastCalledWith(640, true)
+    // 双击复位同样只清自己的变量
+    target.style.setProperty('--inspector-size', '600px')
+    act(() => { el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })) })
+    expect(target.style.getPropertyValue('--files-panel-size')).toBe('')
+    expect(target.style.getPropertyValue('--inspector-size')).toBe('600px')
+  })
 })
 
 // ---- useInspectorLayout ----
@@ -303,8 +319,8 @@ function LayoutHarness() {
       <button type="button" onClick={layout.toggleOpen}>
         toggle
       </button>
-      <button type="button" onClick={() => layout.setDock('bottom')}>
-        bottom
+      <button type="button" onClick={() => layout.setDock(layout.prefs.dock === 'bottom' ? 'right' : 'bottom')}>
+        flip
       </button>
       <button type="button" onClick={() => layout.setSize(700, true)}>
         size700
@@ -338,11 +354,14 @@ describe('useInspectorLayout: ResizeObserver 与断点', () => {
     expect(el.className).toContain('is-sheet')
   })
 
-  it('switches to the overlay class for right dock on medium', () => {
+  it('defaults to bottom dock and switches to the overlay class for right dock on medium', () => {
     act(() => root.render(<LayoutHarness />))
     const el = content()
+    expect(el.className).toContain('dock-bottom')
     setContainerSize(el, 800, 800)
     act(() => MockResizeObserver.instances.at(-1)!.trigger(800, 800))
+    expect(el.className).not.toContain('is-overlay')
+    act(() => (el.querySelectorAll('button')[1] as HTMLButtonElement).click())
     expect(el.className).toContain('is-overlay')
     act(() => (el.querySelectorAll('button')[1] as HTMLButtonElement).click())
     expect(el.className).toContain('dock-bottom')
@@ -357,6 +376,9 @@ describe('useInspectorLayout: ResizeObserver 与断点', () => {
 
     act(() => (el.querySelectorAll('button')[0] as HTMLButtonElement).click())
     expect(ls().getItem(PREFS_KEYS.open)).toBe('1')
+
+    act(() => (el.querySelectorAll('button')[1] as HTMLButtonElement).click())
+    expect(ls().getItem(PREFS_KEYS.dock)).toBe('right')
 
     act(() => (el.querySelectorAll('button')[2] as HTMLButtonElement).click())
     expect(ls().getItem(PREFS_KEYS.rightWidth)).toBe('700')

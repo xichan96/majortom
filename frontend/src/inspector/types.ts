@@ -116,6 +116,10 @@ export interface InspectorRow {
   /** `${turnId}:${kind}:${callId || iteration/ts}`，稳定 key。 */
   id: string
   turnId: string
+  /** 所属回合序号（缺失时用 turnId 前 8 位），用于列表按回合区分。 */
+  turnLabel: string
+  /** 回合配色索引，循环使用 6 种颜色。 */
+  turnIndex: number
   kind: 'llm' | 'tool' | 'approval' | 'mcp'
   name: string
   target: string
@@ -149,6 +153,8 @@ export interface InspectorModel {
   timelineTotalMs: number
   truncated: boolean
   legacy: boolean
+  /** 模型包含的回合（按 startedAtUs 升序；多回合时用于区分）。 */
+  turns?: TurnMeta[]
 }
 
 /** 实时行（provisional）：来自 WS 事件而非 trace span。 */

@@ -58,7 +58,10 @@ export function lookupTool(
 }
 
 export interface BuildModelInput {
-  turn: TurnMeta | null
+  /** 单个回合（旧调用方式）。 */
+  turn?: TurnMeta | null
+  /** 多个回合（默认展示所有回合）；与 `turn` 二选一，`turns` 优先。 */
+  turns?: TurnMeta[]
   spans: InspectorSpan[]
   live?: LiveRow[]
   toolIndex?: ToolIndex
@@ -222,6 +225,8 @@ function buildTopRows(
   spans: InspectorSpan[],
   live: LiveRow[],
   toolIndex: ToolIndex | undefined,
+  turnLabel = '',
+  turnIndex = 0,
 ): RowBuild[] {
   const turnId = turn.turnId
   const ongoing = Boolean(turn.ongoing)
@@ -290,6 +295,8 @@ function buildTopRows(
     const row: InspectorRow = {
       id,
       turnId,
+      turnLabel,
+      turnIndex,
       kind,
       name,
       target,
@@ -352,6 +359,8 @@ function buildTopRows(
     const row: InspectorRow = {
       id,
       turnId,
+      turnLabel,
+      turnIndex,
       kind,
       name,
       target,
@@ -440,38 +449,110 @@ function ongoingTotalUs(turn: TurnMeta, spans: InspectorSpan[], nowMs: number): 
   return Math.max(0, Math.max(maxEnd, nowUs) - turn.startedAtUs)
 }
 
+/** 回合标签：优先序号，缺失时用 turnId 前 8 位。 */
+export function turnLabelOf(turn: { turn?: number; turnId: string }): string {
+  if (turn.turn !== undefined) return `T${turn.turn}`
+  return turn.turnId ? `T${turn.turnId.slice(0, 8)}` : 'T'
+}
+
+/** 回合配色索引（按 startedAtUs 升序，循环 6 种颜色）。 */
+export function turnColorIndex(turns: TurnMeta[], turnId: string): number {
+  const idx = turns.findIndex((t) => t.turnId === turnId)
+  return idx < 0 ? 0 : idx % 6
+}
+
 export function buildInspectorModel(input: BuildModelInput): InspectorModel {
-  const { turn, spans, live = [], toolIndex, nowMs = Date.now() } = input
-  if (!turn) {
+  const { spans, live = [], toolIndex, nowMs = Date.now() } = input
+  const list = (input.turns && input.turns.length > 0
+    ? input.turns
+    : input.turn
+      ? [input.turn]
+      : []
+  )
+    .filter((t): t is TurnMeta => Boolean(t))
+    .slice()
+    .sort((a, b) => a.startedAtUs - b.startedAtUs)
+  if (list.length === 0) {
     return {
       rows: [],
       stats: { totalMs: 0, llmMs: 0, toolMs: 0, approvalMs: 0, failed: 0, peakConcurrency: 0 },
       timelineTotalMs: 0,
       truncated: false,
       legacy: false,
+      turns: [],
     }
   }
-  const turnSpans = spans.filter((s) => !s.turn_id || s.turn_id === turn.turnId)
-  const totalUs =
-    turn.endedAtUs !== undefined && turn.endedAtUs >= turn.startedAtUs
-      ? turn.endedAtUs - turn.startedAtUs
-      : ongoingTotalUs(turn, turnSpans, nowMs)
-  const timelineTotalMs = usToMs(totalUs)
-  const builds = buildTopRows(turn, turnSpans, live, toolIndex)
-  const rows = builds.map((b) => {
-    if (b.row.status === 'running' && !turn.ongoing) {
-      // 回合已结束但行仍 running：标为 cancelled（未完成）
-      return { ...b.row, status: 'cancelled' as RowStatus }
-    }
-    return b.row
+
+  const allRows: InspectorRow[] = []
+  let truncated = false
+  let legacy = false
+  const stats: InspectorStats = {
+    totalMs: 0,
+    llmMs: 0,
+    toolMs: 0,
+    approvalMs: 0,
+    failed: 0,
+    peakConcurrency: 0,
+  }
+  const allSpans: InspectorSpan[] = []
+  let singleTimelineMs = 0
+
+  list.forEach((turn, index) => {
+    const turnSpans = spans.filter((s) => !s.turn_id || s.turn_id === turn.turnId)
+    const totalUs =
+      turn.endedAtUs !== undefined && turn.endedAtUs >= turn.startedAtUs
+        ? turn.endedAtUs - turn.startedAtUs
+        : ongoingTotalUs(turn, turnSpans, nowMs)
+    const timelineTotalMs = usToMs(totalUs)
+    singleTimelineMs = Math.max(singleTimelineMs, timelineTotalMs)
+    const label = turnLabelOf(turn)
+    const builds = buildTopRows(turn, turnSpans, live, toolIndex, label, index % 6)
+    const rows = builds.map((b) => {
+      if (b.row.status === 'running' && !turn.ongoing) {
+        // 回合已结束但行仍 running：标为 cancelled（未完成）
+        return { ...b.row, status: 'cancelled' as RowStatus }
+      }
+      return b.row
+    })
+    const s = computeStats(turn, turnSpans, rows, timelineTotalMs)
+    stats.totalMs += s.totalMs
+    stats.llmMs += s.llmMs
+    stats.toolMs += s.toolMs
+    stats.approvalMs += s.approvalMs
+    stats.failed += s.failed
+    stats.peakConcurrency = Math.max(stats.peakConcurrency, s.peakConcurrency)
+    truncated = truncated || Boolean(turn.truncated)
+    legacy = legacy || Boolean(turn.legacy)
+    allRows.push(...rows)
+    allSpans.push(...turnSpans)
   })
-  const stats = computeStats(turn, turnSpans, rows, timelineTotalMs)
+
+  // 多回合汇总：时间轴按各回合起始时间归一到全局时间轴
+  let timelineTotalMs = singleTimelineMs
+  let rows = allRows
+  if (list.length > 1) {
+    const firstStart = Math.min(...list.map((t) => t.startedAtUs))
+    const lastEnd = Math.max(
+      ...list.map((t) => t.endedAtUs ?? t.startedAtUs),
+      ...allSpans.map((s) => spanEndUs(s)),
+    )
+    timelineTotalMs = usToMs(Math.max(0, lastEnd - firstStart))
+    rows = allRows
+      .map((r) => {
+        const turn = list.find((t) => t.turnId === r.turnId)
+        const offset = usToMs((turn?.startedAtUs ?? firstStart) - firstStart)
+        return { ...r, startMs: offset + r.startMs }
+      })
+      .sort((a, b) => a.startMs - b.startMs)
+  }
+
   return {
     rows,
     stats,
     timelineTotalMs,
-    truncated: Boolean(turn.truncated),
-    legacy: Boolean(turn.legacy),
+    truncated,
+    legacy,
+    turns: list,
   }
 }
 

@@ -105,13 +105,38 @@ describe('InspectorPanel 渲染冒烟', () => {
     expect(text).toContain('LLM #1')
     expect(text).toContain('Read')
     expect(text).toContain('Approval')
-    expect(text).toContain('会话 s-1')
+    // 会话副标题已移除，标题行右侧只剩停靠切换 + 关闭
+    expect(html).not.toContain('会话 s-1')
     // 停靠切换按钮在 wide 下可见
     expect(html).toContain('停靠到底部')
   })
 
-  it('shows a turn selector when multiple turns are available', () => {
-    const model = buildInspectorModel({ turn: turn(), spans })
+  it('renders all turns together without a turn selector', () => {
+    const t4: TurnMeta = {
+      turnId: 'turn-4',
+      turn: 4,
+      startedAtUs: T0 + 2_000_000,
+      endedAtUs: T0 + 3_000_000,
+      status: 'ok',
+      complete: true,
+      ongoing: false,
+    }
+    const t3 = turn()
+    const model = buildInspectorModel({
+      turns: [t4, t3],
+      spans: [
+        ...spans,
+        {
+          schema: 2,
+          ts_us: T0 + 2_000_000,
+          kind: 'llm',
+          turn_id: 'turn-4',
+          dur_us: 500_000,
+          status: 'ok',
+          attrs: { iteration: 1 },
+        },
+      ],
+    })
     const html = renderToString(
       <InspectorPanel
         sessionId="s-1"
@@ -122,18 +147,18 @@ describe('InspectorPanel 渲染冒烟', () => {
         onDockChange={() => {}}
         onClose={() => {}}
         onRetry={() => {}}
-        turns={[
-          { turnId: 'turn-4', turn: 4, startedAtUs: 2_000, status: 'ok', complete: true, ongoing: false },
-          { turnId: 'turn-3', turn: 3, startedAtUs: 1_000, status: 'ok', complete: true, ongoing: false },
-        ]}
-        selectedTurnId="turn-4"
-        onSelectTurn={() => {}}
       />,
     )
-    expect(html).toContain('<select')
-    expect(html).toContain('aria-label="选择回合"')
-    expect(html).toContain('Turn 4')
-    expect(html).toContain('Turn 3')
+    expect(html).not.toContain('<select')
+    expect(html).not.toContain('选择回合')
+    // 多回合时标题行显示回合数量，列表行内带回合标签
+    expect(plain(html)).toContain('2 个回合')
+    expect(html).toContain('insp-turn-tag')
+    expect(plain(html)).toContain('T3')
+    expect(plain(html)).toContain('T4')
+    // 两个回合的行都在列表里
+    expect(model.rows.some((r) => r.turnId === 'turn-4')).toBe(true)
+    expect(model.rows.some((r) => r.turnId === TURN_ID)).toBe(true)
   })
 
   it('hides the dock switcher on narrow sheets', () => {

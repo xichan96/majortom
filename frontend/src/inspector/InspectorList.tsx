@@ -23,6 +23,8 @@ export interface InspectorListProps {
   emptyText: string
   /** 列表顶部提示（截断 / legacy / 采集关闭）。 */
   notices?: string[]
+  /** 多回合时在行内显示回合标签。 */
+  showTurn?: boolean
 }
 
 /** 超过该行数启用窗口化渲染，避免大回合一次挂载几百个 DOM 节点。 */
@@ -95,6 +97,7 @@ interface RowProps {
   selected: boolean
   onSelect: (id: string) => void
   timelineTotalMs: number
+  showTurn: boolean
 }
 
 const InspectorListRow = memo(function InspectorListRow({
@@ -102,6 +105,7 @@ const InspectorListRow = memo(function InspectorListRow({
   selected,
   onSelect,
   timelineTotalMs,
+  showTurn,
 }: RowProps) {
   const failed = row.status === 'error'
   const slow = row.kind !== 'llm' && row.durationMs >= 1000
@@ -114,7 +118,9 @@ const InspectorListRow = memo(function InspectorListRow({
       aria-selected={selected}
       className={`insp-row${selected ? ' selected' : ''}${failed ? ' is-failed' : ''}${row.status === 'running' ? ' is-running' : ''}`}
       data-row-id={row.id}
-      title={`${row.name}${row.target ? ` · ${row.target}` : ''}`}
+      data-turn={row.turnId}
+      data-turn-index={row.turnIndex}
+      title={`${row.turnLabel} · ${row.name}${row.target ? ` · ${row.target}` : ''}`}
       onClick={() => onSelect(row.id)}
     >
       <span className={`insp-st ${statusClass(row.status)}`} title={statusTitle(row.status)}>
@@ -122,6 +128,11 @@ const InspectorListRow = memo(function InspectorListRow({
       </span>
       <span className="insp-name">
         <span className={`insp-kind-dot k-${row.kind}`} title={t(KIND_LABELS[row.kind])} />
+        {showTurn && (
+          <span className={`insp-turn-tag t-${row.turnIndex}`} title={row.turnId}>
+            {row.turnLabel}
+          </span>
+        )}
         <span className="insp-name-text">{row.name}</span>
       </span>
       <TargetCell row={row} />
@@ -157,6 +168,7 @@ export function InspectorList({
   timelineTotalMs,
   emptyText,
   notices = [],
+  showTurn = false,
 }: InspectorListProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef(0)
@@ -232,6 +244,7 @@ export function InspectorList({
             selected={row.id === selectedId}
             onSelect={onSelect}
             timelineTotalMs={timelineTotalMs}
+            showTurn={showTurn}
           />
         ))}
         {virtual && range.end < rows.length && (

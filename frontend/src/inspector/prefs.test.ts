@@ -59,6 +59,7 @@ describe('parsePrefs / serializePrefs', () => {
 
   it('tolerates missing and malformed values', () => {
     expect(parsePrefs({})).toEqual(DEFAULT_PREFS)
+    expect(DEFAULT_PREFS.dock).toBe('bottom')
     expect(parsePrefs({ open: 'nope', dock: 'left', rightWidth: 'abc', bottomHeight: '-5' })).toEqual(
       DEFAULT_PREFS,
     )

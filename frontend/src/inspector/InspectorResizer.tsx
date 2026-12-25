@@ -29,6 +29,10 @@ export interface InspectorResizerProps {
   onReset: () => void
   /** 父容器（写 CSS 变量用）。 */
   targetRef?: React.RefObject<HTMLElement | null>
+  /** 写入的 CSS 变量名，默认 `--inspector-size`（工作区文件面板用 `--files-panel-size`）。 */
+  cssVar?: string
+  /** 把柄 aria-label（默认按 dock 生成）。 */
+  label?: string
   disabled?: boolean
 }
 
@@ -40,6 +44,8 @@ export function InspectorResizer({
   onResize,
   onReset,
   targetRef,
+  cssVar = '--inspector-size',
+  label,
   disabled = false,
 }: InspectorResizerProps) {
   const [dragging, setDragging] = useState(false)
@@ -53,10 +59,10 @@ export function InspectorResizer({
       const clamped = clampInspectorSize(next, contentWidth, dock === 'bottom' ? 'bottom' : 'right', contentHeight)
       // 拖拽期间直接写 CSS 变量，避免触发列表模型重算
       const target = targetRef?.current
-      if (target) target.style.setProperty('--inspector-size', `${clamped}px`)
+      if (target) target.style.setProperty(cssVar, `${clamped}px`)
       onResize(clamped, commit)
     },
-    [contentWidth, contentHeight, dock, onResize, targetRef],
+    [contentWidth, contentHeight, dock, onResize, targetRef, cssVar],
   )
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -101,7 +107,7 @@ export function InspectorResizer({
     }
     // 松手后提交 React 状态并持久化
     const target = targetRef?.current
-    const raw = target?.style.getPropertyValue('--inspector-size') || ''
+    const raw = target?.style.getPropertyValue(cssVar) || ''
     const parsed = Number.parseFloat(raw)
     applySize(Number.isFinite(parsed) ? parsed : size, true)
   }
@@ -126,7 +132,7 @@ export function InspectorResizer({
   const onDoubleClick = () => {
     if (disabled) return
     const target = targetRef?.current
-    if (target) target.style.removeProperty('--inspector-size')
+    if (target) target.style.removeProperty(cssVar)
     onReset()
   }
 
@@ -137,7 +143,7 @@ export function InspectorResizer({
       role="separator"
       tabIndex={disabled ? -1 : 0}
       aria-orientation={resizerOrientation(dock)}
-      aria-label={t(resizerLabel(dock))}
+      aria-label={t(label ?? resizerLabel(dock))}
       aria-valuemin={Math.round(bounds.min)}
       aria-valuemax={Math.round(bounds.max)}
       aria-valuenow={Math.round(size)}
