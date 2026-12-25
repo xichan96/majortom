@@ -1,8 +1,10 @@
 package core
 
 import (
-	"github.com/xichan96/majortom/internal/config"
 	"strings"
+
+	"github.com/xichan96/majortom/internal/app/agent/adapters/instructions"
+	"github.com/xichan96/majortom/internal/config"
 )
 
 type (
@@ -20,6 +22,12 @@ func MajortomHome() string                   { return config.MajortomHome() }
 func EnsureMajortomHome() error              { return config.EnsureMajortomHome() }
 func SampleConfig() string                   { return config.SampleConfig() }
 func FallbackAPIKey(provider string) string  { return config.FallbackAPIKey(provider) }
+
+// GlobalRulesPath returns the global rules file edited from the settings UI.
+func GlobalRulesPath() string { return instructions.GlobalRulesPath() }
+
+// SaveGlobalRules writes the global rules file (empty content clears it).
+func SaveGlobalRules(text string) error { return instructions.SaveGlobalRules(text) }
 func NormalizeProviderURL(provider, baseURL string) string {
 	return config.NormalizeProviderURL(provider, baseURL)
 }

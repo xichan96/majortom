@@ -39,6 +39,14 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			sessions.POST("", h.CreateSessionAPI)
 			sessions.GET("/:id", h.GetSessionAPI)
 		}
+		settings := api.Group("/settings", middleware.BodyLimit(maxJSONBodyBytes))
+		{
+			settings.GET("", h.GetSettingsAPI)
+			settings.PUT("", h.PutSettingsAPI)
+			settings.POST("/test", h.TestConnectionAPI)
+			settings.POST("/roles", h.SaveRoleAPI)
+			settings.DELETE("/roles/:name", h.DeleteRoleAPI)
+		}
 		api.GET("/v1/ws", h.AgentWSAPI)
 	}
 	// Keep the legacy WS path working.

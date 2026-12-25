@@ -129,7 +129,7 @@ internal/
   pkg/charmbracelet/ embedded terminal UI dependencies
 ```
 
-The web layer uses Gin directly: `router` registers `/api/sessions`, `/api/v1/ws` (plus the legacy `/ws`) and
+The web layer uses Gin directly: `router` registers `/api/sessions`, `/api/settings`, `/api/v1/ws` (plus the legacy `/ws`) and
 installs middleware; `handler` only deals with Gin request contexts; `run/server.go` starts `http.Server`
 and handles graceful shutdown.
 
@@ -152,7 +152,9 @@ go run github.com/google/wire/cmd/wire ./internal/di   # regenerate wire_gen.go 
 The server owns the agent runtime, sessions, roles/skills, approval policy, memory, and tools; both the web UI and
 the TUI are WebSocket clients: `/api/v1/ws?session_id=` sends `chat` / `command` / `approval_response` /
 `question_response` and receives `ready` / `event` (assistant_delta, assistant, tool_result, notice) / `message` /
-`approval_request` / `question_request` / `done`; HTTP exposes `/api/sessions`, `/api/sessions/{id}`, `/healthz`.
+`approval_request` / `question_request` / `done`; HTTP exposes `/api/sessions`, `/api/sessions/{id}`,
+`/api/settings` (GET snapshot / PUT save), `/api/settings/test`, `/api/settings/roles` (POST) and
+`/api/settings/roles/{name}` (DELETE), `/healthz`.
 Once a session is open in the web UI, a TUI attached to the same `--session` sees the same context and streamed output.
 
 Sessions run in parallel: each session gets its own runtime (conversation history, goal/plan, plan mode, active

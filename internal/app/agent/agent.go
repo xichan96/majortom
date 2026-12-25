@@ -151,6 +151,10 @@ var (
 	SetProjectTrust          = instructions.SetProjectTrust
 	BuildInstructions        = instructions.BuildInstructions
 	FormatInstructionSummary = instructions.FormatInstructionSummary
+	GlobalRulesPath          = instructions.GlobalRulesPath
+	SaveGlobalRules          = instructions.SaveGlobalRules
+	RoleRolesDirFor          = role.RolesDirFor
+	ValidRoleName            = role.ValidName
 )
 
 // ---- note store ----
