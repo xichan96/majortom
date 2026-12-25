@@ -9,6 +9,7 @@ import (
 	"github.com/xichan96/cortex/agent/pipeline"
 
 	"github.com/xichan96/majortom/internal/app/agent/telemetry"
+	"github.com/xichan96/majortom/internal/app/agent/tools"
 )
 
 func telemetryDisabled(cfg Config) bool {
@@ -98,8 +99,9 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 			}
 		}
 		turn := rt.currentTurn()
+		execCtx := tools.WithCallID(ctx, c.ID)
 		if turn == nil {
-			out, err := c.Tool.Execute(ctx, c.Args)
+			out, err := c.Tool.Execute(execCtx, c.Args)
 			if dedup != nil {
 				out = dedup.after(name, c.Args, out, err)
 			}
@@ -112,7 +114,7 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 		}
 		pre := start.Sub(preStart)
 		turn.ToolExecStart(c.ID, name)
-		out, err := c.Tool.Execute(ctx, c.Args)
+		out, err := c.Tool.Execute(execCtx, c.Args)
 		turn.ToolExecEnd(c.ID, name, time.Since(start), pre, err != nil, time.Now())
 		if dedup != nil {
 			out = dedup.after(name, c.Args, out, err)

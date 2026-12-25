@@ -473,26 +473,39 @@ func (t *Turn) AddHook(dur time.Duration) {
 	t.mu.Unlock()
 }
 
-// AddMCP records MCP operation time. The span starts at now-dur.
-func (t *Turn) AddMCP(op string, dur time.Duration, ok bool) {
+// AddMCP records MCP operation time. The span starts at now-dur; when a
+// StartMCP open span with the same (call id, name) exists its start time is
+// reused so the end span lines up with the live start row.
+func (t *Turn) AddMCP(op string, dur time.Duration, ok bool, callIDs ...string) {
 	if t == nil {
 		return
 	}
 	if dur < 0 {
 		dur = 0
 	}
+	callID := firstCallID(callIDs)
 	now := t.rec.clock()
 	t.mu.Lock()
 	if t.closed {
 		t.mu.Unlock()
 		return
 	}
+	startUS := now.Add(-dur).UnixMicro()
+	if open, found := t.closeOpenLocked(KindMCP, callID, op); found {
+		if open.TSUS > 0 {
+			startUS = open.TSUS
+			dur = now.Sub(time.UnixMicro(open.TSUS))
+			if dur < 0 {
+				dur = 0
+			}
+		}
+	}
 	t.mcpUS += dur.Microseconds()
 	status := "ok"
 	if !ok {
 		status = "error"
 	}
-	ev := t.spanEvent(KindMCP, op, "", now.Add(-dur).UnixMicro(), dur.Microseconds(), status)
+	ev := t.spanEvent(KindMCP, op, callID, startUS, dur.Microseconds(), status)
 	t.emitLocked(ev)
 	t.mu.Unlock()
 	t.rec.dispatch("end", ev)

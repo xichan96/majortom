@@ -110,6 +110,7 @@ func (a *wsApprover) ApproveScoped(ctx context.Context, req agent.ApprovalReques
 		"title": req.Title, "device": req.Device, "detail": req.Detail,
 		"default_deny": req.DefaultDeny, "allow_remember": req.AllowRemember,
 		"turn_id": a.c.turnIDOrEmpty(),
+		"call_id": req.CallID,
 	})
 	raw, err := a.c.wait(ctx, id)
 	if err != nil {

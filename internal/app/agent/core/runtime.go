@@ -176,9 +176,14 @@ func NewRuntime(opts Options) (*Runtime, error) {
 	rt.initExtras()
 	if servers := rt.mcpServerConfigs(); len(servers) > 0 {
 		rt.mcp = tools.NewMCPManager(servers)
-		rt.mcp.Observe = func(op string, dur time.Duration, ok bool) {
+		rt.mcp.Observe = func(name string, dur time.Duration, ok bool, callID string) {
 			if tr := rt.currentTurn(); tr != nil {
-				tr.AddMCP(op, dur, ok)
+				tr.AddMCP(name, dur, ok, callID)
+			}
+		}
+		rt.mcp.ObserveStart = func(name, callID string) {
+			if tr := rt.currentTurn(); tr != nil {
+				tr.StartMCP(name, callID)
 			}
 		}
 		rt.Toolbox.MCP = rt.mcp

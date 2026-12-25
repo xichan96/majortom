@@ -254,7 +254,7 @@ function buildTopRows(
       key = span.call_id || `${span.ts_us}`
     }
     const id = rowId(turnId, kind, key, span.ts_us)
-    const entry = kind === 'tool' ? lookupTool(toolIndex, turnId, span.call_id) : undefined
+    const entry = kind === 'tool' || kind === 'mcp' ? lookupTool(toolIndex, turnId, span.call_id) : undefined
     const name =
       kind === 'llm'
         ? `LLM #${iteration}`
@@ -268,7 +268,7 @@ function buildTopRows(
     } else if (kind === 'approval') {
       target = span.name || '等待审批'
     } else if (kind === 'mcp') {
-      target = span.name || span.call_id || ''
+      target = span.name || entry?.name || span.call_id || ''
     } else {
       const parts = toolTarget(name, entry?.args, entry?.summary, entry?.content)
       target = parts.target
@@ -332,7 +332,7 @@ function buildTopRows(
       if (item.content && !existing.row.content) existing.row.content = item.content
       continue
     }
-    const entry = kind === 'tool' ? lookupTool(toolIndex, turnId, item.key) : undefined
+    const entry = kind === 'tool' || kind === 'mcp' ? lookupTool(toolIndex, turnId, item.key) : undefined
     const name =
       kind === 'llm'
         ? `LLM #${item.iteration ?? 1}`

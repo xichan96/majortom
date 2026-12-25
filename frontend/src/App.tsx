@@ -309,8 +309,10 @@ export default function App() {
       setApprovals((prev) => [...prev, m as unknown as ApprovalReq])
       const turnId = typeof m.turn_id === 'string' ? m.turn_id : undefined
       if (turnId) {
+        const callId = typeof m.call_id === 'string' && m.call_id ? m.call_id : ''
         inspectorRef.current.pushLive({
-          turnId, kind: 'approval', key: String(m.request_id || uid()),
+          turnId, kind: 'approval',
+          key: callId || String(m.request_id || uid()),
           name: String(m.title || 'Approval'), tsUs: Math.round(Date.now() * 1000),
           status: 'running', provisional: true,
         })
@@ -697,6 +699,9 @@ export default function App() {
                 onDockChange={inspectorLayout.setDock}
                 onClose={() => inspectorLayout.setOpen(false)}
                 onRetry={() => void inspector.refresh()}
+                turns={inspector.turns}
+                selectedTurnId={inspector.selectedTurnId}
+                onSelectTurn={inspector.selectTurn}
               />
             </>
           )}

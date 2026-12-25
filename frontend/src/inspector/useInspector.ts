@@ -28,6 +28,7 @@ import {
   mergeSpans,
   mergeTraceMessage,
   toolIndexKey,
+  turnTraceToMeta,
 } from './model'
 import type { ToolIndex, ToolIndexEntry } from './model'
 import type {
@@ -39,6 +40,8 @@ import type {
   SessionTrace,
   TraceMessage,
   TraceSubscribed,
+  TurnMeta,
+  TurnTrace,
 } from './types'
 
 /** `done` 之后等待 turn end summary 的有界超时（ms）。 */
@@ -186,11 +189,19 @@ export interface UseInspectorResult {
   pushLive: (row: LiveRow) => void
   /** 用会话历史刷新工具索引（含 turn_id 关联）。 */
   refreshToolIndex: () => Promise<ToolIndex>
+  /** 可切换的回合列表（最新在前，包含进行中的实时回合）。 */
+  turns: TurnMeta[]
+  /** 当前展示的回合 id。 */
+  selectedTurnId: string
+  /** 切换查看的回合。 */
+  selectTurn: (turnId: string) => void
 }
 
 export function useInspector(options: UseInspectorOptions): UseInspectorResult {
   const { sessionId, toolIndex, enabled = true, now = Date.now } = options
   const [state, setState] = useState<InspectorState>(EMPTY_STATE)
+  const [historyTurns, setHistoryTurns] = useState<TurnTrace[]>([])
+  const [selectedTurnId, setSelectedTurnId] = useState('')
 
   const stateRef = useRef(state)
   stateRef.current = state
@@ -207,6 +218,7 @@ export function useInspector(options: UseInspectorOptions): UseInspectorResult {
   const settledTurnRef = useRef<string | null>(null)
   const inFlightRef = useRef(false)
   const mountedRef = useRef(true)
+  const prevLiveTurnRef = useRef('')
 
   useEffect(
     () => () => {
@@ -285,6 +297,7 @@ export function useInspector(options: UseInspectorOptions): UseInspectorResult {
     try {
       const trace = await fetchSessionTraces(id)
       if (!mountedRef.current || sessionRef.current !== id) return
+      setHistoryTurns(Array.isArray(trace.turns) ? trace.turns : [])
       setState((prev) => ({ ...applyTrace(prev, trace), loading: false }))
       // 刷新落地后 done 等待结束：清掉计时器与待结算回合
       clearDoneTimer()
@@ -334,6 +347,9 @@ export function useInspector(options: UseInspectorOptions): UseInspectorResult {
     doneTurnRef.current = null
     settledTurnRef.current = null
     openSnapshotRef.current = []
+    prevLiveTurnRef.current = ''
+    setHistoryTurns([])
+    setSelectedTurnId('')
     if (refreshTimerRef.current !== null) {
       window.clearTimeout(refreshTimerRef.current)
       refreshTimerRef.current = null
@@ -411,6 +427,14 @@ export function useInspector(options: UseInspectorOptions): UseInspectorResult {
           if (msg.span?.kind === 'tool' || msg.span?.kind === 'mcp') {
             return !(r.turnId === key && r.kind === msg.span.kind && r.key === msg.span.call_id)
           }
+          if (msg.span?.kind === 'approval') {
+            const callId = msg.span.call_id
+            return !(
+              r.turnId === key &&
+              r.kind === 'approval' &&
+              (callId ? r.key === callId : true)
+            )
+          }
           return true
         })
       }
@@ -458,21 +482,112 @@ export function useInspector(options: UseInspectorOptions): UseInspectorResult {
     setState((prev) => ({ ...prev, live: mergeLiveRows(prev.live, [row]) }))
   }, [])
 
+  const liveTurnId = state.turnMeta?.turnId ?? ''
+
+  // 新的实时回合开始时，如果用户没有手动固定查看某个历史回合，则自动切到新回合
+  useEffect(() => {
+    const prev = prevLiveTurnRef.current
+    prevLiveTurnRef.current = liveTurnId
+    if (liveTurnId && liveTurnId !== prev) {
+      setSelectedTurnId((selected) => (!selected || selected === prev ? liveTurnId : selected))
+    }
+  }, [liveTurnId])
+
+  // 可切换回合列表：HTTP 历史 + 正在进行/刚结束的实时回合（最新在前）
+  const turns = useMemo<TurnMeta[]>(() => {
+    const map = new Map<string, TurnMeta>()
+    for (const trace of historyTurns) map.set(trace.turn_id, turnTraceToMeta(trace))
+    const live = state.turnMeta
+    if (live?.turnId) {
+      const existing = map.get(live.turnId)
+      map.set(
+        live.turnId,
+        existing
+          ? {
+              ...existing,
+              ...live,
+              startedAtUs: live.startedAtUs || existing.startedAtUs,
+              endedAtUs: live.endedAtUs ?? existing.endedAtUs,
+              summary: live.summary ?? existing.summary,
+              turn: live.turn ?? existing.turn,
+              truncated: live.truncated ?? existing.truncated,
+              droppedSpans: live.droppedSpans ?? existing.droppedSpans,
+              legacy: live.legacy ?? existing.legacy,
+            }
+          : live,
+      )
+    }
+    return [...map.values()].sort((a, b) => {
+      if (b.startedAtUs !== a.startedAtUs) return b.startedAtUs - a.startedAtUs
+      return (b.turn ?? 0) - (a.turn ?? 0)
+    })
+  }, [historyTurns, state.turnMeta])
+
+  const effectiveSelectedId = useMemo(() => {
+    if (selectedTurnId && turns.some((t) => t.turnId === selectedTurnId)) return selectedTurnId
+    if (liveTurnId && turns.some((t) => t.turnId === liveTurnId)) return liveTurnId
+    return turns[0]?.turnId ?? ''
+  }, [selectedTurnId, turns, liveTurnId])
+
+  const selectedLive = Boolean(effectiveSelectedId) && effectiveSelectedId === liveTurnId
+  const selectedHistoryTurn = useMemo(
+    () =>
+      effectiveSelectedId && !selectedLive
+        ? historyTurns.find((t) => t.turn_id === effectiveSelectedId) ?? null
+        : null,
+    [effectiveSelectedId, selectedLive, historyTurns],
+  )
+  const selectedMeta = useMemo(
+    () => turns.find((t) => t.turnId === effectiveSelectedId) ?? null,
+    [turns, effectiveSelectedId],
+  )
+  const displayMeta = useMemo(
+    () =>
+      selectedHistoryTurn
+        ? selectedMeta ?? turnTraceToMeta(selectedHistoryTurn)
+        : state.turnMeta ?? selectedMeta,
+    [selectedHistoryTurn, selectedMeta, state.turnMeta],
+  )
+  const displaySpans = useMemo(
+    () => (selectedHistoryTurn ? selectedHistoryTurn.spans ?? [] : state.spans),
+    [selectedHistoryTurn, state.spans],
+  )
+  const displayOpenSpans = useMemo(
+    () => (selectedHistoryTurn ? [] : state.openSpans),
+    [selectedHistoryTurn, state.openSpans],
+  )
+  const displayLive = useMemo(
+    () => (selectedHistoryTurn ? [] : state.live),
+    [selectedHistoryTurn, state.live],
+  )
+
+  const viewState = useMemo<InspectorState>(() => {
+    if (!selectedHistoryTurn) return state
+    return {
+      ...state,
+      turnId: effectiveSelectedId,
+      turnMeta: displayMeta,
+      spans: displaySpans,
+      openSpans: [],
+      live: [],
+    }
+  }, [state, selectedHistoryTurn, effectiveSelectedId, displayMeta, displaySpans])
+
   const model = useMemo(
     () =>
       buildInspectorModel({
-        turn: state.turnMeta,
-        spans: mergeSpans(state.spans, state.openSpans),
-        live: state.live,
+        turn: displayMeta,
+        spans: mergeSpans(displaySpans, displayOpenSpans),
+        live: displayLive,
         toolIndex,
         nowMs: nowRef.current(),
       }),
-    [state.turnMeta, state.spans, state.openSpans, state.live, toolIndex],
+    [displayMeta, displaySpans, displayOpenSpans, displayLive, toolIndex],
   )
 
   return {
     model,
-    state,
+    state: viewState,
     refresh,
     handleTraceSubscribed,
     handleTraceMessage,
@@ -481,5 +596,8 @@ export function useInspector(options: UseInspectorOptions): UseInspectorResult {
     reset,
     pushLive,
     refreshToolIndex,
+    turns,
+    selectedTurnId: effectiveSelectedId,
+    selectTurn: setSelectedTurnId,
   }
 }

@@ -359,6 +359,9 @@ type ApprovalRequest struct {
 	Detail        string
 	DefaultDeny   bool // dangerous/forbidden operation: the UI selects deny by default
 	AllowRemember bool // whether session/workspace/always remember choices are offered
+	// CallID is the tool call id associated with this approval (empty for
+	// shell commands outside a traced tool call).
+	CallID string
 }
 
 // ApprovalDecision is the approval result with a memory scope (scope: once/session/workspace/always).

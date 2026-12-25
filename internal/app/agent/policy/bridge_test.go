@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xichan96/cortex/agent/approval"
 )
@@ -195,5 +196,31 @@ func TestBridgeWriteApprovalAndRemember(t *testing.T) {
 		ID: "req-3", Kind: approval.KindApproval, SessionID: "s1", Title: "Write", Payload: payload,
 	}); err == nil {
 		t.Fatal("plan mode should block write")
+	}
+}
+
+func TestBridgeObservationCarriesCallID(t *testing.T) {
+	b, _, _ := newTestBridge(t, "manual")
+	var policyCallID, approvalCallID string
+	b.Host.ObservePolicy = func(name string, dur time.Duration, status, callID string) {
+		if name == "authorize_tool" {
+			policyCallID = callID
+		}
+	}
+	b.Host.ObserveApproval = func(name string, dur time.Duration, status, callID string) {
+		approvalCallID = callID
+	}
+	payload := json.RawMessage(`{"file_path":"/tmp/turn-id.txt","content":"x"}`)
+	resp, err := b.Request(context.Background(), approval.BridgeRequest{
+		ID: "call-42", Kind: approval.KindApproval, SessionID: "s1", Title: "Write", Payload: payload,
+	})
+	if err != nil || !resp.Approved {
+		t.Fatalf("Request = %+v, %v", resp, err)
+	}
+	if policyCallID != "call-42" {
+		t.Errorf("policy call id = %q, want call-42", policyCallID)
+	}
+	if approvalCallID != "call-42" {
+		t.Errorf("approval call id = %q, want call-42", approvalCallID)
 	}
 }

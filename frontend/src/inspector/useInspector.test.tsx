@@ -487,6 +487,82 @@ describe('useInspector: 第二回合追踪', () => {
   })
 })
 
+describe('useInspector: 多回合切换', () => {
+  const TURN_ID_2 = 'dddddddddddddddddddddddddddddddd'
+  const T1 = T0 + 60_000_000
+
+  it('lists turns, switches to a historical turn, and keeps live updates separate', async () => {
+    const twoTurns = {
+      session_id: 's-1',
+      capture_enabled: true,
+      available: true,
+      turns: [
+        {
+          turn_id: TURN_ID_2,
+          turn: 4,
+          started_at_us: T1,
+          ended_at_us: T1 + 1_000_000,
+          status: 'ok',
+          complete: true,
+          ongoing: false,
+          spans: [
+            { schema: 2, ts_us: T1, kind: 'llm', turn_id: TURN_ID_2, dur_us: 100_000, status: 'ok', attrs: { iteration: 1 } },
+            { schema: 2, ts_us: T1 + 200_000, kind: 'tool', turn_id: TURN_ID_2, call_id: 'call_2', name: 'Bash', dur_us: 300_000, status: 'ok' },
+          ],
+        },
+        {
+          turn_id: TURN_ID,
+          turn: 3,
+          started_at_us: T0,
+          ended_at_us: T0 + 1_000_000,
+          status: 'ok',
+          complete: true,
+          ongoing: false,
+          spans: [
+            { schema: 2, ts_us: T0, kind: 'tool', turn_id: TURN_ID, call_id: 'call_1', name: 'Read', dur_us: 42_000, status: 'ok' },
+          ],
+        },
+      ],
+    }
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('/traces')) return jsonResponse(twoTurns)
+      return jsonResponse({ messages: [] })
+    })
+    await act(async () => {
+      root.render(<HarnessComponent toolIndex={new Map()} />)
+    })
+    await flush()
+    expect(getHarness().result.turns.map((t) => t.turnId)).toEqual([TURN_ID_2, TURN_ID])
+    expect(getHarness().result.selectedTurnId).toBe(TURN_ID_2)
+    expect(getHarness().result.model.rows.some((r) => r.callId === 'call_2')).toBe(true)
+
+    act(() => getHarness().result.selectTurn(TURN_ID))
+    expect(getHarness().result.selectedTurnId).toBe(TURN_ID)
+    expect(getHarness().result.state.turnId).toBe(TURN_ID)
+    expect(getHarness().result.model.rows.some((r) => r.callId === 'call_1')).toBe(true)
+    expect(getHarness().result.model.rows.some((r) => r.callId === 'call_2')).toBe(false)
+
+    // A new live turn appears while the user is inspecting an older turn: keep the user's selection.
+    act(() => {
+      getHarness().result.handleTraceSubscribed({ type: 'trace_subscribed', epoch: 'e3', active_turn: null, open_spans: [] })
+      getHarness().result.handleTraceMessage({
+        type: 'turn_started',
+        epoch: 'e3',
+        seq: 1,
+        turn_id: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+        turn: 5,
+        started_at_us: T1 + 10_000_000,
+      } satisfies TraceMessage)
+    })
+    expect(getHarness().result.selectedTurnId).toBe(TURN_ID)
+    expect(getHarness().result.turns.map((t) => t.turnId)).toContain('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')
+    expect(getHarness().result.model.rows.some((r) => r.callId === 'call_1')).toBe(true)
+
+    act(() => getHarness().result.selectTurn('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'))
+    expect(getHarness().result.selectedTurnId).toBe('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')
+  })
+})
+
 describe('useInspector: 重连增量合并不覆盖 timeline', () => {
   it('merges spans idempotently across repeated refreshes', async () => {
     await act(async () => {

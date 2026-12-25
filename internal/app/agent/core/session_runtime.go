@@ -182,14 +182,14 @@ func (rt *Runtime) buildBridge() *policy.ApprovalBridge {
 					Decision: decision, Detail: detail, Error: isErr,
 				})
 			},
-			ObservePolicy: func(name string, dur time.Duration, status string) {
+			ObservePolicy: func(name string, dur time.Duration, status string, callID string) {
 				if tr := rt.currentTurn(); tr != nil {
-					tr.AddPolicy(name, dur, status)
+					tr.AddPolicy(name, dur, status, callID)
 				}
 			},
-			ObserveApproval: func(name string, dur time.Duration, status string) {
+			ObserveApproval: func(name string, dur time.Duration, status string, callID string) {
 				if tr := rt.currentTurn(); tr != nil {
-					tr.AddApproval(name, dur, status)
+					tr.AddApproval(name, dur, status, callID)
 				}
 			},
 		},

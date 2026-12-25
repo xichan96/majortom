@@ -25,6 +25,8 @@ export interface Ready {
 }
 export interface ApprovalReq {
   request_id: string; title: string; device?: string; detail?: string; default_deny?: boolean; allow_remember?: boolean
+  /** 关联的工具调用 id（用于 Inspector 实时审批行与阶段归属）。 */
+  call_id?: string; turn_id?: string
 }
 export interface QuestionOption { label: string; description?: string; preview?: string }
 export interface QuestionItem { id: string; header?: string; question: string; options?: QuestionOption[]; multiSelect?: boolean; isSecret?: boolean }

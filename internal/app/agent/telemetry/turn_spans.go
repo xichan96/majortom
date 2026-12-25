@@ -469,14 +469,24 @@ func (t *Turn) ToolExecEnd(callID, name string, execDur, pre time.Duration, isEr
 	t.rec.dispatch("end", ev)
 }
 
+// firstCallID picks the optional call id passed by variadic span methods.
+func firstCallID(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(ids[0])
+}
+
 // AddPolicy records one policy evaluation. The span starts at now-dur.
-func (t *Turn) AddPolicy(name string, dur time.Duration, status string) {
+// An optional call id attributes the span to one tool call.
+func (t *Turn) AddPolicy(name string, dur time.Duration, status string, callIDs ...string) {
 	if t == nil {
 		return
 	}
 	if dur < 0 {
 		dur = 0
 	}
+	callID := firstCallID(callIDs)
 	now := t.rec.clock()
 	t.mu.Lock()
 	if t.closed {
@@ -485,20 +495,22 @@ func (t *Turn) AddPolicy(name string, dur time.Duration, status string) {
 	}
 	t.policyCount++
 	t.policyUS += dur.Microseconds()
-	ev := t.spanEvent(KindPolicy, name, "", now.Add(-dur).UnixMicro(), dur.Microseconds(), status)
+	ev := t.spanEvent(KindPolicy, name, callID, now.Add(-dur).UnixMicro(), dur.Microseconds(), status)
 	t.emitLocked(ev)
 	t.mu.Unlock()
 	t.rec.dispatch("end", ev)
 }
 
 // AddApproval records one approval wait. The span starts at now-dur.
-func (t *Turn) AddApproval(name string, dur time.Duration, status string) {
+// An optional call id attributes the span to one tool call.
+func (t *Turn) AddApproval(name string, dur time.Duration, status string, callIDs ...string) {
 	if t == nil {
 		return
 	}
 	if dur < 0 {
 		dur = 0
 	}
+	callID := firstCallID(callIDs)
 	now := t.rec.clock()
 	t.mu.Lock()
 	if t.closed {
@@ -507,10 +519,28 @@ func (t *Turn) AddApproval(name string, dur time.Duration, status string) {
 	}
 	t.approvalCount++
 	t.approvalUS += dur.Microseconds()
-	ev := t.spanEvent(KindApproval, name, "", now.Add(-dur).UnixMicro(), dur.Microseconds(), status)
+	ev := t.spanEvent(KindApproval, name, callID, now.Add(-dur).UnixMicro(), dur.Microseconds(), status)
 	t.emitLocked(ev)
 	t.mu.Unlock()
 	t.rec.dispatch("end", ev)
+}
+
+// StartMCP records the live start of an MCP tool call. The final AddMCP span
+// closes it (and matches the same call id) when the call returns.
+func (t *Turn) StartMCP(name, callID string) {
+	if t == nil {
+		return
+	}
+	now := t.rec.clock()
+	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		return
+	}
+	ev := t.spanEvent(KindMCP, name, callID, now.UnixMicro(), 0, "running")
+	ev = t.startSpanLocked(ev)
+	t.mu.Unlock()
+	t.rec.dispatch("start", ev)
 }
 
 // AddStorage records a persistence operation. Only slow operations are emitted

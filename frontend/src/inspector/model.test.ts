@@ -147,6 +147,34 @@ describe('buildInspectorModel: rows from spans', () => {
     expect(phases.map((p) => p.ms)).toEqual([30, 10, 20, 40])
   })
 
+  it('attributes approval/policy spans to the matching tool call_id only', () => {
+    const model = buildInspectorModel({
+      turn: meta(),
+      spans: [
+        toolSpan({ call_id: 'call_1', dur_us: 100_000 }),
+        execSpan({ call_id: 'call_1', dur_us: 40_000, pre_us: 60_000 }),
+        toolSpan({ call_id: 'call_2', name: 'Bash', dur_us: 90_000, ts_us: T0 + 5_000_000 }),
+        execSpan({ call_id: 'call_2', name: 'Bash', dur_us: 30_000, pre_us: 60_000, ts_us: T0 + 5_030_000 }),
+        { schema: 2, ts_us: T0 + 3_900_000, kind: 'approval', turn_id: TURN_ID, call_id: 'call_1', name: 'Read', dur_us: 30_000, status: 'allowed' },
+        { schema: 2, ts_us: T0 + 3_900_000, kind: 'policy', turn_id: TURN_ID, call_id: 'call_1', name: 'authorize_tool', dur_us: 10_000, status: 'allowed' },
+        { schema: 2, ts_us: T0 + 5_000_000, kind: 'approval', turn_id: TURN_ID, call_id: 'call_2', name: 'Bash', dur_us: 50_000, status: 'allowed' },
+      ],
+    })
+    const first = model.rows.find((r) => r.callId === 'call_1')!
+    const second = model.rows.find((r) => r.callId === 'call_2')!
+    expect(first.phases.map((p) => [p.label, p.ms])).toEqual([
+      ['审批等待', 30],
+      ['策略评估', 10],
+      ['前置等待', 20],
+      ['执行', 40],
+    ])
+    expect(second.phases.map((p) => [p.label, p.ms])).toEqual([
+      ['审批等待', 50],
+      ['前置等待', 10],
+      ['执行', 30],
+    ])
+  })
+
   it('never lets phases exceed tool.dur_us and shows the remainder', () => {
     const phases = toolPhases({
       tool: toolSpan({ dur_us: 50_000 }),
