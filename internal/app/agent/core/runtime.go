@@ -73,6 +73,7 @@ type Runtime struct {
 
 	mu            sync.Mutex
 	bridge        *policy.ApprovalBridge
+	approver      policy.Approver
 	routing       *store.RoutingStore
 	factory       sessionfactory.Factory
 	sessionID     string
@@ -85,6 +86,14 @@ type Runtime struct {
 	telemetry     *telemetry.Recorder
 	toolDedup     atomic.Pointer[toolDedupState]
 	planStopped   bool
+
+	// borrowed marks a per-session runtime: it shares the host services (store, audit, hooks, policy,
+	// MCP) with its parent and must not close them in Close.
+	borrowed bool
+	// parent is the host runtime that owns this per-session runtime (nil for the host itself).
+	parent *Runtime
+	// children are per-session runtimes created via NewSessionRuntime; Close tears them down first.
+	children []*Runtime
 }
 
 // NewRuntime assembles the majortom runtime: policy, audit, hooks, skills/roles, cortex factory.
@@ -131,6 +140,7 @@ func NewRuntime(opts Options) (*Runtime, error) {
 	if approver == nil {
 		approver = &policy.CLIPrompt{Interactive: false, Out: out}
 	}
+	rt.approver = approver
 	rt.Toolbox = &Toolbox{
 		Store:     st,
 		Approver:  approver,
@@ -162,46 +172,7 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		}
 		rt.Toolbox.MCP = rt.mcp
 	}
-	rt.bridge = &policy.ApprovalBridge{
-		Policy: pol,
-		Host: policy.BridgeHost{
-			Approver:          func() policy.Approver { return rt.Toolbox.Approver },
-			PermissionProfile: func() string { return rt.Toolbox.PermissionProfile },
-			PlanMode:          rt.PlanMode,
-			BeforeApproval: func(ctx context.Context, req policy.ApprovalRequest) (bool, *bool, string) {
-				if rt.Hooks == nil {
-					return false, nil, ""
-				}
-				start := time.Now()
-				hr := rt.Hooks.Run(ctx, hooks.HookBeforeApproval, map[string]any{
-					"title": req.Title, "device": req.Device, "detail": req.Detail,
-				})
-				if tr := rt.currentTurn(); tr != nil {
-					tr.AddHook(time.Since(start))
-				}
-				return hr.Block, hr.Allow, hr.Reason
-			},
-			Audit: func(tool, decision, detail string, isErr bool) {
-				if rt.Audit == nil {
-					return
-				}
-				rt.Audit.Log(audit.AuditEntry{
-					Event: "approval", Tool: tool, Session: rt.AuditSession(), Role: rt.activeRoleName(),
-					Decision: decision, Detail: detail, Error: isErr,
-				})
-			},
-			ObservePolicy: func(name string, dur time.Duration, status string) {
-				if tr := rt.currentTurn(); tr != nil {
-					tr.AddPolicy(name, dur, status)
-				}
-			},
-			ObserveApproval: func(name string, dur time.Duration, status string) {
-				if tr := rt.currentTurn(); tr != nil {
-					tr.AddApproval(name, dur, status)
-				}
-			},
-		},
-	}
+	rt.bridge = rt.buildBridge()
 
 	// Initial session: session log (a new one is created if the caller did not specify one)
 	rt.RefreshInstructions()
@@ -221,22 +192,28 @@ func NewRuntime(opts Options) (*Runtime, error) {
 }
 
 // Close releases the factory, MCP connections, and the session log.
+// For a per-session runtime (NewSessionRuntime) it releases only that session's state and keeps
+// the shared services (store, audit, hooks, policy, MCP) alive for the parent runtime.
 func (rt *Runtime) Close() {
 	if rt == nil {
 		return
 	}
+	rt.mu.Lock()
+	children := append([]*Runtime(nil), rt.children...)
+	rt.children = nil
+	rt.mu.Unlock()
+	for _, child := range children {
+		child.Close()
+	}
+	if rt.borrowed {
+		// Drop ourselves from the parent's list so closed session runtimes do not accumulate.
+		rt.detachChild()
+	}
 	if rt.telemetry != nil {
 		rt.telemetry.Close()
 	}
-	if rt.Audit != nil {
-		rt.Audit.Close()
-	}
-	store.FlushAllSessions()
 	if rt.SessionLog != nil {
 		rt.SessionLog.Close()
-	}
-	if rt.Toolbox != nil && rt.Toolbox.MCP != nil {
-		rt.Toolbox.MCP.Close()
 	}
 	if rt.hub != nil {
 		rt.hub.close()
@@ -249,6 +226,16 @@ func (rt *Runtime) Close() {
 	if f != nil {
 		f.CloseAll()
 		_ = f.Shutdown(context.Background())
+	}
+	if rt.borrowed {
+		return
+	}
+	if rt.Audit != nil {
+		rt.Audit.Close()
+	}
+	store.FlushAllSessions()
+	if rt.Toolbox != nil && rt.Toolbox.MCP != nil {
+		rt.Toolbox.MCP.Close()
 	}
 	if rt.cancel != nil {
 		rt.cancel()

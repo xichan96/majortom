@@ -1243,13 +1243,7 @@ func (m *model) submit() tea.Cmd {
 		return tea.Batch(runCmd, dotMatrixTick())
 	}
 	if m.running {
-		m.queued = append(m.queued, text)
-		m.clearInput()
-		m.messages = append(m.messages, chatMessage{
-			Role:    "system",
-			Content: fmt.Sprintf("Queued (#%d): %s (sent after current task; ctrl+c to interrupt)", len(m.queued), truncateDisplay(text, 80)),
-		})
-		return nil
+		return m.submitWhileRunning(text)
 	}
 	m.clearInput()
 	return m.submitText(text)

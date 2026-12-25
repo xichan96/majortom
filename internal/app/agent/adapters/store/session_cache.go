@@ -34,6 +34,9 @@ var sessionCache = struct {
 	started bool
 }{entries: map[string]*sessionCacheEntry{}}
 
+// newSessionMu serializes session-id allocation in cachedNewSessionFile.
+var newSessionMu sync.Mutex
+
 func cacheEntryFor(root, id string) (*sessionCacheEntry, error) {
 	path, err := sessionFilePath(root, id)
 	if err != nil {
@@ -212,7 +215,11 @@ func cachedSaveSessionGoal(root, id string, goal *appdto.GoalState) error {
 }
 
 // cachedNewSessionFile creates and registers an empty session file.
+// The id is second-granular, so concurrent creators (parallel POST /api/sessions, parallel WS
+// handshakes without session_id) must be serialized or they would pick the same id.
 func cachedNewSessionFile(root string) (string, error) {
+	newSessionMu.Lock()
+	defer newSessionMu.Unlock()
 	dir := SessionsDir(root)
 	if dir == "" {
 		return "", fmt.Errorf("note store not initialized")

@@ -84,6 +84,29 @@ func (a *Agent) syncUsage() {
 	a.PromptTokens, a.CompletionTokens, a.TotalTokens, a.LastPromptTokens, a.CostUSD = p, c, t, lp, cost
 }
 
+// Steer injects a user message into the turn that is currently running. The
+// message is appended to the conversation before the model's next iteration
+// (or continues the turn when the model was about to stop) without cancelling
+// in-flight model calls or tool execution. It returns an error when no turn is
+// active, so hosts can queue the message as a new turn instead.
+func (a *Agent) Steer(text string, attachments []Attachment) error {
+	if a == nil || a.rt == nil {
+		return errors.New("agent runtime not initialized")
+	}
+	if strings.TrimSpace(text) == "" {
+		return errors.New("empty input")
+	}
+	sess, err := a.rt.ensureSession()
+	if err != nil {
+		return err
+	}
+	if err := sess.TrySteer(cortexInput(text, attachments)); err != nil {
+		return err
+	}
+	a.rt.writeSessionLog("user", text)
+	return nil
+}
+
 // RunTurn handles one turn of user input until the model stops calling tools.
 func (a *Agent) RunTurn(ctx context.Context, input string) error {
 	return a.RunTurnWithAttachments(ctx, input, nil)
@@ -177,6 +200,14 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 				}
 				a.finishTurn(rt, assistant.String(), &assistantEmitted)
 				if st.runErr != nil {
+					// An interrupted turn must surface ctx.Err() (context.Canceled) so hosts can
+					// tell a user interrupt apart from a model failure: aborting the stream makes
+					// the provider return its own error ("stream canceled") or leaves the turn
+					// with no body text at all, both of which would otherwise be reported as a
+					// real failure.
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
 					return st.runErr
 				}
 				if ctx.Err() != nil {

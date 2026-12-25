@@ -295,9 +295,9 @@ func (p *ApprovalPolicy) workspacePermPath() string {
 	return filepath.Join(p.workspace, ".majortom", "permissions.json")
 }
 
-func (p *ApprovalPolicy) remembered(key string) bool {
+func (p *ApprovalPolicy) remembered(sessionID, key string) bool {
 	p.mu.RLock()
-	scope := p.sessionPerm[key]
+	scope := p.sessionPerm[sessionScopeKey(sessionID, key)]
 	p.mu.RUnlock()
 	if scope != "" {
 		return true
@@ -308,11 +308,21 @@ func (p *ApprovalPolicy) remembered(key string) bool {
 	return readPermFile(p.alwaysPermPath())[key] != ""
 }
 
-func (p *ApprovalPolicy) remember(key, scope string) {
+// sessionScopeKey namespaces a "session" scoped permission by session id: one policy is shared by
+// every session the process serves, and an approval granted in one session must not leak into
+// another.
+func sessionScopeKey(sessionID, key string) string {
+	if strings.TrimSpace(sessionID) == "" {
+		return key
+	}
+	return sessionID + "\x00" + key
+}
+
+func (p *ApprovalPolicy) remember(sessionID, key, scope string) {
 	switch scope {
 	case "session":
 		p.mu.Lock()
-		p.sessionPerm[key] = scope
+		p.sessionPerm[sessionScopeKey(sessionID, key)] = scope
 		p.mu.Unlock()
 	case "workspace":
 		wp := p.workspacePermPath()

@@ -138,6 +138,23 @@ the TUI are WebSocket clients: `/api/v1/ws?session_id=` sends `chat` / `command`
 `approval_request` / `question_request` / `done`; HTTP exposes `/api/sessions`, `/api/sessions/{id}`, `/healthz`.
 Once a session is open in the web UI, a TUI attached to the same `--session` sees the same context and streamed output.
 
+Sessions run in parallel: each session gets its own runtime (conversation history, goal/plan, plan mode, active
+role, model/provider override, tool approver), so two sessions can be mid-turn at the same time. Turns inside one
+session are still serialized, and `!` shell commands are refused while that session is busy. A session runtime is
+kept for a short idle grace period after its last WebSocket closes so reconnects keep per-session state.
+
+Measure it end to end against a fake LLM (starts `majortom serve` on an isolated `MAJORTOM_HOME`, so it never
+touches `~/.majortom`):
+
+```bash
+go build -o bin/majortom ./cmd/majortom
+node scripts/chat-concurrency-test.mjs --sessions 8 --delay 600 --rounds 3 --json /tmp/conc.json
+```
+
+It reports the serial baseline, the cross-session speedup, the peak number of in-flight model requests, whether
+two chats in one session stay serialized (and are both answered), and that `interrupt` ends a turn early with a
+cancel error plus the "Interrupted this turn." notice. The port must be in 58787–58799.
+
 ## Tool-chain tracing and performance analysis
 
 Every turn writes structured spans (turn / llm / tool / tool_exec / approval / policy / storage / mcp)

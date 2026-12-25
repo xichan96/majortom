@@ -15,9 +15,7 @@ func (h *Handler) ListSessionsAPI(c *gin.Context) {
 
 // CreateSessionAPI creates an empty session.
 func (h *Handler) CreateSessionAPI(c *gin.Context) {
-	h.runMu.Lock()
 	id, err := agent.NewEmptySession(h.rt.Store)
-	h.runMu.Unlock()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

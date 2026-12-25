@@ -126,6 +126,148 @@ func TestServerChatAndCommand(t *testing.T) {
 	}
 }
 
+func TestServerParallelSessions(t *testing.T) {
+	// A barrier LLM: the first request blocks until the second arrives. Two sessions can only both
+	// finish when their turns really run in parallel (a shared runMu would deadlock the barrier).
+	var mu sync.Mutex
+	requests := 0
+	both := make(chan struct{})
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			mu.Lock()
+			requests++
+			if requests == 2 {
+				close(both)
+			}
+			mu.Unlock()
+			select {
+			case <-both:
+			case <-time.After(3 * time.Second):
+				http.Error(w, "requests serialized", http.StatusGatewayTimeout)
+				return
+			}
+		}
+		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "parallel ok"}}}})
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: " + string(b) + "\n\ndata: [DONE]\n\n"))
+	}))
+	defer llm.Close()
+
+	dir := t.TempDir()
+	cfg := agent.Config{Provider: "openai", BaseURL: llm.URL + "/v1", Model: "m", APIKey: "x", ApprovalMode: "manual", MaxSteps: 5, MemoryWindow: 50, CompressThreshold: 100000, DataDir: dir}
+	rt, err := di.BuildRuntime(di.Params{Config: cfg, ConfigPath: filepath.Join(dir, "ops.toml"), Workspace: dir, Out: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	srv := httptest.NewServer(router.New(rt))
+	defer srv.Close()
+
+	dial := func() (*websocket.Conn, string) {
+		resp, err := http.Post(srv.URL+"/api/sessions", "application/json", bytes.NewReader([]byte("{}")))
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("create session: %v %v", resp, err)
+		}
+		var created struct {
+			ID string `json:"id"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&created)
+		_ = resp.Body.Close()
+		wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/ws?session_id=" + created.ID
+		conn, wsResp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+		if wsResp != nil {
+			_ = wsResp.Body.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn, created.ID
+	}
+
+	connA, idA := dial()
+	defer func() { _ = connA.Close() }()
+	connB, idB := dial()
+	defer func() { _ = connB.Close() }()
+	if idA == idB {
+		t.Fatalf("two sessions share the same id: %s", idA)
+	}
+
+	type outcome struct {
+		err     error
+		reply   string
+		session string
+	}
+	run := func(conn *websocket.Conn, id string) outcome {
+		_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+		// wait for ready
+		for {
+			var m map[string]any
+			if err := conn.ReadJSON(&m); err != nil {
+				return outcome{err: err, session: id}
+			}
+			if m["type"] == "ready" {
+				break
+			}
+		}
+		if err := conn.WriteJSON(map[string]any{"type": "chat", "text": "hello " + id}); err != nil {
+			return outcome{err: err, session: id}
+		}
+		reply := ""
+		for {
+			var m map[string]any
+			if err := conn.ReadJSON(&m); err != nil {
+				return outcome{err: err, session: id}
+			}
+			if m["type"] == "event" {
+				if c, ok := m["content"].(string); ok && (m["kind"] == "assistant" || m["kind"] == "assistant_delta") {
+					reply += c
+				}
+			}
+			if m["type"] == "done" {
+				return outcome{reply: reply, session: id}
+			}
+		}
+	}
+
+	results := make(chan outcome, 2)
+	go func() { results <- run(connA, idA) }()
+	go func() { results <- run(connB, idB) }()
+	for i := 0; i < 2; i++ {
+		select {
+		case out := <-results:
+			if out.err != nil {
+				t.Fatalf("session %s: %v", out.session, out.err)
+			}
+			if !strings.Contains(out.reply, "parallel ok") {
+				t.Fatalf("session %s reply: %q", out.session, out.reply)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("timed out waiting for the two parallel sessions")
+		}
+	}
+	mu.Lock()
+	got := requests
+	mu.Unlock()
+	if got != 2 {
+		t.Fatalf("expected 2 model requests, got %d", got)
+	}
+	// Each session persisted its own history.
+	for _, id := range []string{idA, idB} {
+		resp, err := http.Get(srv.URL + "/api/sessions/" + id)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("get session %s: %v %v", id, resp, err)
+		}
+		var data struct {
+			Messages []map[string]any `json:"messages"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&data)
+		_ = resp.Body.Close()
+		if len(data.Messages) == 0 {
+			t.Fatalf("session %s has no persisted messages", id)
+		}
+	}
+}
+
 func TestServerInitCommandPromptsAgent(t *testing.T) {
 	// readyMsg() calls ListModels -> GET /v1/models on every ready send; the
 	// mock server answers those with an SSE body that is not a model list, so

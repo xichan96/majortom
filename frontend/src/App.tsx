@@ -12,6 +12,13 @@ import type {
 let seq = 0
 const uid = () => `m${Date.now()}_${++seq}`
 
+// isSteerableChat mirrors the server rule: plain chat can be injected into a
+// running turn; "!", "/" commands and "@role" need a turn boundary.
+const isSteerableChat = (text: string) => {
+  if (text.startsWith('@') || text.startsWith('!')) return false
+  return !text.startsWith('/') || text.startsWith('/dev')
+}
+
 function formatTime(s?: string): string {
   if (!s) return ''
   const d = new Date(s)
@@ -124,7 +131,10 @@ export default function App() {
   }, [transmit])
 
   const handleSend = useCallback((text: string, attachments: Attachment[]) => {
-    if (streamingRef.current) {
+    // While a turn is streaming, plain chat is sent right away so the server
+    // can inject it into the running turn (mid-turn steering); commands, shell
+    // and @role switches still wait in the local queue for the turn to finish.
+    if (streamingRef.current && !isSteerableChat(text)) {
       const item: QueueItem = { id: uid(), text, attachments }
       queueRef.current = [...queueRef.current, item]
       setQueue(queueRef.current)

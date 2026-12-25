@@ -56,6 +56,7 @@ type (
 
 var (
 	NewRuntime           = core.NewRuntime
+	NewSessionRuntime    = core.NewSessionRuntime
 	DefaultConfigPath    = core.DefaultConfigPath
 	DefaultDataDir       = core.DefaultDataDir
 	LoadConfig           = core.LoadConfig

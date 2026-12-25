@@ -108,34 +108,36 @@ func (q *wsQuestioner) Ask(ctx context.Context, req agent.QuestionRequest) (map[
 	return resp.Answers, nil
 }
 
-func (h *Handler) readyMsg(sessionID string) map[string]any {
-	cfg := h.rt.Config
+// readyMsg builds the per-connection snapshot of the session's runtime (provider/model, role,
+// skills, usage, goal, plan mode, running subagents).
+func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
+	cfg := rt.Config
 	mode := cfg.ApprovalMode
-	if h.rt.Policy != nil {
-		mode = string(h.rt.Policy.Mode())
+	if rt.Policy != nil {
+		mode = string(rt.Policy.Mode())
 	}
-	skills := make([]map[string]string, 0, len(h.rt.Skills))
-	for _, sk := range h.rt.Skills {
+	skills := make([]map[string]string, 0, len(rt.Skills))
+	for _, sk := range rt.Skills {
 		skills = append(skills, map[string]string{"name": sk.Name, "description": sk.Description})
 	}
-	roles := make([]map[string]string, 0, len(h.rt.Roles))
-	for _, r := range h.rt.Roles {
+	roles := make([]map[string]string, 0, len(rt.Roles))
+	for _, r := range rt.Roles {
 		roles = append(roles, map[string]string{"name": r.Name, "description": r.Description})
 	}
 	cwd, _ := os.Getwd()
-	pt, ct, ctxTokens, ctxWindow := 0, 0, 0, h.rt.ContextWindow()
+	pt, ct, ctxTokens, ctxWindow := 0, 0, 0, rt.ContextWindow()
 	costUSD := 0.0
-	if h.rt.Agent != nil {
-		pt, ct, ctxTokens = h.rt.Agent.PromptTokens, h.rt.Agent.CompletionTokens, h.rt.Agent.LastPromptTokens
-		costUSD = h.rt.Agent.CostUSD
+	if rt.Agent != nil {
+		pt, ct, ctxTokens = rt.Agent.PromptTokens, rt.Agent.CompletionTokens, rt.Agent.LastPromptTokens
+		costUSD = rt.Agent.CostUSD
 	}
 	var goal *agent.GoalState
-	if h.rt.Goal != nil {
-		goal = h.rt.Goal.Snapshot()
+	if rt.Goal != nil {
+		goal = rt.Goal.Snapshot()
 	}
 	agentsRunning := 0
-	if h.rt.Toolbox != nil && h.rt.Toolbox.Subagents != nil {
-		for _, it := range h.rt.Toolbox.Subagents.Snapshot() {
+	if rt.Toolbox != nil && rt.Toolbox.Subagents != nil {
+		for _, it := range rt.Toolbox.Subagents.Snapshot() {
 			if it.Status == "running" {
 				agentsRunning++
 			}
@@ -143,49 +145,55 @@ func (h *Handler) readyMsg(sessionID string) map[string]any {
 	}
 	return map[string]any{
 		"type": "ready", "session_id": sessionID,
-		"provider": cfg.Provider, "model": cfg.Model, "role": h.rt.ActiveRole,
-		"approval_mode": mode, "data_dir": h.rt.Store.Dir,
-		"usage":  h.rt.Agent.UsageSummary(),
+		"provider": cfg.Provider, "model": cfg.Model, "role": rt.ActiveRole,
+		"approval_mode": mode, "data_dir": rt.Store.Dir,
+		"usage":  rt.Agent.UsageSummary(),
 		"skills": skills, "roles": roles,
 		"cwd": cwd, "branch": agent.GitBranch(cwd),
 		"prompt_tokens": pt, "completion_tokens": ct,
 		"context_tokens": ctxTokens, "context_window": ctxWindow,
 		"cost_usd": costUSD, "reasoning": cfg.ReasoningEffort,
-		"permission": h.rt.EffectivePermissionProfile(),
+		"permission": rt.EffectivePermissionProfile(),
 		"models":     agent.ListModels(cfg),
-		"plan_mode":  h.rt.PlanMode(), "goal": goal, "agents_running": agentsRunning,
+		"plan_mode":  rt.PlanMode(), "goal": goal, "agents_running": agentsRunning,
 	}
 }
 
 func (h *Handler) AgentWSAPI(gc *gin.Context) {
 	sessionID := gc.Query("session_id")
 	if sessionID == "" {
-		h.runMu.Lock()
 		id, err := agent.NewEmptySession(h.rt.Store)
-		h.runMu.Unlock()
 		if err != nil {
 			gc.String(http.StatusInternalServerError, err.Error())
 			return
 		}
 		sessionID = id
 	}
+	// Bind the connection to the session's own runtime; it stays alive while at least one
+	// connection or running turn references it.
+	slot, release, err := h.hold(sessionID)
+	if err != nil {
+		gc.String(http.StatusBadRequest, err.Error())
+		return
+	}
+	defer release()
 	conn, err := h.up.Upgrade(gc.Writer, gc.Request, nil)
 	if err != nil {
 		return
 	}
 	c := &wsClient{conn: conn, pending: map[string]chan json.RawMessage{}}
-	h.rt.RunHook(context.Background(), agent.HookSessionStart, map[string]any{"platform": "server", "session": sessionID})
-	if h.rt.Audit != nil {
-		h.rt.Audit.Log(agent.AuditEntry{Event: "session_start", Session: sessionID, Role: h.rt.ActiveRole, Detail: "server"})
+	slot.rt.RunHook(context.Background(), agent.HookSessionStart, map[string]any{"platform": "server", "session": sessionID})
+	if slot.rt.Audit != nil {
+		slot.rt.Audit.Log(agent.AuditEntry{Event: "session_start", Session: sessionID, Role: slot.rt.ActiveRole, Detail: "server"})
 	}
 	defer func() {
-		h.rt.RunHook(context.Background(), agent.HookSessionEnd, map[string]any{"platform": "server", "session": sessionID})
-		if h.rt.Audit != nil {
-			h.rt.Audit.Log(agent.AuditEntry{Event: "session_end", Session: sessionID, Role: h.rt.ActiveRole, Detail: "server"})
+		slot.rt.RunHook(context.Background(), agent.HookSessionEnd, map[string]any{"platform": "server", "session": sessionID})
+		if slot.rt.Audit != nil {
+			slot.rt.Audit.Log(agent.AuditEntry{Event: "session_end", Session: sessionID, Role: slot.rt.ActiveRole, Detail: "server"})
 		}
 		conn.Close()
 	}()
-	c.send(h.readyMsg(sessionID))
+	c.send(readyMsg(slot.rt, sessionID))
 
 	for {
 		_, raw, err := conn.ReadMessage()
@@ -211,58 +219,57 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 		case "question_response":
 			c.deliver(msg.RequestID, raw)
 		case "chat":
-			go h.processInput(c, sessionID, msg.Text, msg.Attachments)
+			h.goSession(slot, func() { h.processInput(slot, c, msg.Text, msg.Attachments) })
 		case "shell":
 			ctxFlag := msg.InContext
 			if !ctxFlag && !strings.Contains(string(raw), `"in_context"`) {
 				ctxFlag = true
 			}
-			go h.processShell(c, sessionID, msg.Text, ctxFlag)
+			h.goSession(slot, func() { h.processShell(slot, c, msg.Text, ctxFlag) })
 		case "command":
-			go h.processInput(c, sessionID, msg.Text, nil)
+			h.goSession(slot, func() { h.processInput(slot, c, msg.Text, nil) })
 		case "interrupt":
-			go h.interruptRun()
+			h.goSession(slot, slot.interrupt)
 		case "agents_list":
-			go h.sendAgents(c)
+			h.goSession(slot, func() { sendAgents(slot.rt, c) })
 		case "agents_cancel":
-			if h.rt.Toolbox != nil && h.rt.Toolbox.Subagents != nil {
-				_, _ = h.rt.Toolbox.Subagents.Cancel(msg.TaskID)
-			}
-			go h.sendAgents(c)
+			h.goSession(slot, func() {
+				if rt := slot.rt; rt.Toolbox != nil && rt.Toolbox.Subagents != nil {
+					_, _ = rt.Toolbox.Subagents.Cancel(msg.TaskID)
+				}
+				sendAgents(slot.rt, c)
+			})
 		case "resume":
 			go h.processResume(c, sessionID, msg.Text)
 		}
 	}
 }
 
-func (h *Handler) processShell(c *wsClient, sessionID, command string, inContext bool) {
+func (h *Handler) processShell(slot *sessionSlot, c *wsClient, command string, inContext bool) {
+	rt := slot.rt
 	command = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(command), "!"))
 	if command == "" {
 		return
 	}
-	if !h.runMu.TryLock() {
-		c.send(map[string]any{"type": "message", "role": "system", "content": "A task is currently running; ! commands cannot run right now. Wait or interrupt the task first."})
+	if !slot.mu.TryLock() {
+		c.send(map[string]any{"type": "message", "role": "system", "content": "A task is currently running in this session; ! commands cannot run right now. Wait or interrupt the task first."})
 		return
 	}
-	defer h.runMu.Unlock()
-	if _, err := h.rt.ResumeSession(sessionID); err != nil {
-		c.send(map[string]any{"type": "message", "role": "error", "content": err.Error()})
-		return
-	}
-	h.rt.Toolbox.Approver = &wsApprover{c: c}
-	h.rt.Toolbox.Questioner = &wsQuestioner{c: c}
+	defer slot.mu.Unlock()
+	rt.Toolbox.Approver = &wsApprover{c: c}
+	rt.Toolbox.Questioner = &wsQuestioner{c: c}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	out, isErr := h.rt.RunShell(ctx, command)
+	out, isErr := rt.RunShell(ctx, command)
 	if inContext {
-		h.rt.RecordShellContext(command, out, isErr)
+		rt.RecordShellContext(command, out, isErr)
 	}
 	c.send(map[string]any{
 		"type": "event", "kind": "shell_result", "content": out,
 		"tool_name": "Bash", "summary": "! " + command, "is_error": isErr,
 		"in_context": inContext,
 	})
-	c.send(h.readyMsg(sessionID))
+	c.send(readyMsg(rt, slot.id))
 }
 
 func (h *Handler) processResume(c *wsClient, sessionID, target string) {
@@ -271,99 +278,140 @@ func (h *Handler) processResume(c *wsClient, sessionID, target string) {
 	_ = target
 }
 
-func (h *Handler) processInput(c *wsClient, sessionID, text string, atts []agent.Attachment) {
+func (h *Handler) processInput(slot *sessionSlot, c *wsClient, text string, atts []agent.Attachment) {
+	rt := slot.rt
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
 	}
-	h.runMu.Lock()
-	defer h.runMu.Unlock()
-	if _, err := h.rt.ResumeSession(sessionID); err != nil {
-		c.send(map[string]any{"type": "message", "role": "error", "content": err.Error()})
-		c.send(map[string]any{"type": "done", "error": err.Error()})
+	// Mid-turn steering: when another turn holds the slot lock, a plain chat
+	// message is injected into the running turn instead of queueing behind
+	// the lock until it finishes. Slash commands and @role switches need a
+	// turn boundary and still wait for the slot as before.
+	if !slot.mu.TryLock() {
+		if isSteerableChat(text) {
+			if err := rt.Agent.Steer(text, atts); err == nil {
+				return
+			}
+		}
+		slot.mu.Lock()
+	}
+	defer slot.mu.Unlock()
+	rt.Toolbox.Approver = &wsApprover{c: c}
+	rt.Toolbox.Questioner = &wsQuestioner{c: c}
+
+	runText, ok := resolveInput(rt, slot.id, c, text)
+	if !ok {
 		return
 	}
-	h.rt.Toolbox.Approver = &wsApprover{c: c}
-	h.rt.Toolbox.Questioner = &wsQuestioner{c: c}
+	runTurn(rt, slot, c, runText, atts)
+}
 
-	// Slash command or skill expansion
+// isSteerableChat reports whether text can be injected into a running turn:
+// plain chat text only. Slash commands (/dev prompts excepted) and @role
+// switches need a turn boundary.
+func isSteerableChat(text string) bool {
+	if strings.HasPrefix(text, "@") || strings.HasPrefix(text, "!") {
+		return false
+	}
+	return !strings.HasPrefix(text, "/") || strings.HasPrefix(text, "/dev")
+}
+
+// resolveInput turns the raw input into the prompt text of the turn: a leading "/" is resolved as
+// a built-in command or a skill invocation, and "@role" switches the session's role. ok=false
+// means the input was fully answered already and no turn must run.
+func resolveInput(rt *agent.Runtime, sessionID string, c *wsClient, text string) (string, bool) {
 	runText := text
 	if strings.HasPrefix(text, "/") && !strings.HasPrefix(text, "/dev") {
-		cmdName, cmdRest := agent.SplitSlashCommand(text)
-		if strings.EqualFold(cmdName, "init") {
-			if notice := h.rt.InitNotice(); notice != "" {
-				c.send(map[string]any{"type": "message", "role": "system", "content": notice})
-			}
-			runText = h.rt.InitPrompt()
-		} else if strings.EqualFold(cmdName, "plan") {
-			out, cont := h.rt.PlanCommand(cmdRest)
-			if out != "" {
-				c.send(map[string]any{"type": "message", "role": "system", "content": out})
-			}
-			if cont == "" {
-				c.send(h.readyMsg(sessionID))
-				return
-			}
-			runText = cont
-		} else if handled, out := h.handleCommand(text); handled {
-			if strings.EqualFold(cmdName, "clear") {
-				c.send(map[string]any{"type": "event", "kind": "cleared"})
-			}
-			if out != "" {
-				c.send(map[string]any{"type": "message", "role": "system", "content": out})
-			}
-			c.send(h.readyMsg(sessionID))
-			return
-		} else {
-			h.rt.RefreshSkills()
-			if expanded, skillName, ok := h.rt.ExpandSlash(text); ok {
-				c.send(map[string]any{"type": "message", "role": "system", "content": "loaded skill /" + skillName})
-				runText = expanded
-			} else {
-				c.send(map[string]any{"type": "message", "role": "error", "content": fmt.Sprintf("unknown command %q (/help for help, /skills for skills)", text)})
-				c.send(h.readyMsg(sessionID))
-				return
-			}
+		expanded, ok := expandSlash(rt, sessionID, c, text)
+		if !ok {
+			return "", false
 		}
+		runText = expanded
 	}
-	// @role
 	if name, rest, ok := agent.SplitRoleMention(runText); ok {
-		if err := h.rt.SetRole(name); err != nil {
+		if err := rt.SetRole(name); err != nil {
 			c.send(map[string]any{"type": "message", "role": "error", "content": err.Error()})
-			c.send(h.readyMsg(sessionID))
-			return
+			c.send(readyMsg(rt, sessionID))
+			return "", false
 		}
-		note := "switched to role @" + h.rt.ActiveRole
-		if r, ok := h.rt.ActiveRoleInfo(); ok && r.Description != "" {
+		note := "switched to role @" + rt.ActiveRole
+		if r, ok := rt.ActiveRoleInfo(); ok && r.Description != "" {
 			note += " — " + r.Description
 		}
 		c.send(map[string]any{"type": "message", "role": "system", "content": note})
-		c.send(h.readyMsg(sessionID))
+		c.send(readyMsg(rt, sessionID))
 		if strings.TrimSpace(rest) == "" {
-			return
+			return "", false
 		}
 		runText = rest
 	}
+	return runText, true
+}
 
+// expandSlash handles a "/…" input: /init and /plan rewrite the prompt, other built-in commands
+// (/help, /clear, /model …) are answered directly, and anything else must be a skill invocation.
+func expandSlash(rt *agent.Runtime, sessionID string, c *wsClient, text string) (string, bool) {
+	cmdName, cmdRest := agent.SplitSlashCommand(text)
+	switch {
+	case strings.EqualFold(cmdName, "init"):
+		if notice := rt.InitNotice(); notice != "" {
+			c.send(map[string]any{"type": "message", "role": "system", "content": notice})
+		}
+		return rt.InitPrompt(), true
+	case strings.EqualFold(cmdName, "plan"):
+		out, cont := rt.PlanCommand(cmdRest)
+		if out != "" {
+			c.send(map[string]any{"type": "message", "role": "system", "content": out})
+		}
+		if cont == "" {
+			c.send(readyMsg(rt, sessionID))
+			return "", false
+		}
+		return cont, true
+	}
+	if handled, out := handleCommand(rt, text); handled {
+		if strings.EqualFold(cmdName, "clear") {
+			c.send(map[string]any{"type": "event", "kind": "cleared"})
+		}
+		if out != "" {
+			c.send(map[string]any{"type": "message", "role": "system", "content": out})
+		}
+		c.send(readyMsg(rt, sessionID))
+		return "", false
+	}
+	rt.RefreshSkills()
+	expanded, skillName, ok := rt.ExpandSlash(text)
+	if !ok {
+		c.send(map[string]any{"type": "message", "role": "error", "content": fmt.Sprintf("unknown command %q (/help for help, /skills for skills)", text)})
+		c.send(readyMsg(rt, sessionID))
+		return "", false
+	}
+	c.send(map[string]any{"type": "message", "role": "system", "content": "loaded skill /" + skillName})
+	return expanded, true
+}
+
+// runTurn executes one model turn for the session, streaming its events to the client.
+func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, atts []agent.Attachment) {
 	ctx, cancel := context.WithCancel(context.Background())
-	h.setRunCancel(cancel)
+	slot.setCancel(cancel)
 	defer func() {
-		h.clearRunCancel()
+		slot.clearCancel()
 		cancel()
 	}()
-	h.rt.Agent.OnEvent = func(ev agent.Event) {
+	rt.Agent.OnEvent = func(ev agent.Event) {
 		msg := map[string]any{
 			"type": "event", "kind": ev.Type, "content": ev.Content,
 			"tool_call_id": ev.ToolCallID, "tool_name": ev.ToolName,
 			"summary": ev.Summary, "is_error": ev.IsError,
 		}
-		if ev.Type == "plan" && h.rt.Goal != nil {
-			msg["goal"] = h.rt.Goal.Snapshot()
+		if ev.Type == "plan" && rt.Goal != nil {
+			msg["goal"] = rt.Goal.Snapshot()
 		}
 		c.send(msg)
 	}
-	err := h.rt.Agent.RunTurnWithAttachments(ctx, runText, atts)
-	h.rt.Agent.OnEvent = nil
+	err := rt.Agent.RunTurnWithAttachments(ctx, runText, atts)
+	rt.Agent.OnEvent = nil
 	errStr := ""
 	if err != nil {
 		errStr = err.Error()
@@ -374,5 +422,5 @@ func (h *Handler) processInput(c *wsClient, sessionID, text string, atts []agent
 		}
 	}
 	c.send(map[string]any{"type": "done", "error": errStr})
-	c.send(h.readyMsg(sessionID))
+	c.send(readyMsg(rt, slot.id))
 }

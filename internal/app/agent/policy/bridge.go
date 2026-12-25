@@ -20,6 +20,9 @@ type BridgeHost struct {
 	Approver          func() Approver
 	PermissionProfile func() string
 	PlanMode          func() bool
+	// SessionID identifies the session the bridge belongs to ("session" scoped permissions are
+	// remembered per session); optional, "" falls back to a single shared bucket.
+	SessionID func() string
 	// BeforeApproval runs the before_approval hook: block=true denies, allow=true lets it through.
 	BeforeApproval func(ctx context.Context, req ApprovalRequest) (block bool, allow *bool, reason string)
 	Audit          func(tool, decision, detail string, isErr bool)
@@ -60,6 +63,14 @@ func (b *ApprovalBridge) profile() string {
 
 func (b *ApprovalBridge) planMode() bool {
 	return b != nil && b.Host.PlanMode != nil && b.Host.PlanMode()
+}
+
+// sessionID returns the session the bridge serves (empty when the host does not track one).
+func (b *ApprovalBridge) sessionID() string {
+	if b == nil || b.Host.SessionID == nil {
+		return ""
+	}
+	return b.Host.SessionID()
 }
 
 func (b *ApprovalBridge) audit(tool, decision, detail string, isErr bool) {
@@ -124,7 +135,7 @@ func (b *ApprovalBridge) commandDecision(command, cwd string) (string, string) {
 		return "allow", ""
 	}
 	key := b.Policy.permKey(res, command)
-	if b.Policy.remembered(key) {
+	if b.Policy.remembered(b.sessionID(), key) {
 		return "allow", ""
 	}
 	if res.Decision == DecisionForbidden {
@@ -278,7 +289,7 @@ func (b *ApprovalBridge) authorizeCommand(ctx context.Context, command, cwd stri
 		return false, err
 	}
 	if allowed && key != "" && decided.Scope != "" {
-		b.Policy.remember(key, decided.Scope)
+		b.Policy.remember(b.sessionID(), key, decided.Scope)
 	}
 	return allowed, nil
 }
@@ -297,7 +308,7 @@ func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, ar
 		return true, nil
 	}
 	req, key, path := b.writeRequest(toolName, args)
-	if b.Policy.remembered(key) {
+	if b.Policy.remembered(b.sessionID(), key) {
 		return true, nil
 	}
 	decided, allowed, err := b.ask(ctx, req)
@@ -305,7 +316,7 @@ func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, ar
 		return false, err
 	}
 	if allowed && decided.Scope != "" {
-		b.Policy.remember(key, decided.Scope)
+		b.Policy.remember(b.sessionID(), key, decided.Scope)
 	}
 	_ = path
 	return allowed, nil
@@ -381,7 +392,7 @@ func (b *ApprovalBridge) AuthorizeShell(ctx context.Context, command, cwd string
 		return false, err.Error()
 	}
 	if allowed && key != "" && dec.Scope != "" {
-		b.Policy.remember(key, dec.Scope)
+		b.Policy.remember(b.sessionID(), key, dec.Scope)
 	}
 	if !allowed {
 		if req.DefaultDeny {

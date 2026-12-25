@@ -21,7 +21,7 @@ require (
 	github.com/muesli/reflow v0.3.0
 	github.com/muesli/termenv v0.16.0
 	github.com/rivo/uniseg v0.4.7
-	github.com/xichan96/cortex v1.75.8
+	github.com/xichan96/cortex v1.75.9
 	github.com/xo/terminfo v1.3.1
 	github.com/yuin/goldmark v1.7.17
 	github.com/yuin/goldmark-emoji v1.0.6
