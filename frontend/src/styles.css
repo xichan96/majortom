@@ -352,6 +352,84 @@ table.md-table th { background: var(--surface-2); }
 .file-preview-empty, .file-preview-error { color: var(--muted); }
 .file-preview-error { color: var(--danger-text); }
 
+/* ---------- 多类型文件预览（CSV / JSON / ipynb / 日志 / HTML / SVG） ---------- */
+.preview-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.preview-tab {
+  padding: 3px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2);
+  color: var(--muted); font-size: 10.5px; font-weight: 650; cursor: pointer;
+}
+.preview-tab.active { border-color: var(--line-strong); background: var(--card); color: var(--text); }
+
+.csv-preview, .log-preview, .json-preview, .ipynb-preview, .html-preview, .svg-preview { min-width: 0; }
+.csv-toolbar, .log-toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 8px; font-size: 10.5px; color: var(--muted);
+}
+.csv-summary { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.csv-sep { opacity: .5; }
+.csv-search {
+  flex: 1 1 120px; min-width: 0; height: 24px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2);
+  color: var(--text); font-size: 11px;
+}
+.csv-header-toggle { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.csv-table-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.csv-table { border-collapse: collapse; font-size: 11px; min-width: 100%; }
+.csv-table th, .csv-table td {
+  padding: 4px 8px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line);
+  text-align: left; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis;
+}
+.csv-table th { position: sticky; top: 0; background: var(--surface-2); color: var(--muted); font-weight: 700; }
+.csv-table tr:last-child td { border-bottom: 0; }
+.csv-table td:last-child, .csv-table th:last-child { border-right: 0; }
+.csv-empty { padding: 10px; color: var(--muted); font-size: 11px; }
+.csv-pager { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 10.5px; color: var(--muted); }
+
+.json-row { display: flex; align-items: baseline; gap: 5px; padding: 1px 0; font: 11px var(--font-mono); }
+.json-row[role="button"] { cursor: pointer; }
+.json-key { color: var(--text); }
+.json-val { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.json-val-string { color: var(--ok-text, #7fb069); }
+.json-val-number { color: var(--warn-text, #d1a15a); }
+.json-val-boolean { color: var(--danger-text); }
+.json-dot { width: 12px; flex: none; }
+.json-state { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.json-state.error { border-color: var(--danger-text); }
+.json-state-desc { margin-top: 4px; color: var(--muted); font: 10.5px var(--font-mono); word-break: break-word; }
+
+.ipynb-cell { margin-bottom: 10px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ipynb-cell-md { padding: 8px 10px; }
+.ipynb-cell-head {
+  display: flex; align-items: center; gap: 6px; padding: 4px 8px;
+  background: var(--surface-2); border-bottom: 1px solid var(--line);
+  color: var(--muted); font: 10px var(--font-mono);
+}
+.ipynb-prompt { color: var(--muted-2); }
+.ipynb-source {
+  margin: 0; padding: 8px 10px; overflow-x: auto;
+  color: var(--code-text); font: 11px/1.55 var(--font-mono); white-space: pre;
+}
+.ipynb-outputs { border-top: 1px solid var(--line); }
+.ipynb-output-text {
+  margin: 0; padding: 7px 10px; overflow-x: auto; white-space: pre-wrap;
+  color: var(--code-text); font: 10.5px/1.5 var(--font-mono);
+}
+.ipynb-output-text.is-error { color: var(--danger-text); }
+.ipynb-output-image { display: block; max-width: 100%; padding: 6px 10px; }
+.ipynb-output-html { padding: 6px 10px; overflow-x: auto; }
+
+.log-lines { border: 1px solid var(--line); border-radius: 8px; background: var(--code-bg); overflow: auto; }
+.log-line { padding: 1px 8px; color: var(--code-text); font: 10.5px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
+.log-line.log-error { color: var(--danger-text); }
+.log-line.log-warn { color: var(--warn-text, #d1a15a); }
+.log-line.log-info { color: var(--text-soft, var(--text)); }
+.log-line.log-debug { color: var(--muted-2); }
+.log-status { white-space: nowrap; }
+
+.html-preview-frame { width: 100%; min-height: 320px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.svg-preview-body { display: grid; place-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.svg-preview-body svg { max-width: 100%; max-height: 420px; }
+
 /* ---------- 工具卡片（移植自 dojo agent-messages.css） ---------- */
 .tag {
   display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px; border-radius: 999px;

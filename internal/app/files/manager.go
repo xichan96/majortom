@@ -1,6 +1,7 @@
 package files
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -59,7 +60,9 @@ func (m *Manager) Roots() []appdto.FileRoot {
 
 // List lists one directory under the given root. dir is relative to the root; an empty
 // dir lists the root itself. With rootID == "abs", dir is an absolute directory and the
-// listing is rooted at it.
+// listing is rooted at it. A file path is tolerated: the listing falls back to the file's
+// parent directory, so a caller that only knows the file (e.g. a skill's SKILL.md) still
+// gets a browsable listing instead of a 400.
 func (m *Manager) List(rootID, dir string) (appdto.FileListing, error) {
 	if m == nil {
 		return appdto.FileListing{}, ErrNotFound
@@ -67,6 +70,11 @@ func (m *Manager) List(rootID, dir string) (appdto.FileListing, error) {
 	base, ok := resolveRoot(m.workspace, rootID, dir)
 	if !ok {
 		return appdto.FileListing{}, ErrNotFound
+	}
+	if rootID == absRootID {
+		if st, statErr := os.Stat(base); statErr == nil && !st.IsDir() {
+			base = filepath.Dir(base)
+		}
 	}
 	rel := dir
 	if rootID == absRootID {
@@ -84,13 +92,25 @@ func (m *Manager) List(rootID, dir string) (appdto.FileListing, error) {
 	for _, e := range entries {
 		out.Entries = append(out.Entries, appdto.FileEntry{
 			Name:     e.Name,
-			Path:     e.Path,
+			Path:     entryPath(rootID, base, e),
 			IsDir:    e.IsDir,
 			Size:     e.Size,
 			Modified: e.Modified,
 		})
 	}
 	return out, nil
+}
+
+// entryPath returns the path the caller should use to reach one listing entry. For the
+// configured roots that is the root-relative path the UI already speaks. For the abs pseudo
+// root the entry path must be absolute: the browser passes it straight back as the next
+// `dir` / `path`, and resolveRoot only accepts absolute paths there — a bare name would be
+// rejected and every subdirectory or file click would fail.
+func entryPath(rootID, base string, e Entry) string {
+	if rootID != absRootID {
+		return e.Path
+	}
+	return filepath.Join(base, e.Name)
 }
 
 // Read returns the content of one file under the given root. With rootID == "abs",
@@ -120,4 +140,41 @@ func (m *Manager) Read(rootID, path string) (appdto.FileContent, error) {
 		Size:      f.Size,
 		Truncated: f.Truncated,
 	}, nil
+}
+
+// Raw returns the raw bytes of one file plus its base name, for previews that cannot go
+// through the JSON `read` endpoint (images, PDFs, anything binary). The same root sandbox
+// rules apply: a path escaping the root is rejected.
+func (m *Manager) Raw(rootID, path string) ([]byte, string, error) {
+	if m == nil {
+		return nil, "", ErrNotFound
+	}
+	base, ok := resolveRoot(m.workspace, rootID, path)
+	if !ok {
+		return nil, "", ErrNotFound
+	}
+	rel := path
+	if rootID == absRootID {
+		rel = filepath.Base(base)
+		base = filepath.Dir(base)
+	}
+	abs, err := resolve(base, rel)
+	if err != nil {
+		return nil, "", err
+	}
+	st, err := os.Stat(abs)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, "", ErrNotFound
+		}
+		return nil, "", err
+	}
+	if st.IsDir() {
+		return nil, "", ErrNotFound
+	}
+	raw, err := os.ReadFile(abs)
+	if err != nil {
+		return nil, "", err
+	}
+	return raw, filepath.Base(abs), nil
 }

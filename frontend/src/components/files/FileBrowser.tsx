@@ -13,79 +13,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, FileText, FolderOpen, Image as ImageIcon } from 'lucide-react'
 import { fetchFileContent, fetchFileList, fetchFileRoots } from '../../api'
 import type { FileContent, FileEntry, FileRoot } from '../../types'
-import { renderMarkdown } from '../../markdown'
 import { t } from '../../i18n'
 import { FileIcon, FolderIcon } from '../FileIcon'
+import { FilePreview, formatSize } from './FilePreview'
 
-/** 人类可读大小：B / KB / MB。 */
-export function formatSize(n: number): string {
-  if (!n || n < 0) return ''
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / 1024 / 1024).toFixed(1)} MB`
-}
-
-/** 按文件名推断预览类型。 */
-export function previewKind(name: string): 'markdown' | 'image' | 'text' {
-  const base = (name.split(/[\\/]/).pop() ?? '').toLowerCase()
-  if (/\.(md|mdx|markdown)$/.test(base)) return 'markdown'
-  if (/\.(png|jpe?g|gif|webp|bmp|ico|avif|svg)$/.test(base)) return 'image'
-  return 'text'
-}
-
-/** 拆出 Markdown 的 frontmatter（`---` 包起来的头部）与正文。 */
-export function splitFrontmatter(src: string): { meta: [string, string][]; body: string } {
-  const m = src.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
-  if (!m) return { meta: [], body: src }
-  const meta: [string, string][] = []
-  for (const line of m[1].split(/\r?\n/)) {
-    const kv = line.match(/^([A-Za-z0-9_.-]+)\s*:\s*(.*)$/)
-    if (kv) meta.push([kv[1], kv[2].trim()])
-  }
-  return { meta, body: src.slice(m[0].length) }
-}
-
-/** FilePreview 渲染单个文件的内容。 */
-export function FilePreview({
-  content,
-  name,
-  className,
-}: {
-  content: string
-  name: string
-  className?: string
-}) {
-  const kind = previewKind(name)
-  if (kind === 'image') {
-    return (
-      <div className={`md-body file-preview-image${className ? ` ${className}` : ''}`}>
-        <img src={content} alt={name} />
-      </div>
-    )
-  }
-  if (kind === 'markdown') {
-    const { meta, body } = splitFrontmatter(content)
-    return (
-      <div className={`md-body${className ? ` ${className}` : ''}`}>
-        {meta.length > 0 && (
-          <table className="fm-table">
-            <tbody>
-              {meta.map(([k, v]) => (
-                <tr key={k}><th>{k}</th><td>{v}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <div dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }} />
-      </div>
-    )
-  }
-  return (
-    <div className={`md-body${className ? ` ${className}` : ''}`}>
-      <pre className="file-preview-text">{content}</pre>
-    </div>
-  )
-}
+export { FilePreview, formatSize }
 
 interface TreeState {
   /** 已展开的目录（相对 root 的路径）。 */
@@ -272,7 +204,13 @@ export function FileBrowser({
 
       {error && <div className="md-body file-preview-error">{error}</div>}
       {!error && loading && <div className="md-body">{t('加载中…')}</div>}
-      {!error && !loading && file && <FilePreview content={file.content} name={file.name} />}
+      {!error && !loading && file && (
+        <FilePreview
+          content={file.content}
+          name={file.name}
+          rawUrl={rawFileUrl(effectiveRoot, file.path)}
+        />
+      )}
       {!error && !loading && !file && (
         <div className="md-body file-preview-empty">
           {t('从左侧选择一个文件查看内容')}
@@ -285,6 +223,12 @@ export function FileBrowser({
 interface Row {
   entry: FileEntry
   depth: number
+}
+
+/** 图片等二进制文件的原始内容地址。 */
+function rawFileUrl(root: string, path: string): string {
+  const q = new URLSearchParams({ root, path })
+  return `/api/files/raw?${q.toString()}`
 }
 
 /** 把已加载的目录树拍平成带缩进的行。 */

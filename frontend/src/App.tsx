@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Check, Circle, CircleAlert, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Target } from 'lucide-react'
+import { Activity, Check, Circle, CircleAlert, FolderTree, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Target } from 'lucide-react'
 import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, renameSession } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
@@ -7,6 +7,7 @@ import { Markdown } from './components/Markdown'
 import { QuestionCard } from './components/QuestionCard'
 import { SessionItem, sessionTitle } from './components/SessionItem'
 import { SettingsModal } from './components/settings/SettingsModal'
+import { WorkspaceFilesPanel } from './components/files/WorkspaceFilesPanel'
 import { ToolGroup } from './components/ToolGroup'
 import { UsageBadge } from './components/UsageBadge'
 import { mapHistory } from './history'
@@ -63,6 +64,7 @@ export default function App() {
   })
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 860px)').matches : false))
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [filesOpen, setFilesOpen] = useState(false)
   // 界面语言（config.toml 的 language）：启动时拉一次设置快照，保存后由设置弹窗回调更新。
   const [, setLangTick] = useState(0)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
@@ -592,6 +594,16 @@ export default function App() {
           >
             <Activity />
           </button>
+          <button
+            type="button"
+            className="icon-btn insp-toggle"
+            title={t('工作区文件')}
+            aria-label={t('工作区文件')}
+            aria-pressed={filesOpen}
+            onClick={() => setFilesOpen((v) => !v)}
+          >
+            <FolderTree />
+          </button>
           <button type="button" className="icon-btn" title={t('设置（⌘/Ctrl + ,）')} aria-label={t('设置')} onClick={() => setSettingsOpen(true)}><Settings /></button>
           <button type="button" className="icon-btn" title={t('切换主题')} aria-label={theme === 'dark' ? t('切换到浅色主题') : t('切换到深色主题')} onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}</button>
         </header>
@@ -722,6 +734,14 @@ export default function App() {
                 onSelectTurn={inspector.selectTurn}
               />
             </>
+          )}
+          {filesOpen && (
+            <WorkspaceFilesPanel
+              layoutMode={inspectorLayout.layoutMode}
+              contentWidth={inspectorLayout.contentWidth}
+              contentHeight={inspectorLayout.contentHeight}
+              onClose={() => setFilesOpen(false)}
+            />
           )}
         </div>
       </main>
