@@ -6,7 +6,7 @@ tree with hard boundaries between layers.
 
 ## Prerequisites
 
-- Go **1.26+** (see `go.mod`; CI pins `go-version`).
+- Go **1.27.3+** (see `go.mod`; CI pins `go-version`).
 - Node **24+** and npm (only if you touch `frontend/`).
 - `golangci-lint` **v2.15.0** (see `.golangci.yml`).
 
