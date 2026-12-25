@@ -49,6 +49,8 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			settings.POST("/test", h.TestConnectionAPI)
 			settings.POST("/roles", h.SaveRoleAPI)
 			settings.DELETE("/roles/:name", h.DeleteRoleAPI)
+			settings.GET("/skills/targets", h.SkillTargetsAPI)
+			settings.POST("/skills/upload", h.UploadSkillAPI)
 		}
 		api.GET("/v1/ws", h.AgentWSAPI)
 	}

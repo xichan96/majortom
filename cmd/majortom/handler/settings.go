@@ -1,12 +1,16 @@
 package handler
 
 import (
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/xichan96/majortom/internal/appdto"
 )
+
+// maxSkillUploadBytes caps one skill package upload (the installer enforces the same ceiling).
+const maxSkillUploadBytes = 24 << 20
 
 // GetSettingsAPI serves GET /api/settings: the effective configuration plus the discovered
 // roles / skills / rules shown in the settings modal.
@@ -64,4 +68,33 @@ func (h *Handler) DeleteRoleAPI(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"snapshot": h.rt.SettingsSnapshot()})
+}
+
+// SkillTargetsAPI serves GET /api/settings/skills/targets: the directories an uploaded skill
+// package can be installed into.
+func (h *Handler) SkillTargetsAPI(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"targets": h.rt.SkillInstallTargets()})
+}
+
+// UploadSkillAPI serves POST /api/settings/skills/upload: multipart form with a "file" part
+// (.zip / .tar.gz) and an optional "target" key, installing the package into a skill directory.
+func (h *Handler) UploadSkillAPI(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSkillUploadBytes)
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少上传文件（表单字段 file）: " + err.Error()})
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "读取上传文件失败: " + err.Error()})
+		return
+	}
+	installed, err := h.rt.InstallSkill(data, header.Filename, c.PostForm("target"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"path": installed, "snapshot": h.rt.SettingsSnapshot()})
 }
