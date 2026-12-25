@@ -66,6 +66,8 @@ pragma at the top of the file.
 | `src/inspector/breakpoints.test.ts` | 11 | `layoutMode` / `overlayMode` / `bottomDetailMode` / `sheetMode` / resizer gating + shared class names |
 | `src/inspector/prefs.test.ts` | 12 | `clampInspectorSize` bounds, prefs parse/serialise tolerance, reset / size helpers |
 | `src/inspector/format.test.ts` | 8 | ms / offset / percentage / timeline-tick formatting |
+| `src/inspector/export.test.ts` | 6 | current-turn JSON/Markdown export, table escaping / code fences, safe filenames |
+| `src/inspector/InspectorPanel.layout.test.tsx` | 3 | happy-dom: bottom dock detail column is a right-side grid child (wide/medium), right dock keeps stacked layout |
 | `src/inspector/inspector-render.test.tsx` | 15 | `renderToString` smoke: panel title / stats / filters / rows, notices (truncated, legacy, capture off), empty + error states, detail tabs, unlinked hints |
 | `src/inspector/InspectorResizer.test.tsx` | 17 | happy-dom: separator aria values, keyboard 16px + persistence, dblclick reset, pointer drag (CSS var during drag, commit on up, clamp), `ResizeObserver` breakpoints, sidebar-collapse re-clamp |
 | `src/inspector/useInspector.test.tsx` | 12 | happy-dom: `trace_subscribed` snapshot + forced refresh, `turn_started` after spans, seq-gap debounced refresh, `done` waiting for summary / timeout fallback, socket-close settlement, idempotent reconnect merge, tool index |
