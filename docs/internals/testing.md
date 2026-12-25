@@ -54,9 +54,16 @@ need only a table-driven test to move off zero.
 |---|---|---|
 | `src/markdown.test.ts` | 9 | escaping, inline markup, code fences, tables, CRLF |
 | `src/api.test.ts` | 5 | field-casing normalisation, 404 as empty history, URL escaping |
+| `src/history.test.ts` | 6 | `Input: {...}` envelope parsing, tool call flattening + replay order |
+| `src/skillPrompt.test.ts` | 5 | expanding a `/skill` turn back into `/name task` for display |
+| `src/toolFormat.test.ts` | 13 | per-tool arg summaries, result size / line counts, truncation |
+| `src/toolGroups.test.ts` | 11 | grouping adjacent tool items, step counts, duration, elapsed clock, step labels |
+| `src/components/composer.test.ts` | 3 | slash-command popup filtering and insertion |
+| `src/components/agent-render.test.tsx` | 12 | `renderToString` smoke: tool group collapsed / live / failed / solo |
 
-Components (`App.tsx`, `Composer.tsx`, `ToolCard.tsx`, …) have no tests: they
-need a DOM environment (`jsdom` or `happy-dom`) which is not installed yet.
+Components (`App.tsx`, `Composer.tsx`, `ToolGroup.tsx`, …) have no DOM tests:
+they need a DOM environment (`jsdom` or `happy-dom`) which is not installed yet.
+`agent-render.test.tsx` only smokes their `renderToString` output.
 Adding one is welcome; until then keep logic that is worth testing out of the
 components — `markdown.ts` and `api.ts` are the model for that.
 

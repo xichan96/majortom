@@ -1,0 +1,1166 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>majortom · 设置界面原型（方案 A / B / C）</title>
+<style>
+/* ============================================================
+   设计令牌：直接复用 frontend/src/styles.css（浅色 + 深色）
+   ============================================================ */
+:root {
+  color-scheme: light;
+  --page-base: #eef0f3;
+  --surface: #ffffff;
+  --surface-2: #f5f6f8;
+  --surface-3: #eef0f2;
+  --card: #ffffff;
+  --text: #24272d;
+  --text-soft: #454a53;
+  --muted: #71777f;
+  --muted-2: #9aa1ab;
+  --line: #e8eaee;
+  --line-strong: #d9dce1;
+  --mint: #cfe6dc;
+  --mint-strong: #3f8a6d;
+  --mint-soft: #eff7f3;
+  --coral: #b45a63;
+  --coral-soft: #fbf0f1;
+  --amber: #a9762f;
+  --amber-soft: #faf4e9;
+  --accent-blue: #4b63c0;
+  --solid-bg: #1b1e24;
+  --solid-bg-hover: #2c3038;
+  --solid-fg: #ffffff;
+  --code-bg: #f4f5f8;
+  --code-text: #343a4e;
+  --warn-text: #a9781f;
+  --danger-text: #b94f59;
+  --hover-bg: #fafbfc;
+  --overlay: rgba(17, 20, 26, 0.32);
+  --shadow-card: 0 8px 20px rgba(17, 20, 26, 0.05);
+  --shadow-float: 0 18px 48px rgba(17, 20, 26, 0.14);
+  --radius-card: 16px;
+  --radius-inner: 12px;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Segoe UI", sans-serif;
+  --font-mono: "SFMono-Regular", "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page-base: #0f1217;
+  --surface: #1d2129;
+  --surface-2: #181b21;
+  --surface-3: #262b34;
+  --card: #1f232b;
+  --text: #e7eaf0;
+  --text-soft: #c2c8d3;
+  --muted: #8d95a3;
+  --muted-2: #6d7684;
+  --line: #262b34;
+  --line-strong: #343a46;
+  --mint: #2f4d42;
+  --mint-strong: #67c7a4;
+  --mint-soft: #17251f;
+  --coral: #e08d95;
+  --coral-soft: #2b1a1d;
+  --amber: #d8a75f;
+  --amber-soft: #2a2114;
+  --accent-blue: #8aa0f1;
+  --solid-bg: #dfe4ec;
+  --solid-bg-hover: #cdd4e0;
+  --solid-fg: #14171c;
+  --code-bg: #101318;
+  --code-text: #c8cee6;
+  --warn-text: #d8a75f;
+  --danger-text: #e08d95;
+  --hover-bg: rgba(255, 255, 255, 0.035);
+  --overlay: rgba(0, 0, 0, 0.62);
+  --shadow-card: 0 8px 20px rgba(0, 0, 0, 0.2);
+  --shadow-float: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--page-base); color: var(--text); font: 13px/1.6 var(--font-ui); }
+code { font-family: var(--font-mono); font-size: .92em; background: var(--code-bg); color: var(--code-text); padding: 1px 5px; border-radius: 5px; }
+
+/* ---------- 原型控制条（非产品 UI） ---------- */
+.proto-bar {
+  position: sticky; top: 0; z-index: 600; display: flex; align-items: center; gap: 12px;
+  height: 48px; padding: 0 16px; background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.proto-title { font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
+.proto-seg { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); gap: 2px; }
+.proto-seg button {
+  padding: 5px 12px; border: 0; border-radius: 8px; background: none; color: var(--muted);
+  font: inherit; font-size: 11.5px; cursor: pointer; white-space: nowrap;
+}
+.proto-seg button.on { background: var(--surface); color: var(--text); font-weight: 650; box-shadow: var(--shadow-card); }
+.spacer { flex: 1 1 auto; }
+
+/* ---------- 通用按钮 / 胶囊（取自 styles.css） ---------- */
+.btn { border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--text); font: inherit; cursor: pointer; padding: 6px 12px; font-size: 12px; }
+.btn:hover { border-color: var(--line-strong); background: var(--hover-bg); }
+.btn-sm { padding: 4px 10px; font-size: 11.5px; }
+.btn-xs { padding: 2px 8px; font-size: 10.5px; border-radius: 7px; }
+.btn-solid { border-color: transparent; background: var(--solid-bg); color: var(--solid-fg); }
+.btn-solid:hover { background: var(--solid-bg-hover); }
+.btn-ghost { background: transparent; }
+.btn:disabled { opacity: .5; cursor: default; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; flex: 0 0 auto;
+  border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text-soft); cursor: pointer; font-size: 15px;
+}
+.icon-btn:hover { background: var(--surface-3); color: var(--text); }
+.icon-btn.on { background: var(--surface-3); color: var(--text); }
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
+  background: var(--surface-2); color: var(--text-soft); font-size: 10.5px; white-space: nowrap;
+}
+.chip-mint { background: var(--mint-soft); color: var(--mint-strong); }
+.chip-amber { background: var(--amber-soft); color: var(--amber); }
+.chip-coral { background: var(--coral-soft); color: var(--coral); }
+.conn-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 10.5px; }
+.conn-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mint-strong); }
+.agent-usage { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-soft); font-family: var(--font-mono); font-size: 9.5px; }
+
+/* ---------- 舞台 & 现有页面 mock ---------- */
+.stage { position: relative; height: calc(100vh - 48px); min-height: 640px; overflow: hidden; background: var(--page-base); }
+.app { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: 100%; background: var(--surface); }
+.mock-sidebar { display: flex; flex-direction: column; gap: 8px; padding: 14px 12px; border-right: 1px solid var(--line); background: var(--surface-2); }
+.mock-sidebar .sb-title { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.mock-sidebar .sb-search { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted-2); font-size: 12px; }
+.sb-item { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 9px; color: var(--text-soft); font-size: 12px; }
+.sb-item .meta { color: var(--muted-2); font-size: 10px; }
+.sb-item.active { background: var(--surface-3); color: var(--text); box-shadow: inset 2px 0 0 var(--accent-blue); }
+.mock-main { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--surface); }
+.mock-titlebar { display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+.mock-titlebar .eyebrow { display: flex; align-items: center; gap: 5px; color: var(--muted-2); font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.logo-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mint-strong); }
+.mock-titlebar h1 { margin: 1px 0 0; font-size: 14.5px; font-weight: 700; }
+.mock-titlebar .sub { color: var(--muted-2); font-size: 10px; }
+.mock-titlebar .spacer { flex: 1; }
+.mock-messages { flex: 1; min-height: 0; overflow: hidden; padding: 20px 22px; display: flex; flex-direction: column; gap: 14px;
+  background: radial-gradient(60% 40% at 50% 0%, var(--surface-2), transparent 70%), var(--surface); }
+.bubble-row { display: flex; flex-direction: column; gap: 4px; }
+.bubble-row.user { align-items: flex-end; }
+.bubble-row .lbl { color: var(--muted-2); font-size: 9.5px; font-weight: 680; padding: 0 4px; }
+.bubble { max-width: min(620px, 88%); padding: 10px 13px; border-radius: 13px; border: 1px solid var(--line); font-size: 12.5px; line-height: 1.7; }
+.bubble-row.user .bubble { border-bottom-right-radius: 5px; background: var(--surface-2); }
+.bubble-row.agent .bubble { border-bottom-left-radius: 5px; background: var(--card); color: var(--text-soft); box-shadow: var(--shadow-card); }
+.mini-tool { width: min(620px, 88%); border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 7px 10px; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-soft); }
+.mock-composer { margin: 0 18px 16px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: var(--shadow-card); color: var(--muted-2); font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
+.mock-composer .send { margin-left: auto; width: 28px; height: 28px; border-radius: 9px; background: var(--solid-bg); }
+
+/* ---------- 设置通用组件 ---------- */
+.set-nav { display: flex; flex-direction: column; gap: 2px; }
+.set-nav .nav-group { padding: 12px 8px 4px; color: var(--muted-2); font: 700 9px/1.2 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
+.set-nav-item {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px; border: 0; border-radius: 9px;
+  background: none; color: var(--text-soft); font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.set-nav-item:hover { background: var(--surface-3); }
+.set-nav-item.on { background: var(--surface-3); color: var(--text); font-weight: 650; box-shadow: inset 2px 0 0 var(--accent-blue); }
+.set-nav-item .ic { width: 14px; text-align: center; color: var(--muted-2); font-size: 11px; }
+.set-nav-item.on .ic { color: var(--accent-blue); }
+.set-nav-item .cnt { margin-left: auto; color: var(--muted-2); font: 10px var(--font-mono); }
+
+.set-head { margin-bottom: 14px; }
+.set-head h2 { margin: 0 0 4px; font-size: 15.5px; font-weight: 720; }
+.set-sub { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+
+.status-strip {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; padding: 9px 12px;
+  border: 1px solid var(--line); border-radius: 11px; background: var(--surface-2); font-size: 11.5px; color: var(--text-soft);
+}
+.status-strip .dot-on { width: 6px; height: 6px; border-radius: 50%; background: var(--mint-strong); }
+.status-strip strong { color: var(--text); }
+.status-strip .sep { color: var(--muted-2); }
+.status-strip em { font-style: normal; color: var(--amber); font-size: 10px; }
+
+.panel { border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 14px 16px; margin-bottom: 12px; }
+.panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.panel-head .grow { flex: 1; }
+.panel-title { font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 10px; }
+.panel-head .panel-title { margin-bottom: 0; }
+
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.field:last-child { margin-bottom: 0; }
+.field-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.field-label { font-size: 12px; font-weight: 650; color: var(--text); }
+.field-hint { font-size: 11px; color: var(--muted); line-height: 1.5; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row.wrap { flex-wrap: wrap; }
+.grow { flex: 1 1 auto; min-width: 0; }
+.input, .select, .textarea {
+  width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; outline: none;
+}
+.input, .select { height: 34px; padding-top: 0; padding-bottom: 0; }
+.textarea { min-height: 96px; resize: vertical; line-height: 1.55; font-family: var(--font-mono); font-size: 11.5px; }
+.input:focus, .select:focus, .textarea:focus { border-color: color-mix(in srgb, var(--accent-blue) 55%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-blue) 12%, transparent); }
+.mono { font-family: var(--font-mono); font-size: 11.5px; }
+.badge-soft { padding: 1px 7px; border-radius: 999px; background: var(--mint-soft); color: var(--mint-strong); font-size: 10px; }
+
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.seg button { padding: 4px 11px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
+.seg button.on { background: var(--surface); color: var(--text); font-weight: 650; box-shadow: var(--shadow-card); }
+
+.switch { position: relative; width: 38px; height: 22px; flex: 0 0 auto; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-3); cursor: pointer; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.18); transition: transform 140ms ease; }
+.switch.on { border-color: transparent; background: var(--mint-strong); }
+.switch.on::after { transform: translateX(16px); }
+.switch-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.switch-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.switch-row:first-child { padding-top: 0; }
+.switch-row .txt { flex: 1 1 auto; min-width: 0; }
+.switch-row .txt b { display: block; font-size: 12px; font-weight: 650; }
+.switch-row .txt span { font-size: 11px; color: var(--muted); }
+
+.tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.tbl th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); color: var(--muted-2); font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.tbl td { padding: 7px 8px; border-bottom: 1px solid var(--line); color: var(--text-soft); vertical-align: middle; }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl td.ta-r, .tbl th.ta-r { text-align: right; }
+.tbl-wrap { overflow-x: auto; }
+
+details.adv { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+details.adv summary { cursor: pointer; color: var(--muted); font-size: 11.5px; }
+
+.role-list { display: flex; flex-direction: column; gap: 8px; }
+.role-card { display: flex; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.role-card.on { border-color: color-mix(in srgb, var(--accent-blue) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--accent-blue); }
+.role-avatar { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--surface-3); color: var(--text-soft); font: 700 13px var(--font-mono); text-transform: uppercase; }
+.role-body { flex: 1 1 auto; min-width: 0; }
+.role-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; font-weight: 680; }
+.role-desc { margin: 3px 0 6px; color: var(--muted); font-size: 11.5px; }
+.role-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 5px; }
+.role-path { color: var(--muted-2); font: 10px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
+
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 12px; align-items: start; }
+.src-preview { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--code-bg); color: var(--code-text); font: 10.5px/1.65 var(--font-mono); white-space: pre-wrap; max-height: 260px; overflow: auto; }
+
+.savebar {
+  display: none; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line);
+  background: var(--surface-2); font-size: 11.5px; color: var(--text-soft);
+}
+.savebar.show { display: flex; }
+.savebar .dot-dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--warn-text); }
+.savebar .spacer { flex: 1; }
+
+/* ---------- 方案 A：全屏设置页 ---------- */
+.settings-page { position: absolute; inset: 0; z-index: 100; display: flex; flex-direction: column; background: var(--surface); }
+.set-topbar { display: flex; align-items: center; gap: 10px; padding: 11px 18px; border-bottom: 1px solid var(--line); }
+.set-topbar .crumb { color: var(--muted-2); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.set-topbar h1 { margin: 0; font-size: 14.5px; font-weight: 720; }
+.set-layout { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 212px minmax(0, 1fr); }
+.set-nav-col { display: flex; flex-direction: column; gap: 2px; padding: 10px 10px 20px; border-right: 1px solid var(--line); background: var(--surface-2); overflow-y: auto; }
+.set-content { overflow-y: auto; padding: 18px 24px 28px; }
+.set-content > .inner { max-width: 860px; }
+
+/* ---------- 方案 B：右侧抽屉 ---------- */
+.scrim { position: absolute; inset: 0; z-index: 300; background: var(--overlay); }
+.drawer {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 310; width: min(580px, 94vw);
+  display: flex; flex-direction: column; background: var(--surface);
+  border-left: 1px solid var(--line); box-shadow: var(--shadow-float);
+  animation: drawerIn 180ms ease;
+}
+@keyframes drawerIn { from { transform: translateX(24px); opacity: .4; } }
+.drawer .d-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; }
+.drawer .d-head h1 { margin: 0; font-size: 14.5px; font-weight: 720; }
+.drawer .d-nav { display: flex; gap: 6px; padding: 0 16px 10px; overflow-x: auto; border-bottom: 1px solid var(--line); }
+.drawer .d-nav button {
+  flex: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2);
+  color: var(--text-soft); font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap;
+}
+.drawer .d-nav button.on { border-color: transparent; background: var(--solid-bg); color: var(--solid-fg); font-weight: 650; }
+.drawer .d-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px; }
+.drawer .grid-2 { grid-template-columns: minmax(0, 1fr); }
+.drawer .split { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- 方案 C：居中模态 ---------- */
+.modal {
+  position: absolute; z-index: 310; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(920px, 94vw); height: min(660px, 90%); display: grid;
+  grid-template-columns: 196px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--surface);
+  box-shadow: var(--shadow-float); overflow: hidden;
+}
+.modal .m-nav { grid-row: 1 / span 2; padding: 14px 10px; border-right: 1px solid var(--line); background: var(--surface-2); overflow-y: auto; }
+.modal .m-body { overflow-y: auto; padding: 18px 20px 24px; }
+.modal .m-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+.modal .savebar { border-top: 0; padding: 0; background: none; }
+
+/* ---------- 提示 toast ---------- */
+.toasts { position: absolute; right: 16px; bottom: 16px; z-index: 500; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); box-shadow: var(--shadow-float); font-size: 11.5px; animation: toastIn 160ms ease; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(6px); } }
+
+@media (max-width: 860px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .mock-sidebar { display: none; }
+  .set-layout { grid-template-columns: minmax(0, 1fr); }
+  .set-nav-col { display: none; }
+  .grid-2, .split { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- 说明区（非产品 UI） ---------- */
+.notes { padding: 22px 24px 48px; }
+.notes-inner { max-width: 1020px; margin: 0 auto; }
+.notes h2 { font-size: 15px; margin: 0 0 10px; }
+.notes h3 { font-size: 12.5px; margin: 22px 0 8px; color: var(--text-soft); }
+.notes p { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.cmp { width: 100%; border-collapse: collapse; font-size: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.cmp th, .cmp td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.cmp th { background: var(--surface-2); font-size: 11px; letter-spacing: .03em; color: var(--muted); font-weight: 700; }
+.cmp tr:last-child td { border-bottom: 0; }
+.cmp td:first-child { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.ia { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.ia-card { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 12px; }
+.ia-card b { display: block; font-size: 12px; margin-bottom: 6px; }
+.ia-card ul { margin: 0; padding-left: 16px; color: var(--muted); font-size: 11.5px; line-height: 1.75; }
+</style>
+</head>
+<body>
+
+<header class="proto-bar">
+  <span class="proto-title">设置界面原型</span>
+  <div class="proto-seg" id="schemeSeg">
+    <button data-scheme="A" class="on">方案 A · 全屏设置页</button>
+    <button data-scheme="B">方案 B · 右侧抽屉</button>
+    <button data-scheme="C">方案 C · 居中模态</button>
+  </div>
+  <div class="spacer"></div>
+  <span class="proto-title" id="hintText">入口：标题栏 ⚙</span>
+  <button class="btn btn-sm" id="themeBtn">深色</button>
+</header>
+
+<main class="stage" id="stage" data-scheme="A">
+  <div class="app">
+    <aside class="mock-sidebar">
+      <div class="row"><span class="sb-title">智能体会话</span><span class="grow"></span><span class="btn btn-xs btn-solid">＋ 新会话</span></div>
+      <div class="sb-search">⌕ 搜索会话…</div>
+      <div class="sb-item active"><span>排查磁盘占用过高</span><span class="meta">今天 14:02 · 6 轮</span></div>
+      <div class="sb-item"><span>给 k8s 节点打补丁</span><span class="meta">今天 11:20 · 12 轮</span></div>
+      <div class="sb-item"><span>整理 nginx 错误日志</span><span class="meta">昨天 21:05 · 3 轮</span></div>
+      <div class="sb-item"><span>写一份备份巡检脚本</span><span class="meta">昨天 16:44 · 8 轮</span></div>
+    </aside>
+    <main class="mock-main" id="mockMain">
+      <header class="mock-titlebar">
+        <div style="min-width:0">
+          <div class="eyebrow"><span class="logo-dot"></span> majortom 智能体</div>
+          <h1>排查磁盘占用过高</h1>
+          <div class="sub">openai / gpt-4o-mini · @ops · main /srv/prod</div>
+        </div>
+        <span class="spacer"></span>
+        <span class="conn-chip"><i class="dot"></i>已连接</span>
+        <span class="chip chip-usage">ctx 38%</span>
+        <span class="agent-usage">1.2k→340 · $0.002</span>
+        <button class="icon-btn" id="gearBtn" title="设置">⚙</button>
+        <button class="icon-btn" title="切换主题">☾</button>
+      </header>
+      <section class="mock-messages">
+        <div class="bubble-row user"><span class="lbl">你</span><div class="bubble">看下 /srv/prod 磁盘怎么满了</div></div>
+        <div class="bubble-row agent"><span class="lbl">智能体</span><div class="bubble">先看整体与目录占用，再定位到具体文件。</div></div>
+        <div class="mini-tool">Bash · df -h /srv/prod</div>
+        <div class="bubble-row agent"><span class="lbl">智能体</span><div class="bubble">使用率 96%，最大头是 <code>/srv/prod/logs</code>（41G）。要不要我列出最大的 20 个文件？</div></div>
+      </section>
+      <div class="mock-composer">继续输入… <span class="send"></span></div>
+    </main>
+  </div>
+  <div id="layerHost"></div>
+  <div class="toasts" id="toasts"></div>
+</main>
+
+<section class="notes">
+  <div class="notes-inner">
+    <h2>三个方案怎么选</h2>
+    <table class="cmp">
+      <thead>
+        <tr>
+          <th></th>
+          <th>方案 A · 全屏设置页</th>
+          <th>方案 B · 右侧抽屉</th>
+          <th>方案 C · 居中模态</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>入口</td>
+          <td>标题栏 ⚙ → 主区整页切换（保留会话侧栏）</td>
+          <td>标题栏 ⚙ → 右侧滑出 560px，背景半透明</td>
+          <td>标题栏 ⚙ 或 ⌘/Ctrl + , → 居中 920×660</td>
+        </tr>
+        <tr>
+          <td>可用空间</td>
+          <td>最大：能放表格（[[models]] / MCP / hooks）与长表单</td>
+          <td>窄：适合 3–6 个字段，表格需横向滚动</td>
+          <td>较大：左侧竖向导航 + 右侧表单</td>
+        </tr>
+        <tr>
+          <td>与对话共存</td>
+          <td>否（离开对话视图，后台流式输出继续；返回即恢复）</td>
+          <td>是（能看着轮次跑，改完 model 直接续聊）</td>
+          <td>半遮（背景被遮罩，看不到消息流）</td>
+        </tr>
+        <tr>
+          <td>最合适的内容</td>
+          <td>首次配置、模型元数据、权限表、MCP/Hooks 全量编辑</td>
+          <td>会话中临时改 model / 角色 / 审批模式 / 推理强度</td>
+          <td>改几项就关、键盘党（Esc 关闭、Tab 焦点闭环）</td>
+        </tr>
+        <tr>
+          <td>实现成本</td>
+          <td>中：App.tsx 加一个 view 状态，不用引路由</td>
+          <td>低：一个 absolute 容器 + 遮罩，样式全复用</td>
+          <td>低–中：要处理焦点陷阱、Esc、滚动锁定</td>
+        </tr>
+        <tr>
+          <td>移动端</td>
+          <td>天然全屏，二级导航变顶部横向 pills</td>
+          <td>自动全屏（宽度 min(580px, 94vw)）</td>
+          <td>自动全屏</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>信息架构（三个方案共用同一套分区，只是外壳不同）</h3>
+    <div class="ia">
+      <div class="ia-card"><b>模型与 LLM</b><ul>
+        <li>provider / base_url / api_key（掩码 + 环境变量回退）</li>
+        <li>默认 model（下拉：[[models]] / 别名 / provider 动态发现）</li>
+        <li>reasoning_effort、context_window、max_tokens、reserve_tokens</li>
+        <li>自定义模型表 [[models]]、别名表 model_aliases</li>
+      </ul></div>
+      <div class="ia-card"><b>角色</b><ul>
+        <li>角色卡片列表：描述、model 徽标、skills、allow/deny tools、来源路径</li>
+        <li>「设为当前」= /role &lt;name&gt;</li>
+        <li>新建/编辑角色 = 写 ~/.majortom/roles/&lt;name&gt;.md（frontmatter + 提示词）</li>
+      </ul></div>
+      <div class="ia-card"><b>技能</b><ul>
+        <li>已发现技能列表（名称、描述、来源目录）</li>
+        <li>搜索路径只读展示 + 刷新（等价 /skills）</li>
+      </ul></div>
+      <div class="ia-card"><b>权限与审批</b><ul>
+        <li>approval_mode（manual / auto）、permission_profile（readonly/ask/auto/full）</li>
+        <li>role_permissions、workspace_permissions 两张表</li>
+        <li>audit_log、telemetry 开关</li>
+      </ul></div>
+      <div class="ia-card"><b>上下文与记忆</b><ul>
+        <li>max_steps、memory_window、compress_threshold</li>
+        <li>auto_compact 开关、compact_ratio 滑杆</li>
+      </ul></div>
+      <div class="ia-card"><b>MCP 与 Hooks</b><ul>
+        <li>mcp_servers 表（name / command / args）</li>
+        <li>hooks 表（name / event / command / timeout / fail_closed）</li>
+      </ul></div>
+      <div class="ia-card"><b>规则</b><ul>
+        <li>全局 ~/.majortom/AGENTS.md 文本编辑</li>
+        <li>trust_project 开关（等价 /trust on）</li>
+        <li>项目 .mjt/AGENTS.md 只读提示 + /init 入口</li>
+      </ul></div>
+      <div class="ia-card"><b>关于</b><ul>
+        <li>config 路径、home、data_dir、版本</li>
+        <li>「查看生成的 config.toml」只读预览</li>
+      </ul></div>
+    </div>
+    <p style="margin-top:14px">建议：以 <b>方案 A</b> 作为唯一完整设置页（全量配置都在这），再在会话内用 <b>方案 B</b> 的抽屉承载高频三项（模型 / 角色 / 审批）作为快捷入口；<b>方案 C</b> 与 A 定位重叠，作为备选。</p>
+  </div>
+</section>
+
+<script>
+/* ============================================================ 状态 */
+const state = { scheme: 'A', section: 'llm', dirty: false };
+
+const NAV = [
+  { group: '核心', items: [
+    { key: 'llm',    label: '模型与 LLM', icon: '◆' },
+    { key: 'roles',  label: '角色',       icon: '◉', cnt: '4' },
+    { key: 'skills', label: '技能',       icon: '✦', cnt: '6' },
+  ]},
+  { group: '运行', items: [
+    { key: 'perm', label: '权限与审批',   icon: '⛨' },
+    { key: 'ctx',  label: '上下文与记忆', icon: '≡' },
+  ]},
+  { group: '扩展', items: [
+    { key: 'ext',   label: 'MCP 与 Hooks', icon: '⇄' },
+    { key: 'rules', label: '规则',         icon: '§' },
+  ]},
+  { group: '系统', items: [
+    { key: 'about', label: '关于', icon: 'ⓘ' },
+  ]},
+];
+
+/* ============================================================ 分区内容（三个方案共用） */
+function secLLM() {
+  return `
+  <div class="set-head">
+    <h2>模型与 LLM</h2>
+    <p class="set-sub">对应 <code>config.toml</code> 顶层键。保存后写入 <code>~/.majortom/config.toml</code>（0600），当前会话立即切换模型。</p>
+  </div>
+
+  <div class="status-strip">
+    <span class="dot-on"></span>
+    <strong>openai / gpt-4o-mini</strong>
+    <span class="sep">·</span><span>ctx 128k <em>custom</em></span>
+    <span class="sep">·</span><span>max out 16k</span>
+    <span class="sep">·</span><span>推理 high</span>
+    <span class="sep">·</span><span>key sk-6f…（51 字符）</span>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">连接</div>
+    <div class="grid-2">
+      <div class="field">
+        <div class="field-head"><span class="field-label">Provider</span></div>
+        <div class="seg" data-field="provider">
+          <button class="on">OpenAI 兼容</button><button>Anthropic</button>
+        </div>
+        <div class="field-hint">决定协议与 base_url 默认值（chat/completions 或 messages）。</div>
+      </div>
+      <div class="field">
+        <div class="field-head"><span class="field-label">Base URL</span></div>
+        <input class="input" value="https://api.openai.com/v1" />
+        <div class="field-hint">Ollama：<code>http://127.0.0.1:11434/v1</code></div>
+      </div>
+    </div>
+    <div class="field">
+      <div class="field-head"><span class="field-label">API Key</span><span class="badge-soft">已配置</span></div>
+      <div class="row wrap">
+        <input class="input mono grow" type="password" value="sk-6f2a9c4e1b7d3f5a8c0e9b2d4f6a8c0e1b3d5f7a9c" />
+        <button class="btn btn-sm" data-act="show">显示</button>
+        <button class="btn btn-sm" data-act="replace">替换</button>
+      </div>
+      <div class="field-hint">留空回退环境变量 <code>MAJORTOM_API_KEY</code> / <code>OPENAI_API_KEY</code>。界面不回传明文，只回显掩码。</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">默认模型</div>
+    <div class="row wrap">
+      <select class="select grow">
+        <option>gpt-4o-mini — openai（当前）</option>
+        <option>gpt-4o — openai</option>
+        <option>deepseek-chat — deepseek（自定义）</option>
+        <option>claude-sonnet-4 — anthropic（别名 sonnet）</option>
+        <option>qwen2.5:14b — openai（本地）</option>
+      </select>
+      <button class="btn btn-sm">刷新列表</button>
+    </div>
+    <div class="field-hint" style="margin-top:6px">列表来源：<code>[[models]]</code> 自定义 → <code>model_aliases</code> → provider 的 <code>/models</code> 动态发现（缓存 1 分钟，离线时降级为已配置项）。</div>
+
+    <div class="field" style="margin-top:12px">
+      <div class="field-head"><span class="field-label">推理强度 reasoning_effort</span></div>
+      <div class="seg" data-field="reasoning">
+        <button>off</button><button>low</button><button>medium</button><button class="on">high</button><button>xhigh</button>
+      </div>
+    </div>
+
+    <details class="adv">
+      <summary>高级：上下文窗口与输出预算</summary>
+      <div class="grid-2" style="margin-top:10px">
+        <div class="field">
+          <div class="field-head"><span class="field-label">context_window</span><span class="badge-soft">跟随模型</span></div>
+          <input class="input mono" value="128000" />
+          <div class="field-hint">留空用模型元数据；模型未登记时用默认 128k。</div>
+        </div>
+        <div class="field">
+          <div class="field-head"><span class="field-label">max_tokens</span></div>
+          <input class="input mono" value="16384" />
+          <div class="field-hint">推理模型常在思考上耗尽预算返回空正文，可调大到 32768。</div>
+        </div>
+        <div class="field">
+          <div class="field-head"><span class="field-label">reserve_tokens</span></div>
+          <input class="input mono" value="16384" />
+          <div class="field-hint">压缩阈值 = ctx − reserve_tokens。</div>
+        </div>
+        <div class="field">
+          <div class="field-head"><span class="field-label">max_steps</span></div>
+          <input class="input mono" value="0" />
+          <div class="field-hint">0 = 单轮不限步数。</div>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title grow">自定义模型（[[models]]）</div>
+      <button class="btn btn-sm">＋ 添加模型</button>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>provider</th><th>model</th><th>ctx</th><th>max out</th><th>推理</th><th>价格 $/1M</th><th class="ta-r"></th></tr></thead>
+        <tbody>
+          <tr><td>openai</td><td class="mono">gpt-4o-mini</td><td>128000</td><td>16384</td><td>—</td><td>0.15 / 0.60</td><td class="ta-r"><button class="btn btn-xs">编辑</button></td></tr>
+          <tr><td>deepseek</td><td class="mono">deepseek-reasoner</td><td>65536</td><td>32768</td><td>✓</td><td>0.55 / 2.19</td><td class="ta-r"><button class="btn btn-xs">编辑</button></td></tr>
+          <tr><td>openai</td><td class="mono">qwen2.5:14b</td><td>32768</td><td>8192</td><td>—</td><td>本地</td><td class="ta-r"><button class="btn btn-xs">编辑</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title grow">模型别名（model_aliases）</div>
+      <button class="btn btn-sm">＋ 添加别名</button>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>别名</th><th>指向</th><th class="ta-r"></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">fast</td><td class="mono">openai/gpt-4o-mini</td><td class="ta-r"><button class="btn btn-xs">删除</button></td></tr>
+          <tr><td class="mono">sonnet</td><td class="mono">anthropic/claude-sonnet-4</td><td class="ta-r"><button class="btn btn-xs">删除</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel" style="border-style:dashed;background:var(--surface-2)">
+    <div class="row wrap">
+      <div class="grow">
+        <div class="field-label">测试连接</div>
+        <div class="field-hint">用当前 provider / base_url / key 调一次 <code>/models</code>，只验证鉴权与网络，不消耗 token。</div>
+      </div>
+      <button class="btn btn-sm">测试连接</button>
+    </div>
+  </div>`;
+}
+
+function secRoles() {
+  const role = (name, desc, active, model, chips, path) => `
+    <article class="role-card${active ? ' on' : ''}">
+      <div class="role-avatar">${name[0]}</div>
+      <div class="role-body">
+        <div class="role-name">${name}
+          ${active ? '<span class="chip chip-mint">当前</span>' : ''}
+          ${model ? `<span class="chip">model: ${model}</span>` : ''}
+        </div>
+        <p class="role-desc">${desc}</p>
+        <div class="role-chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>
+        <div class="role-path">${path}</div>
+      </div>
+      <div class="role-actions">
+        ${active ? '<button class="btn btn-sm" disabled>当前角色</button>' : '<button class="btn btn-sm" data-act="activate">设为当前</button>'}
+        <button class="btn btn-sm btn-ghost">编辑</button>
+      </div>
+    </article>`;
+  return `
+  <div class="set-head">
+    <h2>角色</h2>
+    <p class="set-sub">角色 = 一份 <code>&lt;name&gt;.md</code>（frontmatter + 系统提示词）。切换等价于 <code>/role &lt;name&gt;</code> 或消息前缀 <code>@&lt;name&gt;</code>。</p>
+  </div>
+
+  <div class="panel-head">
+    <div class="panel-title grow">已发现角色 · 4</div>
+    <button class="btn btn-sm btn-solid">＋ 新建角色</button>
+  </div>
+
+  <div class="role-list">
+    ${role('ops', '运维值班：只读优先，危险命令走审批', true, 'gpt-4o-mini', ['skills: disk-check, helm-ops', 'allow: Read, Grep, Bash'], '~/.majortom/roles/ops.md')}
+    ${role('dev', '开发：可写文件、跑测试', false, 'deepseek-reasoner', ['skills: go-test', 'deny: mcp__*'], '~/.majortom/roles/dev.md')}
+    ${role('netops', '网络排障专家', false, '', ['allow: Read, Bash'], '~/.majortom/agents/netops/ROLE.md')}
+    ${role('default', '内置默认角色（只读，不可编辑）', false, '', ['builtin'], 'internal/app/agent/role（内置）')}
+  </div>
+
+  <div class="panel" style="margin-top:14px">
+    <div class="panel-title">编辑角色 · ops</div>
+    <div class="split">
+      <div>
+        <div class="grid-2">
+          <div class="field">
+            <div class="field-head"><span class="field-label">name</span></div>
+            <input class="input mono" value="ops" />
+          </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">model（可选）</span></div>
+            <select class="select"><option>跟随默认</option><option selected>gpt-4o-mini</option><option>deepseek-reasoner</option></select>
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-head"><span class="field-label">description</span></div>
+          <input class="input" value="运维值班：只读优先，危险命令走审批" />
+        </div>
+        <div class="field">
+          <div class="field-head"><span class="field-label">skills</span><span class="field-hint">逗号分隔</span></div>
+          <input class="input mono" value="disk-check, helm-ops" />
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <div class="field-head"><span class="field-label">allow_tools</span></div>
+            <input class="input mono" value="Read, Grep, Bash" />
+          </div>
+          <div class="field">
+            <div class="field-head"><span class="field-label">deny_tools</span><span class="field-hint">优先于白名单</span></div>
+            <input class="input mono" value="Write, Edit" />
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-head"><span class="field-label">系统提示词（正文）</span></div>
+          <textarea class="textarea" rows="5">你是运维值班工程师。先只读查看，再给出最小变更方案；任何写操作都说明影响面并等待审批。</textarea>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm btn-solid">保存角色</button>
+          <button class="btn btn-sm btn-ghost">取消</button>
+          <span class="field-hint">保存即写入 <code>~/.majortom/roles/ops.md</code></span>
+        </div>
+      </div>
+      <div>
+        <div class="field-label" style="margin-bottom:6px">源文件预览</div>
+        <pre class="src-preview">---
+name: ops
+description: 运维值班：只读优先，危险命令走审批
+model: gpt-4o-mini
+skills: disk-check, helm-ops
+allow_tools: Read, Grep, Bash
+deny_tools: Write, Edit
+---
+
+你是运维值班工程师。先只读查看，再给出最小变更方案；
+任何写操作都说明影响面并等待审批。</pre>
+      </div>
+    </div>
+  </div>`;
+}
+
+function secSkills() {
+  return `
+  <div class="set-head">
+    <h2>技能</h2>
+    <p class="set-sub">只读展示已发现技能（等价 <code>/skills</code>）。技能目录：<code>./.mjt/skills</code>、<code>~/.majortom/skills</code>、<code>~/.claude/skills</code>…</p>
+  </div>
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title grow">已发现 · 6</div>
+      <button class="btn btn-sm">刷新</button>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>名称</th><th>说明</th><th>来源</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">disk-check</td><td>磁盘占用排查流程</td><td class="mono">~/.majortom/skills/disk-check/SKILL.md</td></tr>
+          <tr><td class="mono">helm-ops</td><td>Helm release 巡检</td><td class="mono">~/.majortom/skills/helm-ops/SKILL.md</td></tr>
+          <tr><td class="mono">go-test</td><td>Go 测试与竞态检查</td><td class="mono">./.mjt/skills/go-test.md</td></tr>
+          <tr><td class="mono">nginx-logs</td><td>nginx 错误日志聚合</td><td class="mono">~/.claude/skills/nginx-logs/SKILL.md</td></tr>
+          <tr><td class="mono">k8s-node</td><td>节点打补丁与 drain</td><td class="mono">~/.majortom/skills/k8s-node/SKILL.md</td></tr>
+          <tr><td class="mono">backup-audit</td><td>备份巡检脚本模板</td><td class="mono">~/.majortom/skills/backup-audit/SKILL.md</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="panel" style="background:var(--surface-2)">
+    <div class="field-label">搜索路径（按优先级）</div>
+    <div class="field-hint" style="margin-top:6px">
+      <code>$MAJORTOM_SKILLS</code> → <code>./.majortom/skills</code> → <code>./.claude/skills</code> →
+      <code>~/.majortom/skills</code> → <code>~/.claude/skills</code>
+    </div>
+  </div>`;
+}
+
+function secPerm() {
+  return `
+  <div class="set-head">
+    <h2>权限与审批</h2>
+    <p class="set-sub">对应 <code>approval_mode</code>、<code>permission_profile</code>、<code>role_permissions</code>、<code>workspace_permissions</code>。</p>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">审批模式</div>
+    <div class="field">
+      <div class="seg" data-field="approval">
+        <button class="on">manual（询问用户）</button><button>auto（无人值守，默认拒绝）</button>
+      </div>
+      <div class="field-hint">manual 会弹审批卡片；auto 下需要审批的调用一律拒绝。</div>
+    </div>
+    <div class="field">
+      <div class="field-head"><span class="field-label">权限画像 permission_profile</span></div>
+      <div class="seg" data-field="profile">
+        <button>readonly</button><button class="on">ask</button><button>auto</button><button>full</button>
+      </div>
+      <div class="field-hint">留空则跟随 approval_mode。full 等于放行所有工具，谨慎使用。</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title grow">按角色覆盖（role_permissions）</div>
+      <button class="btn btn-sm">＋ 添加</button>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>角色</th><th>权限画像</th><th class="ta-r"></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">ops</td><td>ask</td><td class="ta-r"><button class="btn btn-xs">删除</button></td></tr>
+          <tr><td class="mono">dev</td><td>auto</td><td class="ta-r"><button class="btn btn-xs">删除</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title grow">按工作区覆盖（workspace_permissions）</div>
+      <button class="btn btn-sm">＋ 添加</button>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>工作区路径</th><th>权限画像</th><th class="ta-r"></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">/srv/prod</td><td>readonly</td><td class="ta-r"><button class="btn btn-xs">删除</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="switch-row">
+      <div class="txt"><b>审计日志 audit_log</b><span>写入 <code>&lt;data_dir&gt;/audit.jsonl</code>，设为 off 关闭。</span></div>
+      <span class="switch on" role="switch"></span>
+    </div>
+    <div class="switch-row">
+      <div class="txt"><b>工具链埋点 telemetry</b><span>写入 <code>&lt;data_dir&gt;/traces/toolchain.jsonl</code>。</span></div>
+      <span class="switch on" role="switch"></span>
+    </div>
+  </div>`;
+}
+
+function secCtx() {
+  return `
+  <div class="set-head">
+    <h2>上下文与记忆</h2>
+    <p class="set-sub">对应 <code>max_steps</code>、<code>memory_window</code>、<code>auto_compact</code>、<code>compact_ratio</code>、<code>compress_threshold</code>。</p>
+  </div>
+  <div class="panel">
+    <div class="panel-title">自动压缩</div>
+    <div class="switch-row">
+      <div class="txt"><b>auto_compact</b><span>上下文占用达到 compact_ratio × context_window 时，把历史中段压成摘要，保留头部锚点与最近对话。</span></div>
+      <span class="switch on" role="switch"></span>
+    </div>
+    <div class="field" style="margin-top:12px">
+      <div class="field-head"><span class="field-label">compact_ratio</span><span class="chip chip-usage">0.75</span></div>
+      <input type="range" min="0.4" max="0.95" step="0.05" value="0.75" style="width:100%" />
+      <div class="field-hint">0.75 ≈ 128k 上下文在 ~96k 时触发压缩。</div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <div class="field-head"><span class="field-label">memory_window</span></div>
+        <input class="input mono" value="100" />
+        <div class="field-hint">历史消息条数窗口。</div>
+      </div>
+      <div class="field">
+        <div class="field-head"><span class="field-label">compress_threshold</span></div>
+        <input class="input mono" value="0" />
+        <div class="field-hint">0 = 按真实 context_window − reserve_tokens 自动计算。</div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-title">单轮步数上限</div>
+    <div class="field">
+      <div class="field-head"><span class="field-label">max_steps</span></div>
+      <input class="input mono" value="0" style="max-width:180px" />
+      <div class="field-hint">0 = 不限制（默认）。</div>
+    </div>
+  </div>`;
+}
+
+function secExt() {
+  return `
+  <div class="set-head">
+    <h2>MCP 与 Hooks</h2>
+    <p class="set-sub">对应 <code>[[mcp_servers]]</code> 与 <code>[[hooks]]</code>；项目级 MCP 放在 <code>.mjt/mcp.json</code>（需先 trust）。</p>
+  </div>
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title grow">MCP 服务器</div>
+      <button class="btn btn-sm">＋ 添加 server</button>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>name</th><th>command</th><th>args</th><th class="ta-r"></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">fs</td><td class="mono">npx</td><td class="mono">-y @modelcontextprotocol/server-filesystem /srv</td><td class="ta-r"><button class="btn btn-xs">编辑</button></td></tr>
+          <tr><td class="mono">pg</td><td class="mono">/usr/local/bin/mcp-pg</td><td class="mono">--dsn $PG_DSN</td><td class="ta-r"><button class="btn btn-xs">编辑</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-head">
+      <div class="panel-title grow">生命周期 Hooks</div>
+      <button class="btn btn-sm">＋ 添加 hook</button>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>name</th><th>event</th><th>command</th><th>timeout</th><th>fail_closed</th><th class="ta-r"></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">guard-rm</td><td>before_tool</td><td class="mono">python3 ~/.majortom/hooks/guard.py</td><td>5</td><td>✓</td><td class="ta-r"><button class="btn btn-xs">编辑</button></td></tr>
+          <tr><td class="mono">audit-end</td><td>session_end</td><td class="mono">sh ~/.majortom/hooks/audit.sh</td><td>3</td><td>—</td><td class="ta-r"><button class="btn btn-xs">编辑</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+function secRules() {
+  return `
+  <div class="set-head">
+    <h2>规则</h2>
+    <p class="set-sub">全局规则 <code>~/.majortom/AGENTS.md</code> 对所有项目生效；项目规则在 <code>.mjt/AGENTS.md</code>，需要 trust 后才加载。</p>
+  </div>
+  <div class="panel">
+    <div class="panel-title">全局规则（AGENTS.md）</div>
+    <textarea class="textarea" rows="6"># 全局规则
+
+在此写入对所有项目生效的指令与偏好。
+回答使用中文；改动前先读相关代码；不要顺手重构无关模块。</textarea>
+  </div>
+  <div class="panel">
+    <div class="switch-row">
+      <div class="txt"><b>trust_project</b><span>信任当前项目，加载 <code>.mjt/AGENTS.md</code> 与 <code>.majortom/rules/*.md</code>（等价 <code>/trust on</code>）。</span></div>
+      <span class="switch" role="switch"></span>
+    </div>
+    <div class="switch-row">
+      <div class="txt"><b>项目规则</b><span>当前工作区 <code>/srv/prod/.mjt/AGENTS.md</code> 未信任，暂不生效。</span></div>
+      <button class="btn btn-sm">运行 /init 生成</button>
+    </div>
+  </div>`;
+}
+
+function secAbout() {
+  return `
+  <div class="set-head">
+    <h2>关于</h2>
+    <p class="set-sub">路径与版本信息；配置以文件为准，界面只是它的一个编辑器。</p>
+  </div>
+  <div class="panel">
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <tbody>
+          <tr><th>配置文件</th><td class="mono">~/.majortom/config.toml</td></tr>
+          <tr><th>数据目录</th><td class="mono">~/.majortom</td></tr>
+          <tr><th>角色目录</th><td class="mono">~/.majortom/roles/</td></tr>
+          <tr><th>技能目录</th><td class="mono">~/.majortom/skills/</td></tr>
+          <tr><th>版本</th><td class="mono">majortom v0.8.3 · go1.26</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="panel">
+    <details class="adv" open>
+      <summary>生成的 config.toml 预览</summary>
+      <pre class="src-preview" style="margin-top:10px">provider = "openai"
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+api_key = "sk-****"
+max_steps = 0
+approval_mode = "manual"
+permission_profile = "ask"
+auto_compact = true
+compact_ratio = 0.75
+reasoning_effort = "high"</pre>
+    </details>
+  </div>`;
+}
+
+const SEC = { llm: secLLM, roles: secRoles, skills: secSkills, perm: secPerm, ctx: secCtx, ext: secExt, rules: secRules, about: secAbout };
+
+/* ============================================================ 外壳：三个方案 */
+function navHTML(cls) {
+  return NAV.map((g) => `
+    <div class="nav-group">${g.group}</div>
+    ${g.items.map((it) => `
+      <button class="set-nav-item${it.key === state.section ? ' on' : ''}" data-section="${it.key}">
+        <span class="ic">${it.icon}</span><span>${it.label}</span>
+        ${it.cnt ? `<span class="cnt">${it.cnt}</span>` : ''}
+      </button>`).join('')}
+  `).join('');
+}
+
+function savebarHTML() {
+  return `
+    <span class="dot-dirty"></span>
+    <span>有未保存的修改</span>
+    <span class="spacer"></span>
+    <button class="btn btn-sm btn-ghost" data-act="discard">放弃</button>
+    <button class="btn btn-sm btn-solid" data-act="save">保存并应用</button>`;
+}
+
+function pageA() {
+  return `
+  <div class="settings-page" id="settingsPage">
+    <div class="set-topbar">
+      <button class="btn btn-sm" data-act="back">← 返回对话</button>
+      <div>
+        <div class="crumb">majortom · 设置</div>
+        <h1>${NAV.flatMap((g) => g.items).find((i) => i.key === state.section).label}</h1>
+      </div>
+      <span class="spacer"></span>
+      <span class="chip">保存到 ~/.majortom/config.toml</span>
+    </div>
+    <div class="set-layout">
+      <nav class="set-nav-col">${navHTML()}</nav>
+      <div class="set-content"><div class="inner">${SEC[state.section]()}</div></div>
+    </div>
+    <div class="savebar" id="savebar">${savebarHTML()}</div>
+  </div>`;
+}
+
+function drawerB() {
+  const items = NAV.flatMap((g) => g.items);
+  return `
+  <div class="scrim" data-act="close"></div>
+  <aside class="drawer" id="drawer">
+    <div class="d-head">
+      <h1>设置</h1>
+      <span class="spacer"></span>
+      <button class="btn btn-sm btn-ghost" data-act="close">关闭</button>
+    </div>
+    <div class="d-nav">
+      ${items.map((it) => `<button class="${it.key === state.section ? 'on' : ''}" data-section="${it.key}">${it.label}</button>`).join('')}
+    </div>
+    <div class="d-body">${SEC[state.section]()}</div>
+    <div class="savebar" id="savebar">${savebarHTML()}</div>
+  </aside>`;
+}
+
+function modalC() {
+  return `
+  <div class="scrim" data-act="close"></div>
+  <div class="modal" id="modal">
+    <nav class="m-nav set-nav">${navHTML()}</nav>
+    <div class="m-body">${SEC[state.section]()}</div>
+    <div class="m-foot">
+      <div class="savebar" id="savebar">${savebarHTML()}</div>
+      <span class="spacer"></span>
+      <span class="field-hint" data-idle-hint>Esc 关闭 · ⌘/Ctrl + , 打开</span>
+    </div>
+  </div>`;
+}
+
+/* ============================================================ 挂载 & 事件 */
+const host = document.getElementById('layerHost');
+const main = document.getElementById('mockMain');
+const stage = document.getElementById('stage');
+
+function mount() {
+  main.querySelectorAll('.settings-page').forEach((n) => n.remove());
+  host.innerHTML = '';
+  if (state.scheme === 'A') main.insertAdjacentHTML('beforeend', pageA());
+  else if (state.scheme === 'B') host.innerHTML = drawerB();
+  else host.innerHTML = modalC();
+  document.querySelectorAll('#schemeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.scheme === state.scheme));
+  document.getElementById('hintText').textContent =
+    state.scheme === 'A' ? '入口：标题栏 ⚙ → 整页替换主区'
+    : state.scheme === 'B' ? '入口：标题栏 ⚙ → 右侧滑出，对话仍可见'
+    : '入口：标题栏 ⚙ 或 ⌘/Ctrl + ,';
+  state.dirty = false;
+  syncDirty();
+}
+
+function syncDirty() {
+  const bar = document.getElementById('savebar');
+  if (bar) bar.classList.toggle('show', state.dirty);
+  const idle = document.querySelector('[data-idle-hint]');
+  if (idle) idle.style.opacity = state.dirty ? '0' : '1';
+}
+
+function toast(text) {
+  const wrap = document.getElementById('toasts');
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = text;
+  wrap.appendChild(t);
+  setTimeout(() => t.remove(), 2400);
+}
+
+document.getElementById('schemeSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-scheme]');
+  if (!b) return;
+  state.scheme = b.dataset.scheme;
+  mount();
+});
+
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme === 'dark';
+  root.dataset.theme = dark ? 'light' : 'dark';
+  document.getElementById('themeBtn').textContent = dark ? '深色' : '浅色';
+});
+
+stage.addEventListener('click', (e) => {
+  const navBtn = e.target.closest('.set-nav-item[data-section], .d-nav button[data-section]');
+  if (navBtn) {
+    state.section = navBtn.dataset.section;
+    mount();
+    return;
+  }
+
+  const segBtn = e.target.closest('.seg button');
+  if (segBtn) {
+    segBtn.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === segBtn));
+    state.dirty = true; syncDirty();
+    return;
+  }
+
+  const sw = e.target.closest('.switch');
+  if (sw) { sw.classList.toggle('on'); state.dirty = true; syncDirty(); return; }
+
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (!act) return;
+  if (act === 'save') {
+    state.dirty = false;
+    if (state.scheme === 'A') toast('已保存并写入 ~/.majortom/config.toml');
+    else if (state.scheme === 'B') toast('已保存并应用到当前会话');
+    else toast('已保存');
+    syncDirty();
+  } else if (act === 'discard') {
+    state.dirty = false; mount();
+  } else if (act === 'close') {
+    if (state.scheme === 'B' || state.scheme === 'C') { host.innerHTML = ''; } else { host.innerHTML = ''; }
+    document.getElementById('hintText').textContent = '设置已关闭（点原型控制条重开）';
+  } else if (act === 'back') {
+    // 返回对话：收起设置页，主区恢复消息流
+    main.querySelectorAll('.settings-page').forEach((n) => n.remove());
+    host.innerHTML = '';
+    document.getElementById('hintText').textContent = '已返回对话（点标题栏 ⚙ 重开）';
+  } else if (act === 'show') {
+    const inp = e.target.closest('.row').querySelector('input');
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+    e.target.textContent = inp.type === 'password' ? '显示' : '隐藏';
+  } else if (act === 'replace') {
+    toast('重新填写 Key 后保存，写入 config.toml（0600）');
+  } else if (act === 'activate') {
+    toast('已切换到该角色');
+  }
+});
+
+stage.addEventListener('change', (e) => {
+  if (e.target.matches('.input, .select, .textarea, input[type=range]')) {
+    state.dirty = true; syncDirty();
+  }
+});
+stage.addEventListener('input', (e) => {
+  if (e.target.matches('input[type=range]')) {
+    const chip = e.target.closest('.field')?.querySelector('.chip-usage');
+    if (chip) chip.textContent = Number(e.target.value).toFixed(2);
+    state.dirty = true; syncDirty();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+    e.preventDefault();
+    if (state.scheme === 'C') host.innerHTML = ''; else { state.scheme = 'C'; mount(); }
+  }
+  if (e.key === 'Escape' && (state.scheme === 'B' || state.scheme === 'C')) host.innerHTML = '';
+});
+
+document.getElementById('gearBtn').addEventListener('click', () => mount());
+
+mount();
+</script>
+</body>
+</html>

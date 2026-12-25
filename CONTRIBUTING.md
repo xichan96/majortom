@@ -112,7 +112,9 @@ move it down a layer.
 - Add a benchmark when you change a hot path.
 - New Go tests go in a sibling `*_test.go` file, not inline in production code.
 - Frontend tests live next to the source as `*.test.ts` and run under `vitest`
-  with no DOM: pure logic (markdown, api helpers) is the target; component tests
+  with no DOM: pure logic (markdown, api helpers, tool formatting) is the
+  target. Components can be smoke-tested with `renderToString` from
+  `react-dom/server` in a `.test.tsx` file (no DOM needed); interactive tests do
   need a DOM environment and are not set up yet.
 - If a test is flaky, say so in the PR, don't memoize a sleep around it. Fix the
   race or quarantine it with an issue link — a known-flaky test that nobody
