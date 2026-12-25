@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -33,7 +34,7 @@ type projectMCPFile struct {
 // The file spawns a repository-controlled command, so callers must only use
 // the result when the project is trusted.
 func LoadProjectMCPServers(root string) []MCPServerConfig {
-	raw, err := os.ReadFile(filepath.Join(root, ProjectConfigDir, ProjectMCPFile))
+	raw, err := readProjectMCPFile(root)
 	if err != nil {
 		return nil
 	}
@@ -61,6 +62,22 @@ func LoadProjectMCPServers(root string) []MCPServerConfig {
 		out = append(out, MCPServerConfig{Name: name, Command: srv.Command, Args: append([]string(nil), srv.Args...)})
 	}
 	return out
+}
+
+// readProjectMCPFile reads <root>/.mjt/.mcp.json through an os.Root, so a symlink inside the
+// project cannot make the read escape the project directory.
+func readProjectMCPFile(root string) ([]byte, error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dir.Close() }()
+	f, err := dir.Open(filepath.Join(ProjectConfigDir, ProjectMCPFile))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(f)
 }
 
 // MergeMCPServers appends extra servers whose name is not already taken by
