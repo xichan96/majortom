@@ -13,6 +13,8 @@
  *   就退回完整 JSON，保证不丢信息。
  */
 
+import { t } from './i18n'
+
 /** 参数摘要里的一行键值。 */
 export interface ToolArgItem {
   label: string
@@ -107,19 +109,19 @@ export function describeArgs(raw: string): string {
   const parsed = parseJsonObjectOrArray(raw)
   if (!parsed) return formatBytes(raw.length)
   const value = parsed.value
-  if (Array.isArray(value)) return `${value.length} 项`
-  return `${Object.keys(value as Record<string, unknown>).length} 项`
+  if (Array.isArray(value)) return t('{n} 项', { n: value.length })
+  return t('{n} 项', { n: Object.keys(value as Record<string, unknown>).length })
 }
 
 export function describeResult(raw: string): string {
   const parsed = parseJsonObjectOrArray(raw)
   if (parsed) {
     const value = parsed.value
-    if (Array.isArray(value)) return `JSON · ${value.length} 条`
-    return `JSON · ${Object.keys(value as Record<string, unknown>).length} 字段`
+    if (Array.isArray(value)) return t('JSON · {n} 条', { n: value.length })
+    return t('JSON · {n} 字段', { n: Object.keys(value as Record<string, unknown>).length })
   }
   const lines = countLines(raw)
-  if (lines > 1) return `${lines} 行 · ${formatBytes(raw.length)}`
+  if (lines > 1) return t('{n} 行 · {size}', { n: lines, size: formatBytes(raw.length) })
   return formatBytes(raw.length)
 }
 
@@ -160,14 +162,14 @@ function basename(path: string): string {
 function formatTimeout(ms: number): string {
   if (ms >= 1000) {
     const seconds = ms / 1000
-    return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)} 秒`
+    return t('{n} 秒', { n: Number.isInteger(seconds) ? seconds : seconds.toFixed(1) })
   }
-  return `${ms} 毫秒`
+  return t('{n} 毫秒', { n: ms })
 }
 
 /** cortex 的 `command` 工具用秒；显式毫秒字段走 formatTimeout。 */
 function formatSeconds(seconds: number): string {
-  return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)} 秒`
+  return t('{n} 秒', { n: Number.isInteger(seconds) ? seconds : seconds.toFixed(1) })
 }
 
 function usedKeys(args: Record<string, unknown>, keys: string[]): Set<string> {
@@ -181,7 +183,7 @@ function usedKeys(args: Record<string, unknown>, keys: string[]): Set<string> {
 function formatList(value: unknown): string {
   if (!Array.isArray(value)) return ''
   const parts = value.filter((v): v is string => typeof v === 'string' && v.trim() !== '')
-  return parts.length > 3 ? `${parts.slice(0, 3).join('、')} 等 ${parts.length} 项` : parts.join('、')
+  return parts.length > 3 ? t('{list} 等 {n} 项', { list: parts.slice(0, 3).join('、'), n: parts.length }) : parts.join('、')
 }
 
 /**
@@ -211,7 +213,7 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
   if (name.startsWith('mcp__')) {
     const parts = toolName.split('__')
     const target = parts.length >= 3 ? `${parts[1]} / ${parts.slice(2).join('__')}` : toolName
-    return { primary: { label: 'MCP 工具', value: target }, items: [] }
+    return { primary: { label: t('MCP 工具'), value: target }, items: [] }
   }
 
   switch (name) {
@@ -219,11 +221,11 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
     case 'read_file': {
       const path = pickString(args, ['file_path', 'path', 'file'])
       if (!path) return null
-      const summary: ToolArgSummary = { primary: { label: '路径', value: path }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('路径'), value: path }, items: [] }
       const offset = pickNumber(args, ['offset'])
       const limit = pickNumber(args, ['limit'])
-      if (offset !== undefined) summary.items.push({ label: '起始行', value: String(offset) })
-      if (limit !== undefined) summary.items.push({ label: '行数', value: String(limit) })
+      if (offset !== undefined) summary.items.push({ label: t('起始行'), value: String(offset) })
+      if (limit !== undefined) summary.items.push({ label: t('行数'), value: String(limit) })
       return build(['file_path', 'path', 'file', 'offset', 'limit'], summary)
     }
 
@@ -231,12 +233,12 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
     case 'write_file': {
       const path = pickString(args, ['file_path', 'path', 'file'])
       if (!path) return null
-      const summary: ToolArgSummary = { primary: { label: '路径', value: path }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('路径'), value: path }, items: [] }
       const content = pickString(args, ['content'])
       if (content !== undefined) {
         summary.items.push({
-          label: '内容',
-          value: `${countLines(content)} 行 · ${formatBytes(content.length)}`,
+          label: t('内容'),
+          value: t('{n} 行 · {size}', { n: countLines(content), size: formatBytes(content.length) }),
         })
       }
       return build(['file_path', 'path', 'file', 'content'], summary)
@@ -246,22 +248,23 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
     case 'edit_file': {
       const path = pickString(args, ['file_path', 'path', 'file'])
       if (!path) return null
-      const summary: ToolArgSummary = { primary: { label: '路径', value: path }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('路径'), value: path }, items: [] }
       const from = pickString(args, ['old_string', 'old_text', 'old_str'])
       const to = pickString(args, ['new_string', 'new_text', 'new_str'])
       if (from !== undefined || to !== undefined) {
         summary.items.push({
-          label: '替换',
-          value: `${from === undefined ? '?' : countLines(from)} 行 → ${
-            to === undefined ? '?' : countLines(to)
-          } 行`,
+          label: t('替换'),
+          value: t('{from} 行 → {to} 行', {
+            from: from === undefined ? '?' : countLines(from),
+            to: to === undefined ? '?' : countLines(to),
+          }),
         })
       }
       if (Array.isArray(args.hunks)) {
-        summary.items.push({ label: '多块', value: `${args.hunks.length} 处` })
+        summary.items.push({ label: t('多块'), value: String(args.hunks.length) })
       }
       if (pickBoolean(args, ['replace_all']) === true) {
-        summary.items.push({ label: '范围', value: '全部匹配' })
+        summary.items.push({ label: t('范围'), value: t('全部匹配') })
       }
       return build(
         [
@@ -282,41 +285,41 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
       if (!command) return null
       const summary: ToolArgSummary = { command, items: [] }
       const cwd = pickString(args, ['cwd', 'workdir', 'working_directory'])
-      if (cwd !== undefined) summary.items.push({ label: '目录', value: cwd })
+      if (cwd !== undefined) summary.items.push({ label: t('目录'), value: cwd })
       // cortex 的 command.timeout 是秒；dojo 风格的 timeout_ms 是毫秒。
       const timeoutMs = pickNumber(args, ['timeout_ms'])
-      if (timeoutMs !== undefined) summary.items.push({ label: '超时', value: formatTimeout(timeoutMs) })
+      if (timeoutMs !== undefined) summary.items.push({ label: t('超时'), value: formatTimeout(timeoutMs) })
       else {
         const timeout = pickNumber(args, ['timeout'])
-        if (timeout !== undefined) summary.items.push({ label: '超时', value: formatSeconds(timeout) })
+        if (timeout !== undefined) summary.items.push({ label: t('超时'), value: formatSeconds(timeout) })
       }
-      if (pickBoolean(args, ['background']) === true) summary.items.push({ label: '后台', value: '是' })
+      if (pickBoolean(args, ['background']) === true) summary.items.push({ label: t('后台'), value: t('是') })
       const description = pickString(args, ['description'])
-      if (description !== undefined) summary.items.push({ label: '说明', value: description })
+      if (description !== undefined) summary.items.push({ label: t('说明'), value: description })
       return build(['command', 'cmd', 'cwd', 'workdir', 'working_directory', 'timeout', 'timeout_ms', 'background', 'description'], summary)
     }
 
     case 'glob': {
       const pattern = pickString(args, ['pattern', 'glob'])
       if (!pattern) return null
-      const summary: ToolArgSummary = { primary: { label: '模式', value: pattern }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('模式'), value: pattern }, items: [] }
       const path = pickString(args, ['path', 'dir', 'directory'])
-      if (path !== undefined) summary.items.push({ label: '目录', value: path })
+      if (path !== undefined) summary.items.push({ label: t('目录'), value: path })
       return build(['pattern', 'glob', 'path', 'dir', 'directory'], summary)
     }
 
     case 'grep': {
       const pattern = pickString(args, ['pattern', 'query'])
       if (!pattern) return null
-      const summary: ToolArgSummary = { primary: { label: '关键词', value: pattern }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('关键词'), value: pattern }, items: [] }
       const path = pickString(args, ['path', 'dir', 'directory'])
-      if (path !== undefined) summary.items.push({ label: '目录', value: path })
+      if (path !== undefined) summary.items.push({ label: t('目录'), value: path })
       const include = pickString(args, ['glob', 'Glob', 'include', 'type'])
-      if (include !== undefined) summary.items.push({ label: '包含', value: include })
+      if (include !== undefined) summary.items.push({ label: t('包含'), value: include })
       const mode = pickString(args, ['output_mode'])
-      if (mode !== undefined) summary.items.push({ label: '输出', value: mode })
+      if (mode !== undefined) summary.items.push({ label: t('输出'), value: mode })
       const caseInsensitive = pickBoolean(args, ['-i', 'case_insensitive'])
-      if (caseInsensitive === true) summary.items.push({ label: '选项', value: '忽略大小写' })
+      if (caseInsensitive === true) summary.items.push({ label: t('选项'), value: t('忽略大小写') })
       return build(
         ['pattern', 'query', 'path', 'dir', 'directory', 'glob', 'Glob', 'include', 'type', 'output_mode', '-i', 'case_insensitive'],
         summary,
@@ -326,7 +329,7 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
     case 'list_directory':
     case 'ls': {
       const path = pickString(args, ['path', 'dir', 'directory']) ?? '.'
-      return { primary: { label: '目录', value: path }, items: [] }
+      return { primary: { label: t('目录'), value: path }, items: [] }
     }
 
     case 'question': {
@@ -336,28 +339,28 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
       const text =
         (first && pickString(first, ['question', 'header'])) || pickString(args, ['question']) || ''
       if (!text) return null
-      const summary: ToolArgSummary = { primary: { label: '提问', value: text }, items: [] }
-      if (list.length > 1) summary.items.push({ label: '题目', value: `${list.length} 个` })
+      const summary: ToolArgSummary = { primary: { label: t('提问'), value: text }, items: [] }
+      if (list.length > 1) summary.items.push({ label: t('题目'), value: t('{n} 个', { n: list.length }) })
       return summary
     }
 
     case 'update_plan': {
       const goal = pickString(args, ['goal'])
       if (!goal) return null
-      const summary: ToolArgSummary = { primary: { label: '目标', value: goal }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('目标'), value: goal }, items: [] }
       const status = pickString(args, ['status'])
-      if (status !== undefined) summary.items.push({ label: '状态', value: status })
-      if (Array.isArray(args.steps)) summary.items.push({ label: '步骤', value: `${args.steps.length} 步` })
+      if (status !== undefined) summary.items.push({ label: t('状态'), value: status })
+      if (Array.isArray(args.steps)) summary.items.push({ label: t('步骤'), value: t('{n} 步', { n: args.steps.length }) })
       const budget = pickNumber(args, ['budget_steps'])
-      if (budget !== undefined && budget > 0) summary.items.push({ label: '预算', value: String(budget) })
+      if (budget !== undefined && budget > 0) summary.items.push({ label: t('预算'), value: String(budget) })
       return build(['goal', 'status', 'steps', 'constraints', 'risks', 'verification', 'budget_steps'], summary)
     }
 
     case 'memory': {
       const action = pickString(args, ['action']) ?? 'search'
-      const summary: ToolArgSummary = { primary: { label: '操作', value: action }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('操作'), value: action }, items: [] }
       const query = pickString(args, ['query', 'name', 'key', 'category', 'kind'])
-      if (query !== undefined) summary.items.push({ label: '关键词', value: query })
+      if (query !== undefined) summary.items.push({ label: t('关键词'), value: query })
       return build(
         ['action', 'query', 'kind', 'name', 'title', 'applies_to', 'content', 'category', 'key', 'value', 'limit'],
         summary,
@@ -368,25 +371,25 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
       const action = pickString(args, ['action']) ?? 'run'
       const task = pickString(args, ['task'])
       const primaryValue = task ?? action
-      const summary: ToolArgSummary = { primary: { label: '子代理', value: primaryValue }, items: [] }
-      if (task !== undefined && action !== 'run') summary.items.push({ label: '操作', value: action })
+      const summary: ToolArgSummary = { primary: { label: t('子代理'), value: primaryValue }, items: [] }
+      if (task !== undefined && action !== 'run') summary.items.push({ label: t('操作'), value: action })
       const taskName = pickString(args, ['task_name'])
-      if (taskName !== undefined) summary.items.push({ label: '名称', value: taskName })
+      if (taskName !== undefined) summary.items.push({ label: t('名称'), value: taskName })
       return build(['action', 'agent', 'task', 'task_name', 'task_id', 'prompt', 'model'], summary)
     }
 
     case 'todo': {
       const operation = pickString(args, ['operation']) ?? 'list'
-      const summary: ToolArgSummary = { primary: { label: '操作', value: operation }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('操作'), value: operation }, items: [] }
       const content = pickString(args, ['content', 'task_id'])
-      if (content !== undefined) summary.items.push({ label: '任务', value: content })
+      if (content !== undefined) summary.items.push({ label: t('任务'), value: content })
       return build(['operation', 'task_id', 'content', 'active_form', 'state', 'status'], summary)
     }
 
     case 'skill': {
       const skill = pickString(args, ['skill_name', 'name', 'skill'])
       if (!skill) return null
-      const summary: ToolArgSummary = { primary: { label: '技能', value: skill }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('技能'), value: skill }, items: [] }
       return build(['skill_name', 'name', 'skill', 'input'], summary)
     }
 
@@ -394,9 +397,9 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
     case 'websearch': {
       const query = pickString(args, ['query', 'q'])
       if (!query) return null
-      const summary: ToolArgSummary = { primary: { label: '关键词', value: query }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('关键词'), value: query }, items: [] }
       const limit = pickNumber(args, ['num_results', 'limit', 'max_results', 'count'])
-      if (limit !== undefined) summary.items.push({ label: '条数', value: String(limit) })
+      if (limit !== undefined) summary.items.push({ label: t('条数'), value: String(limit) })
       return build(['query', 'q', 'num_results', 'limit', 'max_results', 'count', 'allowed_domains', 'blocked_domains', 'livecrawl', 'type', 'context_max_characters'], summary)
     }
 
@@ -404,11 +407,11 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
     case 'webfetch': {
       const url = pickString(args, ['url', 'href'])
       if (!url) return null
-      const summary: ToolArgSummary = { primary: { label: '地址', value: url }, items: [] }
+      const summary: ToolArgSummary = { primary: { label: t('地址'), value: url }, items: [] }
       const format = pickString(args, ['format'])
-      if (format !== undefined) summary.items.push({ label: '格式', value: format })
+      if (format !== undefined) summary.items.push({ label: t('格式'), value: format })
       const prompt = pickString(args, ['prompt'])
-      if (prompt !== undefined) summary.items.push({ label: '提示', value: prompt })
+      if (prompt !== undefined) summary.items.push({ label: t('提示'), value: prompt })
       return build(['url', 'href', 'format', 'prompt', 'timeout'], summary)
     }
 
@@ -426,12 +429,12 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
     case 'job_kill': {
       const shellId = pickString(args, ['shell_id', 'job_id', 'task_id'])
       if (!shellId) return null
-      return { primary: { label: '后台任务', value: shellId }, items: [] }
+      return { primary: { label: t('后台任务'), value: shellId }, items: [] }
     }
 
     case 'get_time': {
       const timezone = pickString(args, ['timezone'])
-      return { primary: { label: '时区', value: timezone ?? '默认' }, items: [] }
+      return { primary: { label: t('时区'), value: timezone ?? t('默认') }, items: [] }
     }
 
     default:

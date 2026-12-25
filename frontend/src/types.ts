@@ -73,13 +73,24 @@ export interface SettingsPayload {
   role_permissions: Record<string, string>; workspace_permissions: Record<string, string>
   mcp_servers: MCPServerConfig[]; hooks: HookConfig[]
   audit_enabled: boolean; telemetry_enabled: boolean
+  /** 界面语言：zh（默认）/ en。 */
+  language: string
 }
 export interface RoleEntry {
-  name: string; description?: string; model?: string; skills?: string[]
+  name: string; description?: string; model?: string; principle?: string; skills?: string[]
   allow_tools?: string[]; deny_tools?: string[]; prompt?: string; path?: string
   builtin: boolean; active: boolean; editable: boolean
 }
 export interface SkillEntry { name: string; description?: string; path?: string }
+
+/** 可浏览的文件根目录（majortom home / 当前 workspace）。 */
+export interface FileRoot { id: string; name: string; path: string }
+/** 目录列表里的一行。 */
+export interface FileEntry { name: string; path: string; is_dir: boolean; size: number; modified?: number }
+/** `/api/files/list` 响应。 */
+export interface FileListing { root: string; path: string; entries: FileEntry[] }
+/** `/api/files/read` 响应。 */
+export interface FileContent { root: string; path: string; name: string; content: string; size: number; truncated?: boolean }
 export interface RulesInfo {
   trusted: boolean; project_root: string; global_path: string; global_content: string
   project_path: string; project_content: string; untrusted?: string[]
@@ -92,7 +103,8 @@ export interface SettingsSaveResponse {
   saved: boolean; applied?: string[]; restart_required?: string[]; config_path: string
   snapshot: SettingsSnapshot
 }
+export interface SkillInstallTarget { key: string; path: string; label: string }
 export interface RoleDraft {
-  name: string; description: string; model: string; skills: string[]
+  name: string; description: string; model: string; principle: string; skills: string[]
   allow_tools: string[]; deny_tools: string[]; prompt: string
 }

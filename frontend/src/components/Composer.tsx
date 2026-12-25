@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowUp, Check, CornerDownLeft, Loader2, Paperclip, Square, X } from 'lucide-react'
 import { MAX_IMAGES_PER_MESSAGE, compressImageFile, splitDataUrl } from '../imageInput'
+import { t } from '../i18n'
 import type { Attachment, ComposerCommand, ModelInfo, NamedInfo, QueueItem } from '../types'
 import { FolderIcon } from './FileIcon'
 
@@ -25,6 +26,11 @@ const COMMANDS: ComposerCommand[] = [
   { key: '/cd', label: '切换目录', hint: '查看或切换工作目录', insert: '/cd ' },
   { key: '/clear', label: '清空会话', hint: '清空历史上下文', insert: '/clear ' },
 ]
+
+/** 命令菜单文案按当前语言取词：COMMANDS 里的中文原文就是词条 key。 */
+function localizedCommands(): ComposerCommand[] {
+  return COMMANDS.map((c) => ({ ...c, label: t(c.label), hint: t(c.hint || '') }))
+}
 
 interface Props {
   disabled: boolean
@@ -51,7 +57,7 @@ export function parentDir(path: string): string {
 
 /** cwdLabel is the short directory name shown on the composer pill. */
 export function cwdLabel(cwd?: string): string {
-  if (!cwd) return '目录'
+  if (!cwd) return t('目录')
   const trimmed = cwd.replace(/[/\\]+$/, '')
   if (!trimmed) return '/'
   const idx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
@@ -84,21 +90,21 @@ export function CwdPopover({ current, recents, onPick }: { current?: string; rec
   const parent = current ? parentDir(current) : ''
   return (
     <div className="popover cwd-popover">
-      <div className="pop-group">工作目录</div>
-      <div className="cwd-current" title={current || ''}><FolderIcon open /><span>{current || '（未知）'}</span></div>
+      <div className="pop-group">{t('工作目录')}</div>
+      <div className="cwd-current" title={current || ''}><FolderIcon open /><span>{current || t('（未知）')}</span></div>
       <form className="cwd-form" onSubmit={(e) => { e.preventDefault(); const v = draft.trim(); if (v) onPick(v) }}>
         <input
           className="cwd-input"
           value={draft}
-          placeholder="/绝对路径 或 ~/项目目录"
+          placeholder={t('绝对路径 或 ~/项目目录')}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button type="submit" className="btn btn-sm btn-solid" disabled={!draft.trim()}>切换</button>
+        <button type="submit" className="btn btn-sm btn-solid" disabled={!draft.trim()}>{t('切换')}</button>
       </form>
       {current && parent !== current && (
         <button type="button" className="pop-item" onClick={() => onPick(parent)}>
           <span className="pop-key"><ArrowUp /></span>
-          <span className="pop-label">上级目录</span>
+          <span className="pop-label">{t('上级目录')}</span>
           <span className="pop-hint">{parent}</span>
         </button>
       )}
@@ -131,12 +137,12 @@ export function ApprovalModePopover({ current, onPick }: { current?: string; onP
   const active = normalizeApprovalMode(current)
   return (
     <div className="popover">
-      <div className="pop-group">审批模式</div>
+      <div className="pop-group">{t('审批模式')}</div>
       {APPROVAL_MODES.map((m) => (
         <button type="button" key={m.mode} className="pop-item" onClick={() => onPick(m.mode)}>
           <span className="pop-key">{active === m.mode ? <Check /> : null}</span>
           <span className="pop-label">{m.mode}</span>
-          <span className="pop-hint">{m.hint}</span>
+          <span className="pop-hint">{t(m.hint)}</span>
         </button>
       ))}
     </div>
@@ -179,18 +185,18 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
   }, [text])
 
   const suggestions = useMemo(() => {
-    const t = text
-    if (!t || /\s/.test(t)) return [] as ComposerCommand[]
-    if (t.startsWith('/')) {
-      const q = t.toLowerCase()
+    const raw = text
+    if (!raw || /\s/.test(raw)) return [] as ComposerCommand[]
+    if (raw.startsWith('/')) {
+      const q = raw.toLowerCase()
       const out: ComposerCommand[] = []
-      for (const s of ready?.skills || []) out.push({ key: '/' + s.name, label: s.description || '技能', hint: '技能', insert: '/' + s.name + ' ' })
-      for (const c of COMMANDS) out.push(c)
+      for (const s of ready?.skills || []) out.push({ key: '/' + s.name, label: s.description || t('技能'), hint: t('技能'), insert: '/' + s.name + ' ' })
+      for (const c of localizedCommands()) out.push(c)
       return out.filter((c) => c.key.toLowerCase().startsWith(q)).slice(0, 12)
     }
-    if (t.startsWith('@')) {
-      const q = t.slice(1).toLowerCase()
-      return (ready?.roles || []).filter((r) => r.name.toLowerCase().includes(q)).map((r) => ({ key: '@' + r.name, label: r.description || '角色', hint: '角色', insert: '@' + r.name + ' ' }))
+    if (raw.startsWith('@')) {
+      const q = raw.slice(1).toLowerCase()
+      return (ready?.roles || []).filter((r) => r.name.toLowerCase().includes(q)).map((r) => ({ key: '@' + r.name, label: r.description || t('角色'), hint: t('角色'), insert: '@' + r.name + ' ' }))
     }
     return []
   }, [text, ready])
@@ -205,17 +211,17 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
   }
 
   const submit = () => {
-    const t = text.trim()
-    if (!t) return
+    const value = text.trim()
+    if (!value) return
     if (streaming) {
-      onSend(t, attachments)
+      onSend(value, attachments)
       setText(''); setAttachments([])
       return
     }
-    if (t === '/exit') return
-    if (t.startsWith('!')) onCommand('!' + t.slice(1).trim())
-    else if (t.startsWith('/')) onCommand(t)
-    else onSend(t, attachments)
+    if (value === '/exit') return
+    if (value.startsWith('!')) onCommand('!' + value.slice(1).trim())
+    else if (value.startsWith('/')) onCommand(value)
+    else onSend(value, attachments)
     setText(''); setAttachments([])
   }
 
@@ -254,8 +260,8 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
       <div className="composer-queue">
         {queue.map((q) => (
           <span className="queue-chip" key={q.id}>
-            <span>排队：{q.text}</span>
-            <button type="button" onClick={() => onRemoveQueued(q.id)} title="移除" aria-label="移除"><X /></button>
+            <span>{t('排队：')}{q.text}</span>
+            <button type="button" onClick={() => onRemoveQueued(q.id)} title={t('移除')} aria-label={t('移除')}><X /></button>
           </span>
         ))}
       </div>
@@ -263,7 +269,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
         {attachments.map((a, i) => (
           <span className="attach-chip" key={i}>
             <img src={`data:${a.mime_type};base64,${a.data}`} alt="" />
-            <button type="button" onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))} title="移除" aria-label="移除"><X /></button>
+            <button type="button" onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))} title={t('移除')} aria-label={t('移除')}><X /></button>
           </span>
         ))}
       </div>
@@ -284,7 +290,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
         rows={1}
         value={text}
         disabled={disabled}
-        placeholder="输入消息；/ 命令与技能；@ 角色；! 执行 shell…"
+        placeholder={t('输入消息；/ 命令与技能；@ 角色；! 执行 shell…')}
         onChange={(e) => { setText(e.target.value); setDismissed(null) }}
         onKeyDown={handleKey}
         onPaste={(e) => {
@@ -298,13 +304,13 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
       />
       <div className="composer-bar">
         <div className="composer-left">
-          <button type="button" className="pill-btn" title="切换模型" onClick={() => setPop((p) => (p === 'model' ? null : 'model'))}>{ready?.model || '模型'}</button>
-          <button type="button" className="pill-btn" title="切换角色" onClick={() => setPop((p) => (p === 'role' ? null : 'role'))}>@{ready?.role || 'ops'}</button>
-          <button type="button" className="pill-btn subtle" title="切换审批模式（manual / auto）" onClick={() => setPop((p) => (p === 'mode' ? null : 'mode'))}>{ready?.approval_mode || 'manual'}</button>
+          <button type="button" className="pill-btn" title={t('切换模型')} onClick={() => setPop((p) => (p === 'model' ? null : 'model'))}>{ready?.model || t('模型')}</button>
+          <button type="button" className="pill-btn" title={t('切换角色')} onClick={() => setPop((p) => (p === 'role' ? null : 'role'))}>@{ready?.role || 'ops'}</button>
+          <button type="button" className="pill-btn subtle" title={t('切换审批模式（manual / auto）')} onClick={() => setPop((p) => (p === 'mode' ? null : 'mode'))}>{ready?.approval_mode || 'manual'}</button>
           <button
             type="button"
             className="pill-btn cwd-pill"
-            title={cwd ? `当前工作目录：${cwd}（点击切换）` : '切换工作目录'}
+            title={cwd ? t('当前工作目录：{dir}（点击切换）', { dir: cwd }) : t('切换工作目录')}
             onClick={() => setPop((p) => (p === 'cwd' ? null : 'cwd'))}
           >
             <FolderIcon open />{cwdLabel(cwd)}
@@ -313,8 +319,8 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
             type="button"
             className="icon-btn sm composer-attach-btn"
             disabled={attaching}
-            title="附加图片（可粘贴或拖拽）"
-            aria-label={attaching ? '正在处理附件' : '附加图片'}
+            title={t('附加图片（可粘贴或拖拽）')}
+            aria-label={attaching ? t('正在处理附件') : t('附加图片')}
             onClick={() => fileRef.current?.click()}
           >
             {attaching ? <Loader2 className="composer-spinner" /> : <Paperclip />}
@@ -324,12 +330,12 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
         <div className="composer-right">
           <span className="composer-hint">
             <CornerDownLeft />
-            {streaming ? 'Enter 加入队列' : 'Enter 发送 · Shift+Enter 换行'}
+            {streaming ? t('Enter 加入队列') : t('Enter 发送 · Shift+Enter 换行')}
           </span>
           {streaming ? (
-            <button type="button" className="send-btn stop" title="中断当前任务" aria-label="中断当前任务" onClick={onStop}><Square /></button>
+            <button type="button" className="send-btn stop" title={t('中断当前任务')} aria-label={t('中断当前任务')} onClick={onStop}><Square /></button>
           ) : (
-            <button type="button" className="send-btn" title="发送" aria-label="发送" disabled={!text.trim()} onClick={submit}><ArrowUp /></button>
+            <button type="button" className="send-btn" title={t('发送')} aria-label={t('发送')} disabled={!text.trim()} onClick={submit}><ArrowUp /></button>
           )}
         </div>
       </div>
@@ -345,7 +351,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
                   <button type="button" key={m.provider + m.id} className="pop-item" onClick={() => { setPop(null); onCommand(`/model ${m.provider} ${m.id}`) }}>
                     <span className="pop-key">{m.provider === ready?.provider && m.id === ready?.model ? <Check /> : null}</span>
                     <span className="pop-label">{m.id}</span>
-                    <span className="pop-hint">{m.context_window ? `${Math.round(m.context_window / 1000)}k` : ''}{m.reasoning ? ' · 推理' : ''}</span>
+                    <span className="pop-hint">{m.context_window ? `${Math.round(m.context_window / 1000)}k` : ''}{m.reasoning ? ` · ${t('推理')}` : ''}</span>
                   </button>
                 ))}
               </div>
@@ -359,7 +365,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
             <button type="button" key={r.name} className="pop-item" onClick={() => { setPop(null); onCommand(`/role ${r.name}`) }}>
               <span className="pop-key">@{r.name}</span>
               <span className="pop-label">{r.description || ''}</span>
-              {ready?.role === r.name && <span className="pop-hint">当前</span>}
+              {ready?.role === r.name && <span className="pop-hint">{t('当前')}</span>}
             </button>
           ))}
         </div>

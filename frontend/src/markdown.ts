@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
 }
@@ -34,7 +36,7 @@ export function renderMarkdown(src: string): string {
       i++
       while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++])
       if (i < lines.length) i++
-      out.push(`<div class="codeblock"><div class="code-head"><span>${esc(lang || 'code')}</span><button type="button" data-copy-code>复制</button></div><pre><code>${esc(body.join('\n'))}</code></pre></div>`)
+      out.push(`<div class="codeblock"><div class="code-head"><span>${esc(lang || 'code')}</span><button type="button" data-copy-code>${t('复制')}</button></div><pre><code>${esc(body.join('\n'))}</code></pre></div>`)
       continue
     }
     const h = line.match(/^(#{1,6})\s+(.+?)\s*#*$/)

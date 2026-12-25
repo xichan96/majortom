@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { t } from '../i18n'
 import type { SessionMeta } from '../types'
 
 /** 会话在列表里显示的名字：用户重命名过就用 Title，否则回退到首条用户消息派生的预览。 */
 export function sessionTitle(s: SessionMeta): string {
-  return (s.Title || '').trim() || s.Preview || '（无预览）'
+  return (s.Title || '').trim() || s.Preview || t('（无预览）')
 }
 
 function formatTime(s?: string): string {
@@ -111,8 +112,8 @@ export function SessionItem({ s, active, onOpen, onRename, onDelete }: SessionIt
           ref={inputRef}
           className="session-rename-input"
           value={draft}
-          placeholder={s.Preview || '会话名称'}
-          aria-label="会话名称"
+          placeholder={s.Preview || t('会话名称')}
+          aria-label={t('会话名称')}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commitRename}
           onKeyDown={(e) => {
@@ -127,14 +128,14 @@ export function SessionItem({ s, active, onOpen, onRename, onDelete }: SessionIt
       ) : (
         <button type="button" className="session-open" onClick={() => onOpen(id)}>
           <span className="s-preview">{sessionTitle(s)}</span>
-          <span className="s-meta"><span>{formatTime(s.Updated)}</span><span>{s.Turns || 0} 轮</span></span>
+          <span className="s-meta"><span>{formatTime(s.Updated)}</span><span>{t('{n} 轮', { n: s.Turns || 0 })}</span></span>
         </button>
       )}
       <button
         type="button"
         className={`session-more${menuOpen ? ' open' : ''}`}
-        title="更多操作"
-        aria-label={`更多操作 ${sessionTitle(s)}`}
+        title={t('更多操作')}
+        aria-label={t('更多操作 {name}', { name: sessionTitle(s) })}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         onClick={toggleMenu}
@@ -144,7 +145,7 @@ export function SessionItem({ s, active, onOpen, onRename, onDelete }: SessionIt
       {menuOpen && (
         <div className={`session-menu${menuUp ? ' up' : ''}`} role="menu">
           <button type="button" role="menuitem" className="session-menu-item" onClick={startRename}>
-            <Pencil /> 重命名
+            <Pencil /> {t('重命名')}
           </button>
           {confirming ? (
             <button
@@ -153,7 +154,7 @@ export function SessionItem({ s, active, onOpen, onRename, onDelete }: SessionIt
               className="session-menu-item danger confirming"
               onClick={() => { closeMenu(); onDelete(id) }}
             >
-              确认删除
+              {t('确认删除')}
             </button>
           ) : (
             <button
@@ -162,7 +163,7 @@ export function SessionItem({ s, active, onOpen, onRename, onDelete }: SessionIt
               className="session-menu-item danger"
               onClick={() => setConfirming(true)}
             >
-              <Trash2 /> 删除
+              <Trash2 /> {t('删除')}
             </button>
           )}
         </div>

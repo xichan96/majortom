@@ -16,6 +16,7 @@ type Role struct {
 	Name            string
 	Description     string
 	Model           string   // 可选：切换角色时自动切换模型
+	Principle       string   // 可选：核心工作原则（一句话）
 	Skills          []string // 角色默认技能（多个）
 	AllowTools      []string // 工具白名单，支持前缀通配如 mcp__*
 	DenyTools       []string // 工具黑名单，优先于白名单
@@ -198,7 +199,7 @@ func splitCSVList(s string) []string {
 
 func parseRole(text, fallbackName string) (Role, bool) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
-	name, desc, model := "", "", ""
+	name, desc, model, principle := "", "", "", ""
 	extra := map[string]string{}
 	body := text
 	if strings.HasPrefix(text, "---\n") {
@@ -221,6 +222,8 @@ func parseRole(text, fallbackName string) (Role, bool) {
 					desc = val
 				case "model":
 					model = val
+				case "principle":
+					principle = val
 				}
 				if key == "skills" || key == "allow_tools" || key == "deny_tools" || key == "memory_namespace" {
 					extra[key] = val
@@ -236,7 +239,7 @@ func parseRole(text, fallbackName string) (Role, bool) {
 		return Role{}, false
 	}
 	return Role{
-		Name: name, Description: desc, Model: model, Prompt: body,
+		Name: name, Description: desc, Model: model, Prompt: body, Principle: principle,
 		Skills:          splitCSVList(extra["skills"]),
 		AllowTools:      splitCSVList(extra["allow_tools"]),
 		DenyTools:       splitCSVList(extra["deny_tools"]),

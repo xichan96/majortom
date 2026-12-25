@@ -75,6 +75,7 @@ func (rt *Runtime) SettingsSnapshot() appdto.SettingsSnapshot {
 		Hooks:                append([]config.HookConfig{}, cfg.Hooks...),
 		AuditEnabled:         !localAuditDisabled(cfg.AuditLog),
 		TelemetryEnabled:     !telemetryDisabled(cfg),
+		Language:             languageOf(cfg),
 	}
 	roles := rt.RefreshRoles()
 	sk := rt.RefreshSkills()
@@ -98,6 +99,14 @@ func copyStringMap(m map[string]string) map[string]string {
 	return out
 }
 
+// languageOf 返回归一化后的界面语言；未配置或取值无效时回落到默认中文。
+func languageOf(cfg config.Config) string {
+	if l, ok := config.NormalizeLanguage(cfg.Language); ok {
+		return l
+	}
+	return config.DefaultLanguage
+}
+
 func skillEntries(list []skills.Skill) []appdto.SkillEntry {
 	out := make([]appdto.SkillEntry, 0, len(list))
 	for _, s := range list {
@@ -115,6 +124,7 @@ func (rt *Runtime) roleEntries(list []role.Role) []appdto.RoleEntry {
 			Name:        r.Name,
 			Description: r.Description,
 			Model:       r.Model,
+			Principle:   r.Principle,
 			Skills:      append([]string(nil), r.Skills...),
 			AllowTools:  append([]string(nil), r.AllowTools...),
 			DenyTools:   append([]string(nil), r.DenyTools...),

@@ -31,6 +31,7 @@ type SettingsPayload struct {
 	Hooks                []config.HookConfig      `json:"hooks"`
 	AuditEnabled         bool                     `json:"audit_enabled"`
 	TelemetryEnabled     bool                     `json:"telemetry_enabled"`
+	Language             string                   `json:"language"`
 }
 
 // SettingsSnapshot is the GET /api/settings response: the effective config plus the
@@ -52,6 +53,7 @@ type RoleEntry struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
 	Model       string   `json:"model,omitempty"`
+	Principle   string   `json:"principle,omitempty"`
 	Skills      []string `json:"skills,omitempty"`
 	AllowTools  []string `json:"allow_tools,omitempty"`
 	DenyTools   []string `json:"deny_tools,omitempty"`
@@ -107,6 +109,7 @@ type SettingsUpdate struct {
 	Hooks                *[]config.HookConfig      `json:"hooks"`
 	AuditEnabled         *bool                     `json:"audit_enabled"`
 	TelemetryEnabled     *bool                     `json:"telemetry_enabled"`
+	Language             *string                   `json:"language"`
 	// TrustProject toggles trust for the current project (same effect as /trust on|off).
 	TrustProject *bool `json:"trust_project"`
 	// RulesText replaces the global rules file (~/.majortom/AGENTS.md) when set.
@@ -133,6 +136,7 @@ type RoleDraft struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Model       string   `json:"model"`
+	Principle   string   `json:"principle"`
 	Skills      []string `json:"skills"`
 	AllowTools  []string `json:"allow_tools"`
 	DenyTools   []string `json:"deny_tools"`

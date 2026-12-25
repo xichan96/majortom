@@ -12,6 +12,7 @@
  */
 import { describeToolStep } from '../toolGroups'
 import { formatBytes } from '../toolFormat'
+import { t } from '../i18n'
 import type {
   ActiveTurn,
   InspectorModel,
@@ -130,7 +131,7 @@ function llmTarget(span: InspectorSpan, iteration: number): string {
   const parts: string[] = []
   const model = typeof span.attrs?.model === 'string' ? span.attrs.model : span.name
   if (model) parts.push(model)
-  parts.push(`第 ${iteration} 次请求`)
+  parts.push(t('第 {n} 次请求', { n: iteration }))
   const tokens = tokensOf(span)
   if (tokens?.prompt !== undefined || tokens?.completion !== undefined) {
     parts.push(`↑${tokens.prompt ?? 0} ↓${tokens.completion ?? 0}`)
@@ -141,10 +142,10 @@ function llmTarget(span: InspectorSpan, iteration: number): string {
 function llmPhases(span: InspectorSpan): InspectorRow['phases'] {
   const durMs = usToMs(span.dur_us)
   const firstMs = usToMs(span.first_us)
-  if (firstMs <= 0) return durMs > 0 ? [{ label: '生成', ms: durMs, tone: 'blue' }] : []
+  if (firstMs <= 0) return durMs > 0 ? [{ label: t('生成'), ms: durMs, tone: 'blue' }] : []
   const rest = Math.max(0, durMs - firstMs)
-  const phases = [{ label: '首字 TTFT', ms: firstMs, tone: 'blue' }]
-  if (rest > 0) phases.push({ label: '流式生成', ms: rest, tone: 'mint' })
+  const phases = [{ label: t('首字 TTFT'), ms: firstMs, tone: 'blue' }]
+  if (rest > 0) phases.push({ label: t('流式生成'), ms: rest, tone: 'mint' })
   return phases
 }
 
@@ -174,21 +175,21 @@ export function toolPhases({ tool, exec, approvals, policies }: ToolPhaseInput):
 
   const approvalMs = approvals.reduce((sum, a) => sum + usToMs(a.dur_us), 0)
   const policyMs = policies.reduce((sum, p) => sum + usToMs(p.dur_us), 0)
-  push('审批等待', approvalMs, 'amber')
-  push('策略评估', policyMs, 'muted')
+  push(t('审批等待'), approvalMs, 'amber')
+  push(t('策略评估'), policyMs, 'muted')
 
   if (exec) {
     const execMs = usToMs(exec.dur_us)
     const preMs = usToMs(exec.pre_us) - approvalMs - policyMs
-    push('前置等待', preMs, 'muted')
-    push('执行', execMs, 'mint')
+    push(t('前置等待'), preMs, 'muted')
+    push(t('执行'), execMs, 'mint')
   } else if (tool.dur_us !== undefined) {
-    push('执行', totalMs - usedMs, 'mint')
+    push(t('执行'), totalMs - usedMs, 'mint')
   }
 
   // 多出部分（调度 / 回传）单独显示，保证阶段合计不超过 tool.dur_us
   const rest = totalMs - usedMs
-  if (rest > 0.5) phases.push({ label: '调度 / 回传', ms: rest, tone: 'muted' })
+  if (rest > 0.5) phases.push({ label: t('调度 / 回传'), ms: rest, tone: 'muted' })
   return phases
 }
 
@@ -266,7 +267,7 @@ function buildTopRows(
     if (kind === 'llm') {
       target = llmTarget(span, iteration)
     } else if (kind === 'approval') {
-      target = span.name || '等待审批'
+      target = span.name || t('等待审批')
     } else if (kind === 'mcp') {
       target = span.name || entry?.name || span.call_id || ''
     } else {
@@ -346,7 +347,7 @@ function buildTopRows(
       kind === 'llm'
         ? llmTarget({ ts_us: item.tsUs, kind: 'llm', attrs: { iteration: item.iteration } }, item.iteration ?? 1)
         : kind === 'approval'
-          ? item.name || '等待审批'
+          ? item.name || t('等待审批')
           : parts.target || item.name || ''
     const row: InspectorRow = {
       id,

@@ -9,6 +9,7 @@
  */
 import { memo, useEffect, useRef, useState } from 'react'
 import { Check, CircleAlert, CircleSlash, LoaderCircle } from 'lucide-react'
+import { t } from '../i18n'
 import { FileIcon, FolderIcon } from '../components/FileIcon'
 import { formatRowMs, formatTickMs, timelineLeftPct, timelineWidthPct } from './format'
 import type { InspectorRow, RowStatus } from './types'
@@ -69,10 +70,10 @@ function statusClass(status: RowStatus): string {
 }
 
 function statusTitle(status: RowStatus): string {
-  if (status === 'running') return '进行中'
-  if (status === 'error') return '失败'
-  if (status === 'cancelled') return '已中断 / 未完成'
-  return '成功'
+  if (status === 'running') return t('进行中')
+  if (status === 'error') return t('失败')
+  if (status === 'cancelled') return t('已中断')
+  return t('成功')
 }
 
 function TargetCell({ row }: { row: InspectorRow }) {
@@ -120,7 +121,7 @@ const InspectorListRow = memo(function InspectorListRow({
         <StatusIcon status={row.status} />
       </span>
       <span className="insp-name">
-        <span className={`insp-kind-dot k-${row.kind}`} title={KIND_LABELS[row.kind]} />
+        <span className={`insp-kind-dot k-${row.kind}`} title={t(KIND_LABELS[row.kind])} />
         <span className="insp-name-text">{row.name}</span>
       </span>
       <TargetCell row={row} />
@@ -207,16 +208,16 @@ export function InspectorList({
       ))}
       <div className="insp-list-head" aria-hidden="true">
         <span />
-        <span>名称</span>
-        <span>目标</span>
-        <span>耗时</span>
-        <span>大小</span>
+        <span>{t('名称')}</span>
+        <span>{t('目标')}</span>
+        <span>{t('耗时')}</span>
+        <span>{t('大小')}</span>
         <TimeTicks totalMs={timelineTotalMs} />
       </div>
       <div
         className="insp-list"
         role="listbox"
-        aria-label="调用列表"
+        aria-label={t('调用列表')}
         ref={listRef}
         onScroll={handleScroll}
       >

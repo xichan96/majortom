@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderToString } from 'react-dom/server'
 import type { SettingsPayload, SettingsSnapshot } from '../../types'
 import { cloneSettings, editablePatch } from './SettingsModal'
-import { LlmSection, roleFilePreview, tomlPreview } from './sections'
+import { GeneralSection, LANG_OPTIONS, LlmSection, roleFilePreview, skillDir, tomlPreview } from './sections'
 import { KvTable, ModelsTable, Seg, Switch } from './controls'
 
 const settings = (over: Partial<SettingsPayload> = {}): SettingsPayload => ({
@@ -13,7 +13,7 @@ const settings = (over: Partial<SettingsPayload> = {}): SettingsPayload => ({
   memory_window: 100, compress_threshold: 0, auto_compact: true, compact_ratio: 0.75,
   models: [], model_aliases: {}, approval_mode: 'manual', permission_profile: '',
   role_permissions: {}, workspace_permissions: {}, mcp_servers: [], hooks: [],
-  audit_enabled: true, telemetry_enabled: true,
+  audit_enabled: true, telemetry_enabled: true, language: 'zh',
   ...over,
 })
 
@@ -77,6 +77,34 @@ describe('设置草稿差异（editablePatch）', () => {
     const draft = cloneSettings(base)
     draft.reasoning_effort = 'off'
     expect(editablePatch(draft, base)).toEqual({ reasoning_effort: 'off' })
+  })
+
+  it('切换界面语言会把 language 放进补丁', () => {
+    const base = settings()
+    const draft = cloneSettings(base)
+    draft.language = 'en'
+    expect(editablePatch(draft, base)).toEqual({ language: 'en' })
+  })
+})
+
+describe('通用分区（界面语言）', () => {
+  it('默认提供中文与英文两个选项', () => {
+    expect(LANG_OPTIONS.map((o) => o.value)).toEqual(['zh', 'en'])
+  })
+
+  it('当前语言高亮，未配置时回落到中文', () => {
+    const renderGeneral = (language: string) => {
+      const s = settings({ language })
+      return plain(renderToString(
+        <GeneralSection ctx={{
+          draft: s, snapshot: snapshot(s),
+          set: () => undefined, onCommand: () => undefined, toast: () => undefined,
+          onSnapshot: () => undefined, reload: async () => undefined,
+        }} />,
+      ))
+    }
+    expect(renderGeneral('en')).toContain('class="on">English<')
+    expect(renderGeneral('')).toContain('class="on">中文<')
   })
 })
 
@@ -149,11 +177,13 @@ describe('设置分区渲染冒烟', () => {
 describe('源文件预览', () => {
   it('角色预览输出 frontmatter 与正文', () => {
     const text = roleFilePreview({
-      name: 'ops', description: '运维\n值班', model: 'gpt-4o-mini', skills: ['disk-check', 'helm-ops'],
+      name: 'ops', description: '运维\n值班', model: 'gpt-4o-mini', principle: '先止血再定位',
+      skills: ['disk-check', 'helm-ops'],
       allow_tools: ['Read', 'Grep'], deny_tools: ['Write'], prompt: '你是运维值班。',
     })
     expect(text).toContain('---\nname: ops\n')
     expect(text).toContain('description: 运维 值班\n')
+    expect(text).toContain('principle: 先止血再定位\n')
     expect(text).toContain('skills: disk-check, helm-ops')
     expect(text).toContain('allow_tools: Read, Grep')
     expect(text).toContain('deny_tools: Write')
@@ -161,7 +191,7 @@ describe('源文件预览', () => {
   })
 
   it('角色预览省略空字段', () => {
-    const text = roleFilePreview({ name: 'min', description: '', model: '', skills: [], allow_tools: [], deny_tools: [], prompt: '只做一件事。' })
+    const text = roleFilePreview({ name: 'min', description: '', model: '', principle: '', skills: [], allow_tools: [], deny_tools: [], prompt: '只做一件事。' })
     expect(text).toBe('---\nname: min\n---\n\n只做一件事。')
   })
 
@@ -173,6 +203,21 @@ describe('源文件预览', () => {
     expect(text).toContain('[model_aliases]')
     expect(text).toContain('fast = "openai/gpt-4o-mini"')
     expect(text).not.toContain('sk-')
+  })
+})
+
+describe('技能详情目录', () => {
+  it('skillDir 把 SKILL.md 文件路径还原成技能目录', () => {
+    expect(skillDir('/tmp/home/skills/disk-check/SKILL.md')).toBe('/tmp/home/skills/disk-check')
+  })
+
+  it('单文件技能（<dir>/<name>.md）也能还原目录', () => {
+    expect(skillDir('/tmp/home/skills/disk-check.md')).toBe('/tmp/home/skills')
+  })
+
+  it('空路径返回空串，详情页不渲染文件浏览器', () => {
+    expect(skillDir('')).toBe('')
+    expect(skillDir(undefined)).toBe('')
   })
 })
 

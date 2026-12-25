@@ -10,6 +10,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, Copy } from 'lucide-react'
+import { t } from '../i18n'
 import { ToolArgsView, ToolResultView } from '../components/ToolContentView'
 import { formatMs, formatOffsetMs, phaseBarPct } from './format'
 import type { InspectorRow } from './types'
@@ -96,7 +97,7 @@ export function InspectorDetail({
   if (!row) {
     return (
       <div className="insp-detail">
-        <div className="insp-detail-empty">选择一条记录查看参数、结果与耗时拆解</div>
+        <div className="insp-detail-empty">{t('选择一条记录查看参数、结果与耗时拆解')}</div>
       </div>
     )
   }
@@ -112,29 +113,29 @@ export function InspectorDetail({
             type="button"
             className="icon-btn sm insp-back"
             onClick={onBack}
-            title="返回列表"
-            aria-label="返回列表"
+            title={t('返回列表')}
+            aria-label={t('返回列表')}
           >
             <ArrowLeft />
           </button>
         )}
-        <span className={`insp-kind-dot k-${row.kind}`} title={KIND_LABELS[row.kind]} />
+        <span className={`insp-kind-dot k-${row.kind}`} title={t(KIND_LABELS[row.kind])} />
         <strong className="insp-detail-name">{row.name}</strong>
         <span className="insp-detail-target" title={row.target}>
           {row.target}
         </span>
         <span className="spacer" />
-        <div className="insp-tabs" role="tablist" aria-label="详情标签">
-          {TABS.map((t) => (
+        <div className="insp-tabs" role="tablist" aria-label={t('详情标签')}>
+          {TABS.map((tabItem) => (
             <button
-              key={t.key}
+              key={tabItem.key}
               type="button"
               role="tab"
-              aria-selected={tab === t.key}
-              className={tab === t.key ? 'on' : ''}
-              onClick={() => onTabChange(t.key)}
+              aria-selected={tab === tabItem.key}
+              className={tab === tabItem.key ? 'on' : ''}
+              onClick={() => onTabChange(tabItem.key)}
             >
-              {t.label}
+              {t(tabItem.label)}
             </button>
           ))}
         </div>
@@ -142,43 +143,43 @@ export function InspectorDetail({
           type="button"
           className={`agent-tool-copy${copied ? ' is-copied' : ''}`}
           onClick={() => void copy()}
-          aria-label={copied ? '已复制' : '复制当前内容'}
-          title={copied ? '已复制' : '复制当前内容'}
+          aria-label={copied ? t('已复制') : t('复制当前内容')}
+          title={copied ? t('已复制') : t('复制当前内容')}
         >
           {copied ? <Check /> : <Copy />}
         </button>
       </div>
       <span className="insp-copy-live" aria-live="polite">
-        {copied ? '已复制' : ''}
+        {copied ? t('已复制') : ''}
       </span>
       <div className="insp-detail-body" role="tabpanel">
         {tab === 'overview' && (
           <>
             <div className="insp-dgrid">
               <div className="insp-dstat">
-                <span>类型</span>
-                <b>{KIND_LABELS[row.kind]}</b>
+                <span>{t('类型')}</span>
+                <b>{t(KIND_LABELS[row.kind])}</b>
               </div>
               <div className="insp-dstat">
-                <span>开始</span>
+                <span>{t('开始')}</span>
                 <b>{formatOffsetMs(row.startMs)}</b>
               </div>
               <div className="insp-dstat">
-                <span>耗时</span>
+                <span>{t('耗时')}</span>
                 <b>{formatMs(row.durationMs)}</b>
               </div>
               <div className="insp-dstat">
-                <span>状态</span>
-                <b className={failed ? 'is-failed' : ''}>{STATUS_LABELS[row.status]}</b>
+                <span>{t('状态')}</span>
+                <b className={failed ? 'is-failed' : ''}>{t(STATUS_LABELS[row.status])}</b>
               </div>
             </div>
-            <div className="insp-section-title">耗时拆解</div>
+            <div className="insp-section-title">{t('耗时拆解')}</div>
             {row.phases.length === 0 ? (
-              <div className="insp-muted">无阶段数据</div>
+              <div className="insp-muted">{t('无阶段数据')}</div>
             ) : (
               row.phases.map((p) => (
                 <div className="insp-phase" key={p.label}>
-                  <span className="insp-phase-label">{p.label}</span>
+                  <span className="insp-phase-label">{t(p.label)}</span>
                   <div className="insp-pbar">
                     <i
                       className={`tone-${p.tone}`}
@@ -189,25 +190,25 @@ export function InspectorDetail({
                 </div>
               ))
             )}
-            <div className="insp-section-title insp-section-gap">附加信息</div>
+            <div className="insp-section-title insp-section-gap">{t('附加信息')}</div>
             <div className="insp-dgrid insp-dgrid-2">
               <div className="insp-dstat">
-                <span>结束</span>
+                <span>{t('结束')}</span>
                 <b>{formatOffsetMs(row.startMs + row.durationMs)}</b>
               </div>
               <div className="insp-dstat">
-                <span>大小 / 用量</span>
+                <span>{t('大小 / 用量')}</span>
                 <b>{row.sizeLabel || '—'}</b>
               </div>
             </div>
             {row.tokens && (
               <div className="insp-dgrid insp-dgrid-2 insp-section-gap">
                 <div className="insp-dstat">
-                  <span>输入 tokens</span>
+                  <span>{t('输入 tokens')}</span>
                   <b>{row.tokens.prompt ?? '—'}</b>
                 </div>
                 <div className="insp-dstat">
-                  <span>输出 tokens</span>
+                  <span>{t('输出 tokens')}</span>
                   <b>{row.tokens.completion ?? '—'}</b>
                 </div>
               </div>
@@ -219,7 +220,7 @@ export function InspectorDetail({
             {row.args ? (
               <ToolArgsView toolName={row.name} raw={row.args} />
             ) : (
-              <div className="insp-muted">{unlinkedText(legacyHistory, trimmed, '参数')}</div>
+              <div className="insp-muted">{unlinkedText(legacyHistory, trimmed, t('参数'))}</div>
             )}
           </div>
         )}
@@ -228,7 +229,7 @@ export function InspectorDetail({
             {row.content ? (
               <ToolResultView raw={row.content} failed={failed} />
             ) : (
-              <div className="insp-muted">{unlinkedText(legacyHistory, trimmed, '结果')}</div>
+              <div className="insp-muted">{unlinkedText(legacyHistory, trimmed, t('结果'))}</div>
             )}
           </div>
         )}
@@ -239,7 +240,7 @@ export function InspectorDetail({
 
 /** 无法关联时的提示文案（不猜测）。 */
 export function unlinkedText(legacyHistory: boolean, trimmed: boolean, what: string): string {
-  if (legacyHistory) return `历史记录缺少回合标识，无法关联${what}`
-  if (trimmed) return `历史已裁剪，无法关联${what}`
-  return `未记录${what}`
+  if (legacyHistory) return t('历史记录缺少回合标识，无法关联{what}', { what })
+  if (trimmed) return t('历史已裁剪，无法关联{what}', { what })
+  return t('未记录{what}', { what })
 }

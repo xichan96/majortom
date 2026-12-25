@@ -50,7 +50,9 @@ type Config struct {
 	WorkspacePermissions map[string]string `toml:"workspace_permissions,omitempty"`
 	AuditLog             string            `toml:"audit_log,omitempty"`
 	Telemetry            string            `toml:"telemetry,omitempty"` // ""/"on" 默认开启；"off" 关闭
-	Hooks                []HookConfig      `toml:"hooks,omitempty"`
+	// Language 是界面语言：zh（默认）/ en。
+	Language string       `toml:"language,omitempty"`
+	Hooks    []HookConfig `toml:"hooks,omitempty"`
 }
 
 // MCPServerConfig 定义一个 MCP stdio 服务。
@@ -85,6 +87,27 @@ const (
 	defaultReserveTokens = 16384
 )
 
+// DefaultLanguage 是界面语言的默认值（中文）。
+const DefaultLanguage = "zh"
+
+// SupportedLanguages 是界面支持的语言（默认中文与英文）。
+var SupportedLanguages = []string{"zh", "en"}
+
+// NormalizeLanguage 把语言值归一化为受支持的语言；空值或未知值回落到默认中文。
+// 返回归一化后的值以及它是否是受支持的取值。
+func NormalizeLanguage(v string) (string, bool) {
+	l := strings.ToLower(strings.TrimSpace(v))
+	if l == "" {
+		return DefaultLanguage, true
+	}
+	for _, s := range SupportedLanguages {
+		if l == s {
+			return l, true
+		}
+	}
+	return l, false
+}
+
 // DefaultConfigPath 返回 majortom 配置文件路径：
 // MAJORTOM_CONFIG → ~/.majortom/config.toml。
 func DefaultConfigPath() string {
@@ -113,6 +136,7 @@ func defaultConfig() Config {
 		ReserveTokens:     defaultReserveTokens,
 		AutoCompact:       true,
 		CompactRatio:      0.75,
+		Language:          DefaultLanguage,
 	}
 }
 

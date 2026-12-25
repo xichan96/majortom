@@ -57,6 +57,9 @@ func FormatRoleFile(r Role) string {
 	if v := singleLine(r.Model); v != "" {
 		fmt.Fprintf(&b, "model: %s\n", v)
 	}
+	if v := singleLine(r.Principle); v != "" {
+		fmt.Fprintf(&b, "principle: %s\n", v)
+	}
 	if len(r.Skills) > 0 {
 		fmt.Fprintf(&b, "skills: %s\n", strings.Join(r.Skills, ", "))
 	}

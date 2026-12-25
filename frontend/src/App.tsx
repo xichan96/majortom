@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, Check, Circle, CircleAlert, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Target } from 'lucide-react'
-import { createSession, deleteSession, fetchHistory, fetchSessions, renameSession } from './api'
+import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, renameSession } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
 import { Markdown } from './components/Markdown'
@@ -10,6 +10,7 @@ import { SettingsModal } from './components/settings/SettingsModal'
 import { ToolGroup } from './components/ToolGroup'
 import { UsageBadge } from './components/UsageBadge'
 import { mapHistory } from './history'
+import { setLang, t } from './i18n'
 import { groupTimeline } from './toolGroups'
 import { InspectorPanel } from './inspector/InspectorPanel'
 import { InspectorResizer } from './inspector/InspectorResizer'
@@ -49,6 +50,9 @@ const STARTERS = [
   '查看当前磁盘和进程状态',
 ]
 
+/** 起始建议按当前语言取词（中文原文即词条 key，命令原样保留）。 */
+const localizedStarters = () => STARTERS.map((s) => (s.startsWith('/') ? s : t(s)))
+
 export default function App() {
   const [sessions, setSessions] = useState<SessionMeta[]>([])
   const [search, setSearch] = useState('')
@@ -59,6 +63,8 @@ export default function App() {
   })
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 860px)').matches : false))
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // 界面语言（config.toml 的 language）：启动时拉一次设置快照，保存后由设置弹窗回调更新。
+  const [, setLangTick] = useState(0)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
   const [conn, setConn] = useState<'connecting' | 'open' | 'reconnecting'>('connecting')
   const [ready, setReady] = useState<Ready | null>(null)
@@ -93,6 +99,18 @@ export default function App() {
   const inspectorRef = useRef(inspector)
   inspectorRef.current = inspector
 
+  useEffect(() => {
+    let alive = true
+    void fetchSettings()
+      .then((snap) => {
+        if (!alive) return
+        setLang(snap.settings.language)
+        setLangTick((n) => n + 1)
+      })
+      .catch(() => { /* 设置不可用时保持默认中文 */ })
+    return () => { alive = false }
+  }, [])
+
   const toast = useCallback((text: string, error = false) => {
     const id = ++toastSeq.current
     setToasts((prev) => [...prev, { id, text, error }])
@@ -107,7 +125,7 @@ export default function App() {
   }, [])
 
   const sidebarOpen = isMobile ? drawer : !sidebarCollapsed
-  const sidebarToggleLabel = sidebarOpen ? '收起会话列表' : '展开会话列表'
+  const sidebarToggleLabel = sidebarOpen ? t('收起会话列表') : t('展开会话列表')
   const toggleSidebar = () => {
     if (isMobile) {
       setDrawer((v) => !v)
@@ -128,7 +146,7 @@ export default function App() {
 
   const transmit = useCallback((text: string, attachments: Attachment[]) => {
     const ws = wsRef.current
-    if (!ws || ws.readyState !== WebSocket.OPEN) { toast('连接未就绪，无法发送', true); return }
+    if (!ws || ws.readyState !== WebSocket.OPEN) { toast(t('连接未就绪，无法发送'), true); return }
     setTimeline((prev) => [...prev, { kind: 'user', id: uid(), content: text, attachments: attachments.length ? attachments : undefined }])
     setStreamingBoth(true)
     if (text.startsWith('!')) {
@@ -418,7 +436,7 @@ export default function App() {
   useEffect(() => {
     const title = sessions.find((s) => s.ID === sid)
     const label = title ? sessionTitle(title) : ''
-    document.title = `majortom · ${label || (sid ? `会话 ${sid}` : '新会话')}`
+    document.title = `majortom · ${label || (sid ? t('会话 {id}', { id: sid }) : t('新会话'))}`
   }, [sessions, sid])
 
   // ⌘/Ctrl + , 打开设置（方案 C 居中模态）；Esc 的关闭由模态自己处理。
@@ -440,7 +458,7 @@ export default function App() {
   }, [sessions, search])
 
   const curSession = sessions.find((s) => s.ID === sid)
-  const curTitle = curSession ? sessionTitle(curSession) : (sid ? `会话 ${sid}` : '新会话')
+  const curTitle = curSession ? sessionTitle(curSession) : (sid ? t('会话 {id}', { id: sid }) : t('新会话'))
   const nodes = useMemo(() => groupTimeline(timeline), [timeline])
   // 轮次还在进行时，最后一段工具轨迹保持「执行中」：工具间隙（等模型下一步）也不折叠，
   // 直到 done / ready 结束本轮才收起。
@@ -467,7 +485,7 @@ export default function App() {
   const removeSession = async (id: string) => {
     try {
       await deleteSession(id)
-      toast('已删除会话记录')
+      toast(t('已删除会话记录'))
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), true)
       return
@@ -486,7 +504,7 @@ export default function App() {
     try {
       const saved = await renameSession(id, title)
       setSessions((prev) => prev.map((s) => (s.ID === id ? { ...s, Title: saved } : s)))
-      toast(saved ? '已重命名会话' : '已恢复默认名称')
+      toast(saved ? t('已重命名会话') : t('已恢复默认名称'))
     } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
   }
   const toggleTheme = () => {
@@ -517,15 +535,15 @@ export default function App() {
       <div className={`sidebar-backdrop${drawer ? ' show' : ''}`} onClick={() => setDrawer(false)} />
       <aside className="agent-sidebar">
         <div className="agent-sidebar-head">
-          <span className="agent-sidebar-title">智能体会话</span>
-          <button type="button" className="btn btn-solid btn-sm" onClick={newSession}><Plus /> 新会话</button>
+          <span className="agent-sidebar-title">{t('智能体会话')}</span>
+          <button type="button" className="btn btn-solid btn-sm" onClick={newSession}><Plus /> {t('新会话')}</button>
         </div>
         <div className="agent-sidebar-search">
           <span className="search-icon"><Search /></span>
-          <input type="search" placeholder="搜索会话…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input type="search" placeholder={t('搜索会话…')} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <div className="agent-sidebar-list">
-          {filteredSessions.length === 0 && <div className="sidebar-empty">暂无历史会话</div>}
+          {filteredSessions.length === 0 && <div className="sidebar-empty">{t('暂无历史会话')}</div>}
           {filteredSessions.map((s) => (
             <SessionItem
               key={s.ID || ''}
@@ -552,30 +570,30 @@ export default function App() {
             {sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
           </button>
           <div className="agent-title-copy">
-            <div className="eyebrow"><span className="logo-dot" /> majortom 智能体</div>
+            <div className="eyebrow"><span className="logo-dot" /> majortom {t('智能体')}</div>
             <h1>{curTitle}</h1>
             <div className="agent-sub">
-              {ready ? `${ready.provider} / ${ready.model} · @${ready.role} · ${ready.branch || ''} ${ready.cwd || ''}` : '连接中…'}
+              {ready ? `${ready.provider} / ${ready.model} · @${ready.role} · ${ready.branch || ''} ${ready.cwd || ''}` : t('连接中…')}
             </div>
           </div>
-          <span className={`conn-chip ${conn}`}><i className="dot" /><span>{conn === 'open' ? '已连接' : conn === 'reconnecting' ? '重连中…' : '连接中…'}</span></span>
+          <span className={`conn-chip ${conn}`}><i className="dot" /><span>{conn === 'open' ? t('已连接') : conn === 'reconnecting' ? t('重连中…') : t('连接中…')}</span></span>
           {(ready?.plan_mode || showPlan) && (
-            <span className="chip chip-mint">计划模式{goal?.goal ? ` · ${goal.goal.slice(0, 16)}` : ''}</span>
+            <span className="chip chip-mint">{t('计划模式')}{goal?.goal ? ` · ${goal.goal.slice(0, 16)}` : ''}</span>
           )}
           {contextText && <span className="chip chip-usage" title={ready?.usage || ''}>{contextText}</span>}
           <UsageBadge usage={usageBadge} />
           <button
             type="button"
             className="icon-btn insp-toggle"
-            title="工具调用检查器"
-            aria-label="工具调用检查器"
+            title={t('工具调用检查器')}
+            aria-label={t('工具调用检查器')}
             aria-pressed={inspectorLayout.prefs.open}
             onClick={inspectorLayout.toggleOpen}
           >
             <Activity />
           </button>
-          <button type="button" className="icon-btn" title="设置（⌘/Ctrl + ,）" aria-label="设置" onClick={() => setSettingsOpen(true)}><Settings /></button>
-          <button type="button" className="icon-btn" title="切换主题" aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'} onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}</button>
+          <button type="button" className="icon-btn" title={t('设置（⌘/Ctrl + ,）')} aria-label={t('设置')} onClick={() => setSettingsOpen(true)}><Settings /></button>
+          <button type="button" className="icon-btn" title={t('切换主题')} aria-label={theme === 'dark' ? t('切换到浅色主题') : t('切换到深色主题')} onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}</button>
         </header>
 
         <div className={`agent-content ${inspectorLayout.classes}`} ref={inspectorLayout.contentRef}>
@@ -588,15 +606,15 @@ export default function App() {
                 const btn = (e.target as HTMLElement).closest('[data-copy-code]') as HTMLButtonElement | null
                 if (!btn) return
                 const code = btn.closest('.codeblock')?.querySelector('pre')?.textContent || ''
-                void navigator.clipboard?.writeText(code).then(() => toast('已复制代码'))
+                void navigator.clipboard?.writeText(code).then(() => toast(t('已复制代码')))
               }}
             >
               {timeline.length === 0 && (
                 <div className="agent-empty">
-                  <strong>欢迎使用 majortom 智能体</strong>
-                  <p>输入任务开始对话；支持 / 斜杠命令与技能、@ 角色切换、! 直接执行本地 shell，以及图片附件。</p>
+                  <strong>{t('欢迎使用 majortom 智能体')}</strong>
+                  <p>{t('输入任务开始对话；支持 / 斜杠命令与技能、@ 角色切换、! 直接执行本地 shell，以及图片附件。')}</p>
                   <div className="starters">
-                    {STARTERS.map((s) => (
+                    {localizedStarters().map((s) => (
                       <button type="button" key={s} className="starter" onClick={() => handleSend(s, [])}>{s}</button>
                     ))}
                   </div>
@@ -610,12 +628,12 @@ export default function App() {
                 if (it.kind === 'user') {
                   return (
                     <div className="agent-row agent-row-user" key={it.id}>
-                      <span className="agent-row-label">你</span>
+                      <span className="agent-row-label">{t('你')}</span>
                       <div className="bubble">
                         {it.content}
                         {it.attachments && it.attachments.length > 0 && (
                           <div className="msg-attachments">
-                            {it.attachments.map((a, i) => <img key={i} src={`data:${a.mime_type};base64,${a.data}`} alt="附件" />)}
+                            {it.attachments.map((a, i) => <img key={i} src={`data:${a.mime_type};base64,${a.data}`} alt={t('附件')} />)}
                           </div>
                         )}
                       </div>
@@ -625,7 +643,7 @@ export default function App() {
                 if (it.kind === 'assistant') {
                   return (
                     <div className="agent-row agent-row-agent" key={it.id}>
-                      <span className="agent-row-label">智能体</span>
+                      <span className="agent-row-label">{t('智能体')}</span>
                       <div className={`bubble${it.streaming ? ' streaming' : ''}`}><Markdown content={it.content} /></div>
                     </div>
                   )
@@ -637,8 +655,8 @@ export default function App() {
             <section className="agent-pending">
               {showPlan && goal && (
                 <div className="plan-card">
-                  <div className="plan-head"><Target className="plan-target-icon" /> 目标：{goal.goal} <span className="chip">{goal.status || 'planning'}</span>
-                    {goal.budget_steps ? <span className="chip">预算 {goal.used_steps || 0}/{goal.budget_steps}</span> : null}
+                  <div className="plan-head"><Target className="plan-target-icon" /> {t('目标：')}{goal.goal} <span className="chip">{goal.status || 'planning'}</span>
+                    {goal.budget_steps ? <span className="chip">{t('预算')} {goal.used_steps || 0}/{goal.budget_steps}</span> : null}
                   </div>
                   {goal.steps && goal.steps.length > 0 && (
                     <div className="plan-steps">
@@ -652,8 +670,8 @@ export default function App() {
                   )}
                   {(goal.status === 'awaiting_approval' || goal.status === 'planning' || goal.status === 'blocked') && (
                     <div className="plan-actions">
-                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => handleCommand('/plan cancel')}>取消计划</button>
-                      <button type="button" className="btn btn-sm btn-solid" onClick={() => handleCommand('/plan approve')}>批准并执行</button>
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => handleCommand('/plan cancel')}>{t('取消计划')}</button>
+                      <button type="button" className="btn btn-sm btn-solid" onClick={() => handleCommand('/plan approve')}>{t('批准并执行')}</button>
                     </div>
                   )}
                 </div>
@@ -712,6 +730,7 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onCommand={(text) => { void handleCommand(text) }}
+        onSaved={(snap) => { setLang(snap.settings.language); setLangTick((n) => n + 1) }}
       />
 
       <div className="toasts">

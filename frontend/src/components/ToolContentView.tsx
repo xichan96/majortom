@@ -8,6 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, Copy, WrapText } from 'lucide-react'
+import { t } from '../i18n'
 import { FileIcon, FolderIcon } from './FileIcon'
 import {
   describeArgs,
@@ -48,8 +49,8 @@ function CopyButton({ text, label }: { text: string; label: string }) {
     <button
       type="button"
       className={`agent-tool-copy ${copied ? 'is-copied' : ''}`}
-      aria-label={copied ? '已复制' : `复制${label}`}
-      title={copied ? '已复制' : `复制${label}`}
+      aria-label={copied ? t('已复制') : t('复制{what}', { what: label })}
+      title={copied ? t('已复制') : t('复制{what}', { what: label })}
       onClick={() => void copy()}
     >
       {copied ? <Check /> : <Copy />}
@@ -117,19 +118,19 @@ function JsonBlock({ raw }: { raw: string }) {
       <div className="agent-tool-foot">
         {truncated && (
           <button type="button" onClick={() => setExpanded(true)}>
-            显示全部（共 {lines.length} 行）
+            {t('显示全部（共 {n} 行）', { n: lines.length })}
           </button>
         )}
         {!truncated && expanded && (
           <button type="button" onClick={() => setExpanded(false)}>
-            收起
+            {t('收起')}
           </button>
         )}
         <button
           type="button"
           className={`agent-tool-wrap ${wrap ? 'is-on' : ''}`}
-          aria-label={wrap ? '不自动换行' : '自动换行'}
-          title={wrap ? '不自动换行' : '自动换行'}
+          aria-label={wrap ? t('不自动换行') : t('自动换行')}
+          title={wrap ? t('不自动换行') : t('自动换行')}
           onClick={() => setWrap((value) => !value)}
         >
           <WrapText />
@@ -147,9 +148,9 @@ export function ToolArgsView({ toolName, raw }: { toolName: string; raw: string 
   return (
     <div className="agent-tool-section">
       <SectionHead
-        label="参数"
+        label={t('参数')}
         meta={describeArgs(raw)}
-        actions={<CopyButton text={copyText} label="参数" />}
+        actions={<CopyButton text={copyText} label={t('参数')} />}
       />
       {summary ? (
         <div className="agent-tool-args">
@@ -160,8 +161,8 @@ export function ToolArgsView({ toolName, raw }: { toolName: string; raw: string 
             <div className="agent-tool-primary">
               <span className="agent-tool-kv-label">{summary.primary.label}</span>
               <span className="agent-tool-primary-value" title={summary.primary.value}>
-                {summary.primary.label === '路径' && <FileIcon path={summary.primary.value} />}
-                {summary.primary.label === '目录' && <FolderIcon open />}
+                {summary.primary.label === t('路径') && <FileIcon path={summary.primary.value} />}
+                {summary.primary.label === t('目录') && <FolderIcon open />}
                 <span className="agent-tool-primary-text">{summary.primary.value}</span>
               </span>
             </div>
@@ -194,9 +195,9 @@ export function ToolResultView({ raw, failed }: { raw: string; failed: boolean }
   return (
     <div className="agent-tool-section">
       <SectionHead
-        label="结果"
-        meta={`${failed ? '失败 · ' : ''}${describeResult(raw)}`}
-        actions={<CopyButton text={copyText} label="结果" />}
+        label={t('结果')}
+        meta={`${failed ? t('失败 · ') : ''}${describeResult(raw)}`}
+        actions={<CopyButton text={copyText} label={t('结果')} />}
       />
       {parsed ? (
         <JsonBlock raw={raw} />

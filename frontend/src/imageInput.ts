@@ -10,6 +10,8 @@
  * 逐档降到 0.5，直到 data URL 落进 4.5MB 以内（留出 base64 之外字段的余量）。
  */
 
+import { t } from './i18n'
+
 /** 单条消息最多几张图。 */
 export const MAX_IMAGES_PER_MESSAGE = 4
 
@@ -21,10 +23,10 @@ const MAX_SOURCE_BYTES = 25 << 20
 
 export async function compressImageFile(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) {
-    throw new Error('仅支持图片文件')
+    throw new Error(t('仅支持图片文件'))
   }
   if (file.size > MAX_SOURCE_BYTES) {
-    throw new Error('图片太大了（超过 25MB），请先压缩')
+    throw new Error(t('图片太大了（超过 25MB），请先压缩'))
   }
 
   const bitmap = await createImageBitmap(file)
@@ -37,7 +39,7 @@ export async function compressImageFile(file: File): Promise<string> {
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('浏览器不支持图片处理')
+    if (!ctx) throw new Error(t('浏览器不支持图片处理'))
     // JPEG 没有透明通道；不铺白底的话透明区域会变黑。
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, width, height)
@@ -50,7 +52,7 @@ export async function compressImageFile(file: File): Promise<string> {
       data = canvas.toDataURL('image/jpeg', quality)
     }
     if (data.length > MAX_DATA_URL_BYTES) {
-      throw new Error('图片太大，压缩后仍超过上限，请换一张')
+      throw new Error(t('图片太大，压缩后仍超过上限，请换一张'))
     }
     return data
   } finally {

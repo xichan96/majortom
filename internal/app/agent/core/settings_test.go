@@ -47,6 +47,26 @@ func TestSettingsSnapshotReflectsRuntimeConfig(t *testing.T) {
 	}
 }
 
+func TestSettingsLanguageDefaultsAndUpdates(t *testing.T) {
+	rt := newTestRuntime(t, "")
+	if got := rt.SettingsSnapshot().Settings.Language; got != "zh" {
+		t.Fatalf("default language = %q, want zh", got)
+	}
+	res, err := rt.SaveSettings(appdto.SettingsUpdate{Language: strp("EN ")})
+	if err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	if !res.Saved {
+		t.Fatal("expected saved=true")
+	}
+	if got := rt.SettingsSnapshot().Settings.Language; got != "en" {
+		t.Fatalf("language after save = %q, want en", got)
+	}
+	if _, err := rt.SaveSettings(appdto.SettingsUpdate{Language: strp("fr")}); err == nil {
+		t.Fatal("expected an error for an unsupported language")
+	}
+}
+
 func TestSaveSettingsWritesConfigAndAppliesLive(t *testing.T) {
 	rt := newTestRuntime(t, "")
 	up := appdto.SettingsUpdate{

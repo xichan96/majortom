@@ -13,6 +13,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, LoaderCircle } from 'lucide-react'
+import { t } from '../i18n'
 import type { ToolItem } from '../types'
 import { describeToolStep, formatDuration, formatElapsed, summarizeTools, type ToolStepParts } from '../toolGroups'
 import { FileIcon, FolderIcon } from './FileIcon'
@@ -47,7 +48,7 @@ function StepDetail({ tool }: { tool: ToolItem }) {
         tool.summary && (
           <div className="agent-tool-section">
             <div className="agent-tool-section-head">
-              <span className="agent-tool-label">参数</span>
+              <span className="agent-tool-label">{t('参数')}</span>
             </div>
             <pre className="agent-tool-pre agent-tool-command">{tool.summary}</pre>
           </div>
@@ -59,7 +60,7 @@ function StepDetail({ tool }: { tool: ToolItem }) {
       {running && (
         <div className="agent-tool-section">
           <div className="agent-tool-section-head">
-            <span className="agent-tool-label">结果</span>
+            <span className="agent-tool-label">{t('结果')}</span>
           </div>
           <div className="agent-tools-skeleton" aria-hidden="true">
             <span />
@@ -111,8 +112,8 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
     ? describeToolStep(runningTool.name, runningTool.args, runningTool.summary, runningTool.content)
     : null
   const liveStatus = runningTool
-    ? `正在 ${runningTool.name || 'tool'}${runningParts?.target ? ` · ${runningParts.target}` : ''}`
-    : '模型思考中…'
+    ? `${t('正在 {name}', { name: runningTool.name || t('tool') })}${runningParts?.target ? ` · ${runningParts.target}` : ''}`
+    : t('模型思考中…')
 
   const soloTool = tools.length === 1 ? tools[0] : null
   const soloParts = soloTool
@@ -131,19 +132,19 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
       className="agent-tools-head is-solo"
       onClick={() => setGroupOpen(!open)}
       aria-expanded={open}
-      title={open ? '收起步骤详情' : '展开步骤详情'}
+      title={open ? t('收起步骤详情') : t('展开步骤详情')}
     >
       {active ? spinner : chevron}
-      <span className="agent-tools-name">{soloTool.name || 'tool'}</span>
+      <span className="agent-tools-name">{soloTool.name || t('tool')}</span>
       {soloParts && <TargetLabel parts={soloParts} />}
       {soloParts?.meta && (
         <span className="agent-tools-meta" title={soloParts.meta}>{soloParts.meta}</span>
       )}
-      {soloTool.status === 'failed' && <span className="agent-tools-chip is-failed">失败</span>}
+      {soloTool.status === 'failed' && <span className="agent-tools-chip is-failed">{t('失败')}</span>}
       <span className="spacer" />
-      {active && liveElapsed && <span className="agent-tools-dur is-live" title="本轮耗时">{liveElapsed}</span>}
+      {active && liveElapsed && <span className="agent-tools-dur is-live" title={t('本轮耗时')}>{liveElapsed}</span>}
       {active ? (
-        <span className="agent-tools-live"><i aria-hidden="true" />执行中</span>
+        <span className="agent-tools-live"><i aria-hidden="true" />{t('执行中')}</span>
       ) : (
         soloDur && <span className="agent-tools-step-dur">{soloDur}</span>
       )}
@@ -154,10 +155,10 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
       className="agent-tools-head"
       onClick={() => setGroupOpen(!open)}
       aria-expanded={open}
-      title={open ? '收起工作轨迹' : '展开工作轨迹'}
+      title={open ? t('收起工作轨迹') : t('展开工作轨迹')}
     >
       {active ? spinner : chevron}
-      <span className="agent-tools-title">工作轨迹</span>
+      <span className="agent-tools-title">{t('工作轨迹')}</span>
       {active ? (
         <span
           className={`agent-tools-sub is-live${runningTool ? '' : ' is-waiting'}`}
@@ -166,7 +167,7 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
           {liveStatus}
         </span>
       ) : (
-        <span className="agent-tools-sub">{stats.total} 步</span>
+        <span className="agent-tools-sub">{t('{n} 步', { n: stats.total })}</span>
       )}
       <span className="agent-tools-chips">
         {chips.map((c) => (
@@ -174,17 +175,17 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
         ))}
         {hiddenNames > 0 && <span className="agent-tools-chip">+{hiddenNames}</span>}
         {active && stats.completed > 0 && (
-          <span className="agent-tools-chip is-running">已完成 {stats.completed} 步</span>
+          <span className="agent-tools-chip is-running">{t('已完成 {n} 步', { n: stats.completed })}</span>
         )}
         {stats.failed > 0 && (
-          <span className="agent-tools-chip is-failed">{stats.failed} 步失败</span>
+          <span className="agent-tools-chip is-failed">{t('{n} 步失败', { n: stats.failed })}</span>
         )}
       </span>
       <span className="spacer" />
       {active
-        ? liveElapsed && <span className="agent-tools-dur is-live" title="本轮耗时">{liveElapsed}</span>
+        ? liveElapsed && <span className="agent-tools-dur is-live" title={t('本轮耗时')}>{liveElapsed}</span>
         : duration && <span className="agent-tools-dur">{duration}</span>}
-      {!active && <span className="agent-tools-hint">{open ? '收起' : '展开'}</span>}
+      {!active && <span className="agent-tools-hint">{open ? t('收起') : t('展开')}</span>}
     </button>
   )
 
@@ -222,14 +223,14 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
                   disabled={running}
                   aria-expanded={detailOpen}
                 >
-                  <span className="agent-tools-name">{tool.name || 'tool'}</span>
+                  <span className="agent-tools-name">{tool.name || t('tool')}</span>
                   <TargetLabel parts={parts} />
                   {parts.meta && (
                     <span className="agent-tools-meta" title={parts.meta}>{parts.meta}</span>
                   )}
                   <span className="spacer" />
                   {running ? (
-                    <span className="agent-tools-live"><i aria-hidden="true" />执行中</span>
+                    <span className="agent-tools-live"><i aria-hidden="true" />{t('执行中')}</span>
                   ) : (
                     dur && <span className="agent-tools-step-dur">{dur}</span>
                   )}

@@ -11,6 +11,7 @@
  * - 浮层 / 窄屏 sheet 模式隐藏把柄并禁止拖拽（由父组件不渲染 / `disabled` 控制）。
  */
 import { useCallback, useRef, useState } from 'react'
+import { t } from '../i18n'
 import { RESIZER_STEP, clampInspectorSize, rightWidthBounds, bottomHeightBounds } from './prefs'
 import { resizerLabel, resizerOrientation } from './breakpoints'
 import type { Dock } from './types'
@@ -136,12 +137,12 @@ export function InspectorResizer({
       role="separator"
       tabIndex={disabled ? -1 : 0}
       aria-orientation={resizerOrientation(dock)}
-      aria-label={resizerLabel(dock)}
+      aria-label={t(resizerLabel(dock))}
       aria-valuemin={Math.round(bounds.min)}
       aria-valuemax={Math.round(bounds.max)}
       aria-valuenow={Math.round(size)}
       aria-disabled={disabled || undefined}
-      title="拖拽调整尺寸，双击恢复默认"
+      title={t('拖拽调整尺寸，双击恢复默认')}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}

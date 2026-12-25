@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
+import { t } from '../../i18n'
 import type { ModelConfig } from '../../types'
 
 // ---------- 小控件 ----------
@@ -58,11 +59,11 @@ export function ModelsTable({ models, onChange }: { models: ModelConfig[]; onCha
     <div className="tbl-wrap">
       <table className="tbl">
         <thead>
-          <tr><th>provider</th><th>model</th><th>ctx</th><th>max out</th><th>推理</th><th>价格 $/1M</th><th className="ta-r" /></tr>
+          <tr><th>provider</th><th>model</th><th>ctx</th><th>max out</th><th>{t('推理')}</th><th>{t('价格 $/1M')}</th><th className="ta-r" /></tr>
         </thead>
         <tbody>
           {models.length === 0 && (
-            <tr><td colSpan={7} className="tbl-empty">还没有自定义模型；未登记模型用默认 128k 上下文 / 16k 输出。</td></tr>
+            <tr><td colSpan={7} className="tbl-empty">{t('还没有自定义模型；未登记模型用默认 128k 上下文 / 16k 输出。')}</td></tr>
           )}
           {models.map((m, i) => (
             <tr key={i}>
@@ -83,13 +84,13 @@ export function ModelsTable({ models, onChange }: { models: ModelConfig[]; onCha
                   <input className="input mono" type="number" step="0.01" value={m.output_price ?? 0} onChange={(e) => update(i, { output_price: Number(e.target.value) || 0 })} />
                 </div>
               </td>
-              <td className="ta-r"><button type="button" className="btn btn-xs" onClick={() => onChange(models.filter((_, idx) => idx !== i))}>删除</button></td>
+              <td className="ta-r"><button type="button" className="btn btn-xs" onClick={() => onChange(models.filter((_, idx) => idx !== i))}>{t('删除')}</button></td>
             </tr>
           ))}
         </tbody>
       </table>
       <div className="row" style={{ marginTop: 8 }}>
-        <button type="button" className="btn btn-sm" onClick={() => onChange([...models, blankModel()])}><Plus /> 添加模型</button>
+        <button type="button" className="btn btn-sm" onClick={() => onChange([...models, blankModel()])}><Plus /> {t('添加模型')}</button>
       </div>
     </div>
   )
@@ -122,7 +123,7 @@ export function KvTable({ rows, onChange, keyLabel, valueLabel, keyPlaceholder, 
         <table className="tbl">
           <thead><tr><th>{keyLabel}</th><th>{valueLabel}</th><th className="ta-r" /></tr></thead>
           <tbody>
-            {entries.length === 0 && <tr><td colSpan={3} className="tbl-empty">（空）</td></tr>}
+            {entries.length === 0 && <tr><td colSpan={3} className="tbl-empty">{t('（空）')}</td></tr>}
             {entries.map(([k, v]) => (
               <tr key={k}>
                 <td className="mono">{k}</td>
@@ -134,7 +135,7 @@ export function KvTable({ rows, onChange, keyLabel, valueLabel, keyPlaceholder, 
                   ) : <span className="mono">{v}</span>}
                 </td>
                 <td className="ta-r">
-                  <button type="button" className="btn btn-xs" onClick={() => { const next = { ...rows }; delete next[k]; onChange(next) }}>删除</button>
+                  <button type="button" className="btn btn-xs" onClick={() => { const next = { ...rows }; delete next[k]; onChange(next) }}>{t('删除')}</button>
                 </td>
               </tr>
             ))}

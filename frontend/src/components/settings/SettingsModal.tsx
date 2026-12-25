@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Brain, BrainCircuit, Info, Plug, ScrollText, ShieldCheck, Sparkles, UserRound, type LucideIcon,
+  Brain, BrainCircuit, Info, Plug, ScrollText, Settings2, ShieldCheck, Sparkles, UserRound, type LucideIcon,
 } from 'lucide-react'
 import { fetchSettings, saveSettings } from '../../api'
+import { setLang, t } from '../../i18n'
 import type { SettingsPayload, SettingsSnapshot } from '../../types'
 import {
-  AboutSection, CtxSection, ExtSection, LlmSection, PermSection, RolesSection, RulesSection, SkillsSection,
-  type SectionCtx,
+  AboutSection, CtxSection, ExtSection, GeneralSection, LlmSection, PermSection, RolesSection, RulesSection,
+  SkillsSection, type SectionCtx,
 } from './sections'
 
 interface Props {
@@ -16,7 +17,7 @@ interface Props {
   onSaved?: (snapshot: SettingsSnapshot) => void
 }
 
-type SectionKey = 'llm' | 'roles' | 'skills' | 'perm' | 'ctx' | 'ext' | 'rules' | 'about'
+type SectionKey = 'llm' | 'roles' | 'skills' | 'perm' | 'ctx' | 'ext' | 'rules' | 'general' | 'about'
 
 const NAV: { group: string; items: { key: SectionKey; label: string; icon: LucideIcon }[] }[] = [
   { group: '核心', items: [
@@ -33,9 +34,18 @@ const NAV: { group: string; items: { key: SectionKey; label: string; icon: Lucid
     { key: 'rules', label: '规则', icon: ScrollText },
   ] },
   { group: '系统', items: [
+    { key: 'general', label: '通用', icon: Settings2 },
     { key: 'about', label: '关于', icon: Info },
   ] },
 ]
+
+/** 导航文案按当前语言取词：NAV 里的中文原文就是词条 key。 */
+function localizedNav() {
+  return NAV.map((g) => ({
+    group: t(g.group),
+    items: g.items.map((it) => ({ ...it, label: t(it.label) })),
+  }))
+}
 
 /** editablePatch 从草稿里挑出 PUT 可接受的字段，并与已保存的快照对比，只发送真正的改动。 */
 export function editablePatch(draft: SettingsPayload, saved: SettingsPayload | null): Record<string, unknown> {
@@ -46,7 +56,7 @@ export function editablePatch(draft: SettingsPayload, saved: SettingsPayload | n
     'provider', 'base_url', 'model', 'reasoning_effort', 'context_window', 'max_tokens', 'reserve_tokens',
     'max_steps', 'memory_window', 'compress_threshold', 'auto_compact', 'compact_ratio',
     'models', 'model_aliases', 'approval_mode', 'permission_profile', 'role_permissions',
-    'workspace_permissions', 'mcp_servers', 'hooks', 'audit_enabled', 'telemetry_enabled',
+    'workspace_permissions', 'mcp_servers', 'hooks', 'audit_enabled', 'telemetry_enabled', 'language',
   ]
   for (const f of fields) {
     if (!eq(draft[f], saved[f])) patch[f] = draft[f]
@@ -87,6 +97,7 @@ export function SettingsModal({ open, onClose, onCommand, onSaved }: Props) {
   }, [])
 
   const applySnapshot = useCallback((snap: SettingsSnapshot, resetDraft: boolean) => {
+    setLang(snap.settings.language)
     setSnapshot(snap)
     if (resetDraft) {
       const base = cloneSettings(snap.settings)
@@ -106,6 +117,7 @@ export function SettingsModal({ open, onClose, onCommand, onSaved }: Props) {
       const snap = await fetchSettings()
       if (preserveDraft) {
         // 角色/技能页的「刷新」只刷新发现列表，不丢弃设置页里未保存的草稿。
+        setLang(snap.settings.language)
         setSnapshot(snap)
         onSavedRef.current?.(snap)
       } else {
@@ -186,9 +198,9 @@ export function SettingsModal({ open, onClose, onCommand, onSaved }: Props) {
       setRestartKeys(keys)
       const applied = res.applied || []
       if (keys.length > 0) {
-        toast(`已保存并应用；${keys.join('、')} 需重启服务后生效`)
+        toast(t('已保存并应用；{keys} 需重启服务后生效', { keys: keys.join(', ') }))
       } else if (applied.length > 0 || res.saved) {
-        toast('已保存并应用到当前会话')
+        toast(t('已保存并应用到当前会话'))
       }
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), true)
@@ -209,13 +221,13 @@ export function SettingsModal({ open, onClose, onCommand, onSaved }: Props) {
 
   return (
     <div className="set-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="set-modal" role="dialog" aria-modal="true" aria-label="设置" ref={modalRef}>
+      <div className="set-modal" role="dialog" aria-modal="true" aria-label={t('设置')} ref={modalRef}>
         <nav className="m-nav set-nav">
           <div className="m-nav-head">
             <span className="eyebrow"><span className="logo-dot" /> majortom</span>
-            <strong>设置</strong>
+            <strong>{t('设置')}</strong>
           </div>
-          {NAV.map((g) => (
+          {localizedNav().map((g) => (
             <div key={g.group}>
               <div className="nav-group">{g.group}</div>
               {g.items.map((it) => (
@@ -236,11 +248,11 @@ export function SettingsModal({ open, onClose, onCommand, onSaved }: Props) {
         </nav>
 
         <div className="m-body">
-          {loading && !ctx && <div className="set-placeholder">正在加载设置…</div>}
+          {loading && !ctx && <div className="set-placeholder">{t('正在加载设置…')}</div>}
           {loadError && !ctx && (
             <div className="set-placeholder error">
               <p>{loadError}</p>
-              <button type="button" className="btn btn-sm" onClick={() => void reload()}>重试</button>
+              <button type="button" className="btn btn-sm" onClick={() => void reload()}>{t('重试')}</button>
             </div>
           )}
           {ctx && (
@@ -254,6 +266,7 @@ export function SettingsModal({ open, onClose, onCommand, onSaved }: Props) {
               {section === 'rules' && (
                 <RulesSection ctx={ctx} rulesText={rulesText} setRulesText={setRulesText} trusted={trusted} setTrusted={setTrusted} />
               )}
+              {section === 'general' && <GeneralSection ctx={ctx} />}
               {section === 'about' && <AboutSection ctx={ctx} />}
             </>
           )}
@@ -263,21 +276,21 @@ export function SettingsModal({ open, onClose, onCommand, onSaved }: Props) {
           {dirty && (
             <div className="savebar show">
               <span className="dot-dirty" />
-              <span>有未保存的修改</span>
+              <span>{t('有未保存的修改')}</span>
               <span className="spacer" />
-              <button type="button" className="btn btn-sm btn-ghost" disabled={saving} onClick={discard}>放弃</button>
+              <button type="button" className="btn btn-sm btn-ghost" disabled={saving} onClick={discard}>{t('放弃')}</button>
               <button type="button" className="btn btn-sm btn-solid" disabled={saving} onClick={() => void save()}>
-                {saving ? '保存中…' : '保存并应用'}
+                {saving ? t('保存中…') : t('保存并应用')}
               </button>
             </div>
           )}
           {!dirty && (
             <>
               {restartKeys.length > 0 && (
-                <span className="chip chip-amber">需重启生效：{restartKeys.join('、')}</span>
+                <span className="chip chip-amber">{t('需重启生效：{keys}', { keys: restartKeys.join(', ') })}</span>
               )}
               <span className="spacer" />
-              <span className="field-hint">Esc 关闭 · ⌘/Ctrl + , 打开</span>
+              <span className="field-hint">{t('Esc 关闭 · ⌘/Ctrl + , 打开')}</span>
             </>
           )}
         </div>

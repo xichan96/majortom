@@ -25,7 +25,7 @@ func applySettingsUpdate(cfg *config.Config, up appdto.SettingsUpdate) ([]string
 	steps := []func(appdto.SettingsUpdate) error{
 		m.applyConnection, m.applyAPIKey, m.applyModelAndReasoning,
 		m.applyNumericLimits, m.applyCompact, m.applyModels, m.applyModelAliases,
-		m.applyApproval, m.applyPermissions, m.applyMCP, m.applyHooks, m.applyToggles,
+		m.applyApproval, m.applyPermissions, m.applyMCP, m.applyHooks, m.applyToggles, m.applyLanguage,
 	}
 	for _, step := range steps {
 		if err := step(up); err != nil {
@@ -337,6 +337,22 @@ func normalizeHook(i int, h config.HookConfig) (config.HookConfig, bool, error) 
 		h.Name = h.Event
 	}
 	return h, true, nil
+}
+
+// applyLanguage 校验并写入界面语言（zh / en）。空值表示恢复默认中文。
+func (m *settingsMerger) applyLanguage(up appdto.SettingsUpdate) error {
+	if up.Language == nil {
+		return nil
+	}
+	lang, ok := config.NormalizeLanguage(*up.Language)
+	if !ok {
+		return fmt.Errorf("unsupported language %q (zh / en are supported)", *up.Language)
+	}
+	if m.cfg.Language != lang {
+		m.cfg.Language = lang
+		m.mark("language")
+	}
+	return nil
 }
 
 func (m *settingsMerger) applyToggles(up appdto.SettingsUpdate) error {

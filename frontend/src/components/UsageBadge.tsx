@@ -5,6 +5,7 @@
  * 一个恒为 0 的 token 计数比没有更糟——用户会以为 agent 免费，或者以为统计坏了。
  */
 import { Coins, Hash } from 'lucide-react'
+import { t } from '../i18n'
 import { formatCost, formatTokens } from '../usageFormat'
 
 export interface AgentUsage {
@@ -18,9 +19,9 @@ export interface AgentUsage {
 /** 悬浮提示：给出分类明细；上游没给的类别直接省略（不显示 0）。 */
 function breakdownTitle(usage: AgentUsage): string {
   const parts: string[] = []
-  if (usage.promptTokens != null) parts.push(`输入 ${formatTokens(usage.promptTokens)}`)
-  if (usage.completionTokens != null) parts.push(`输出 ${formatTokens(usage.completionTokens)}`)
-  return parts.length > 0 ? `Token 用量：${parts.join(' · ')}` : 'Token 用量'
+  if (usage.promptTokens != null) parts.push(`${t('输入')} ${formatTokens(usage.promptTokens)}`)
+  if (usage.completionTokens != null) parts.push(`${t('输出')} ${formatTokens(usage.completionTokens)}`)
+  return parts.length > 0 ? `${t('Token 用量：')}${parts.join(' · ')}` : t('Token 用量')
 }
 
 export function UsageBadge({ usage }: { usage: AgentUsage | null }) {

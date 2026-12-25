@@ -10,6 +10,7 @@
  */
 import { useMemo, useState } from 'react'
 import { HelpCircle, Send } from 'lucide-react'
+import { t } from '../i18n'
 import type { QuestionReq } from '../types'
 
 /** 提交后本地禁用的时长：足够帧往返，又不会在失败时把用户永远卡住。 */
@@ -76,7 +77,7 @@ export function QuestionCard({ question, onSubmit, disabled = false }: QuestionC
   const handleSubmit = () => {
     if (busy) return
     if (missing > 0) {
-      setError(`还有 ${missing} 个问题没有回答`)
+      setError(t('还有 {n} 个问题没有回答', { n: missing }))
       return
     }
     const answers: Record<string, string> = {}
@@ -96,7 +97,7 @@ export function QuestionCard({ question, onSubmit, disabled = false }: QuestionC
   const handleSkip = () => {
     if (busy) return
     const answers: Record<string, string> = {}
-    for (const q of question.questions) answers[q.id] = '用户跳过（未回答）'
+    for (const q of question.questions) answers[q.id] = t('用户跳过（未回答）')
     setError(null)
     lock()
     onSubmit(question.request_id, answers)
@@ -111,11 +112,11 @@ export function QuestionCard({ question, onSubmit, disabled = false }: QuestionC
   }
 
   return (
-    <div className="agent-question" role="form" aria-label="智能体需要你的回答">
+    <div className="agent-question" role="form" aria-label={t('智能体需要你的回答')}>
       <div className="agent-question-head">
         <HelpCircle className="agent-question-icon" />
         <span className="agent-question-title">
-          智能体需要你确认{total > 1 ? `（${total} 个问题）` : ''}
+          {t('智能体需要你确认')}{total > 1 ? t('（{n} 个问题）', { n: total }) : ''}
         </span>
       </div>
 
@@ -162,14 +163,14 @@ export function QuestionCard({ question, onSubmit, disabled = false }: QuestionC
               )}
 
               <label className="agent-question-other" htmlFor={inputId}>
-                <span>{q.options && q.options.length > 0 ? '其他（自由输入）' : '你的回答'}</span>
+                <span>{q.options && q.options.length > 0 ? t('其他（自由输入）') : t('你的回答')}</span>
                 <input
                   id={inputId}
                   type={q.isSecret ? 'password' : 'text'}
                   autoComplete="off"
                   value={draft.other}
                   disabled={busy}
-                  placeholder={q.isSecret ? '内容会被掩码显示' : '直接输入，或选择上面的选项'}
+                  placeholder={q.isSecret ? t('内容会被掩码显示') : t('直接输入，或选择上面的选项')}
                   onChange={(event) => update(q.id, { ...draft, other: event.target.value })}
                 />
               </label>
@@ -182,20 +183,20 @@ export function QuestionCard({ question, onSubmit, disabled = false }: QuestionC
 
       <div className="agent-question-actions">
         <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={handleSkip}>
-          跳过
+          {t('跳过')}
         </button>
         <button
           type="button"
           className="btn btn-sm btn-ghost agent-question-decline"
           disabled={busy}
           onClick={handleDecline}
-          title="告诉模型你不想回答这个问题"
+          title={t('告诉模型你不想回答这个问题')}
         >
-          拒绝回答
+          {t('拒绝回答')}
         </button>
         <button type="button" className="btn btn-sm btn-solid" disabled={busy} onClick={handleSubmit}>
           <Send />
-          {locked ? '已提交，等待继续…' : '提交回答'}
+          {locked ? t('已提交，等待继续…') : t('提交回答')}
         </button>
       </div>
     </div>

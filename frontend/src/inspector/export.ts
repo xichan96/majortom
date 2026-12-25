@@ -9,6 +9,7 @@
  * exportFilename）不依赖 DOM，可在现有 vitest Node 环境直接测试。
  */
 import { formatMs, formatOffsetMs, formatRowMs } from './format'
+import { t } from '../i18n'
 import type {
   InspectorModel,
   InspectorRow,
@@ -120,8 +121,8 @@ function formatStartUs(us: number | undefined): string {
 }
 
 function turnStatusLabel(turn: TurnMeta): string {
-  if (turn.ongoing && !turn.complete) return '进行中'
-  return TURN_STATUS[turn.status] ?? turn.status
+  if (turn.ongoing && !turn.complete) return t('进行中')
+  return t(TURN_STATUS[turn.status] ?? turn.status)
 }
 
 function looksJson(text: string): boolean {
@@ -148,42 +149,42 @@ function codeBlock(text: string, lang: string): string {
 /** Markdown 报告（当前回合）。 */
 export function inspectorExportMarkdown(data: InspectorExportData): string {
   const lines: string[] = []
-  lines.push('# majortom Inspector 导出', '')
-  lines.push(`- 会话：\`${inlineText(data.session_id || '—')}\``)
+  lines.push(`# ${t('majortom Inspector 导出')}`, '')
+  lines.push(`- ${t('会话：')}\`${inlineText(data.session_id || '—')}\``)
   if (data.turn) {
-    const turnLabel = data.turn.turn !== undefined ? `Turn ${data.turn.turn}` : '当前回合'
-    lines.push(`- 回合：${turnLabel} (\`${inlineText(data.turn.turnId)}\`)`)
-    lines.push(`- 状态：${turnStatusLabel(data.turn)}`)
-    lines.push(`- 开始：${formatStartUs(data.turn.startedAtUs)}`)
+    const turnLabel = data.turn.turn !== undefined ? `Turn ${data.turn.turn}` : t('当前回合')
+    lines.push(`- ${t('回合：')}${turnLabel} (\`${inlineText(data.turn.turnId)}\`)`)
+    lines.push(`- ${t('状态：')}${turnStatusLabel(data.turn)}`)
+    lines.push(`- ${t('开始：')}${formatStartUs(data.turn.startedAtUs)}`)
     if (data.turn.endedAtUs !== undefined && data.turn.endedAtUs >= data.turn.startedAtUs) {
-      lines.push(`- 结束：${formatStartUs(data.turn.endedAtUs)}`)
+      lines.push(`- ${t('结束：')}${formatStartUs(data.turn.endedAtUs)}`)
     }
   } else {
-    lines.push('- 回合：无')
+    lines.push(`- ${t('回合：')}${t('无')}`)
   }
-  lines.push(`- 总耗时：${formatMs(data.stats.totalMs)}`)
-  lines.push(`- 导出时间：${data.exported_at}`)
-  if (data.legacy) lines.push('- 注意：旧格式 trace（已做兼容归一化）')
+  lines.push(`- ${t('总耗时')}：${formatMs(data.stats.totalMs)}`)
+  lines.push(`- ${t('导出时间：')}${data.exported_at}`)
+  if (data.legacy) lines.push(`- ${t('注意：旧格式 trace（已做兼容归一化）')}`)
   if (data.truncated) {
     const dropped = data.turn?.droppedSpans
-    lines.push(`- 注意：数据已截断（丢弃 ${dropped !== undefined ? dropped : '若干'} 条）`)
+    lines.push(`- ${t('注意：数据已截断（丢弃 {n} 条）', { n: dropped !== undefined ? dropped : '—' })}`)
   }
-  if (data.scan_truncated) lines.push('- 注意：会话扫描已截断')
+  if (data.scan_truncated) lines.push(`- ${t('注意：会话扫描已截断')}`)
 
-  lines.push('', '## 统计', '', '| 指标 | 值 |', '| --- | --- |')
-  lines.push(`| 总耗时 | ${formatMs(data.stats.totalMs)} |`)
+  lines.push('', `## ${t('统计')}`, '', `| ${t('指标')} | ${t('值')} |`, '| --- | --- |')
+  lines.push(`| ${t('总耗时')} | ${formatMs(data.stats.totalMs)} |`)
   lines.push(`| LLM | ${formatMs(data.stats.llmMs)} |`)
-  lines.push(`| 工具 / MCP | ${formatMs(data.stats.toolMs)} |`)
-  lines.push(`| 审批等待 | ${formatMs(data.stats.approvalMs)} |`)
-  lines.push(`| 失败 | ${data.stats.failed} |`)
-  lines.push(`| 峰值并发 | ${data.stats.peakConcurrency} |`)
+  lines.push(`| ${t('工具 / MCP')} | ${formatMs(data.stats.toolMs)} |`)
+  lines.push(`| ${t('审批等待')} | ${formatMs(data.stats.approvalMs)} |`)
+  lines.push(`| ${t('失败')} | ${data.stats.failed} |`)
+  lines.push(`| ${t('峰值并发')} | ${data.stats.peakConcurrency} |`)
 
-  lines.push('', '## 调用列表', '')
+  lines.push('', `## ${t('调用列表')}`, '')
   if (data.rows.length === 0) {
-    lines.push('_暂无调用记录_')
+    lines.push(`_${t('暂无调用记录')}_`)
   } else {
     lines.push(
-      '| # | 类型 | 名称 | 目标 | 状态 | 耗时 | 偏移 | 大小 | 阶段 |',
+      `| # | ${t('类型')} | ${t('名称')} | ${t('目标')} | ${t('状态')} | ${t('耗时')} | ${t('开始')} | ${t('大小')} | ${t('步骤')} |`,
       '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     )
     data.rows.forEach((row, index) => {
@@ -191,24 +192,24 @@ export function inspectorExportMarkdown(data: InspectorExportData): string {
         ? row.phases.map((p) => `${p.label} ${formatMs(p.ms)}`).join(' / ')
         : '—'
       lines.push(
-        `| ${index + 1} | ${KIND_LABELS[row.kind] ?? row.kind} | ${inlineText(row.name)} | ${inlineText(row.target)} | ${ROW_STATUS[row.status] ?? row.status} | ${formatRowMs(row.durationMs)} | ${formatOffsetMs(row.startMs)} | ${inlineText(row.sizeLabel || '—')} | ${inlineText(phases)} |`,
+        `| ${index + 1} | ${t(KIND_LABELS[row.kind] ?? row.kind)} | ${inlineText(row.name)} | ${inlineText(row.target)} | ${t(ROW_STATUS[row.status] ?? row.status)} | ${formatRowMs(row.durationMs)} | ${formatOffsetMs(row.startMs)} | ${inlineText(row.sizeLabel || '—')} | ${inlineText(phases)} |`,
       )
     })
   }
 
   if (data.rows.length > 0) {
-    lines.push('', '## 详情')
+    lines.push('', `## ${t('详情')}`)
     data.rows.forEach((row, index) => {
       const headingTarget = row.target ? ` — ${inlineText(row.target)}` : ''
       lines.push('', `### ${index + 1}. ${inlineText(row.name)}${headingTarget}`, '')
-      lines.push(`- 类型：${KIND_LABELS[row.kind] ?? row.kind}`)
-      lines.push(`- 状态：${ROW_STATUS[row.status] ?? row.status}${row.provisional ? '（实时临时行）' : ''}`)
-      lines.push(`- 耗时：${formatMs(row.durationMs)}（开始 ${formatOffsetMs(row.startMs)}）`)
-      if (row.sizeLabel) lines.push(`- 大小 / 用量：${inlineText(row.sizeLabel)}`)
+      lines.push(`- ${t('类型')}：${t(KIND_LABELS[row.kind] ?? row.kind)}`)
+      lines.push(`- ${t('状态')}：${t(ROW_STATUS[row.status] ?? row.status)}${row.provisional ? t('（实时临时行）') : ''}`)
+      lines.push(`- ${t('耗时')}：${formatMs(row.durationMs)}（${t('开始')} ${formatOffsetMs(row.startMs)}）`)
+      if (row.sizeLabel) lines.push(`- ${t('大小 / 用量')}：${inlineText(row.sizeLabel)}`)
       if (row.callId) lines.push(`- Call ID：\`${inlineText(row.callId)}\``)
       if (row.phases.length > 0) {
         lines.push(
-          `- 阶段：${row.phases.map((p) => `${inlineText(p.label)} ${formatMs(p.ms)}`).join(' · ')}`,
+          `- ${t('步骤')}：${row.phases.map((p) => `${inlineText(p.label)} ${formatMs(p.ms)}`).join(' · ')}`,
         )
       }
       if (row.tokens) {
@@ -218,14 +219,14 @@ export function inspectorExportMarkdown(data: InspectorExportData): string {
         if (row.tokens.cached !== undefined) parts.push(`cached ${row.tokens.cached}`)
         if (parts.length > 0) lines.push(`- Tokens：${parts.join(' · ')}`)
       }
-      lines.push('', '**参数**', '')
+      lines.push('', `**${t('参数')}**`, '')
       if (row.args) lines.push(codeBlock(row.args, looksJson(row.args) ? 'json' : 'text'))
-      else lines.push('_未记录_')
-      lines.push('', '**结果**', '')
+      else lines.push(`_${t('未记录')}_`)
+      lines.push('', `**${t('结果')}**`, '')
       if (row.content !== undefined && row.content !== '') {
         lines.push(codeBlock(row.content, looksJson(row.content) ? 'json' : 'text'))
       } else {
-        lines.push('_未记录_')
+        lines.push(`_${t('未记录')}_`)
       }
     })
   }

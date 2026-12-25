@@ -19,6 +19,7 @@ import {
   Search,
   X,
 } from 'lucide-react'
+import { t } from '../i18n'
 import { InspectorDetail, type DetailTab } from './InspectorDetail'
 import { InspectorList } from './InspectorList'
 import { FILTER_LABELS, filterCounts, filterInspectorRows } from './model'
@@ -53,12 +54,12 @@ const FILTERS: InspectorFilter[] = ['all', 'tool', 'failed', 'slow']
 
 /** 状态 chip 文案。 */
 function statusChip(state: InspectorState, model: InspectorModel): { text: string; cls: string } {
-  if (state.error) return { text: '读取失败', cls: 'chip chip-coral' }
-  if (state.loading) return { text: '加载中…', cls: 'chip' }
-  if (model.rows.some((r) => r.status === 'running')) return { text: '实时', cls: 'chip chip-mint' }
-  if (!state.available) return { text: '无数据', cls: 'chip' }
-  if (!state.captureEnabled) return { text: '未开启采集', cls: 'chip chip-amber' }
-  return { text: '历史', cls: 'chip' }
+  if (state.error) return { text: t('读取失败'), cls: 'chip chip-coral' }
+  if (state.loading) return { text: t('加载中…'), cls: 'chip' }
+  if (model.rows.some((r) => r.status === 'running')) return { text: t('实时'), cls: 'chip chip-mint' }
+  if (!state.available) return { text: t('无数据'), cls: 'chip' }
+  if (!state.captureEnabled) return { text: t('未开启采集'), cls: 'chip chip-amber' }
+  return { text: t('历史'), cls: 'chip' }
 }
 
 function turnLabel(turn: TurnMeta): string {
@@ -68,22 +69,22 @@ function turnLabel(turn: TurnMeta): string {
       : turn.turnId
         ? `Turn ${turn.turnId.slice(0, 8)}`
         : 'Turn'
-  if (turn.ongoing && !turn.complete) return `${base} · 进行中`
-  if (turn.status === 'error') return `${base} · 失败`
-  if (turn.status === 'cancelled') return `${base} · 已中断`
+  if (turn.ongoing && !turn.complete) return `${base} · ${t('进行中')}`
+  if (turn.status === 'error') return `${base} · ${t('失败')}`
+  if (turn.status === 'cancelled') return `${base} · ${t('已中断')}`
   return base
 }
 
 /** 空态文案（区分无数据 / 未开启采集 / 搜索无结果）。 */
 function emptyStateText(state: InspectorState, model: InspectorModel, filtered: boolean): string {
-  if (state.error) return '读取失败，请重试'
-  if (state.loading) return '加载中…'
-  if (filtered) return '没有匹配的记录'
+  if (state.error) return t('读取失败，请重试')
+  if (state.loading) return t('加载中…')
+  if (filtered) return t('没有匹配的记录')
   if (!state.available) {
-    return state.captureEnabled ? '暂无调用记录' : '当前未开启采集，暂无调用记录'
+    return state.captureEnabled ? t('暂无调用记录') : t('当前未开启采集，暂无调用记录')
   }
-  if (!model.rows.length) return '暂无调用记录'
-  return '没有匹配的记录'
+  if (!model.rows.length) return t('暂无调用记录')
+  return t('没有匹配的记录')
 }
 
 export function InspectorPanel({
@@ -165,11 +166,11 @@ export function InspectorPanel({
 
   const notices: string[] = []
   if (model.truncated) {
-    notices.push(`数据不完整（已截断 ${state.turnMeta?.droppedSpans ?? '若干'} 条）`)
+    notices.push(t('数据不完整（已截断 {n} 条）', { n: state.turnMeta?.droppedSpans ?? '—' }))
   }
-  if (model.legacy) notices.push('旧格式 trace（已做兼容归一化）')
-  if (state.available && !state.captureEnabled) notices.push('当前未开启采集（历史数据）')
-  if (state.scanTruncated) notices.push('数据不完整（会话扫描已截断）')
+  if (model.legacy) notices.push(t('旧格式 trace（已做兼容归一化）'))
+  if (state.available && !state.captureEnabled) notices.push(t('当前未开启采集（历史数据）'))
+  if (state.scanTruncated) notices.push(t('数据不完整（会话扫描已截断）'))
 
   const sheet = bottomDetailMode(layout) === 'sheet'
   const showSheetDetail = sheet && sheetDetailOpen && selectedRow !== null
@@ -179,12 +180,12 @@ export function InspectorPanel({
   const sideBySide = dock === 'bottom' && !sheet
 
   const stats = [
-    { label: '总耗时', value: formatMs(model.stats.totalMs), cls: '' },
+    { label: t('总耗时'), value: formatMs(model.stats.totalMs), cls: '' },
     { label: 'LLM', value: formatMs(model.stats.llmMs), cls: '' },
-    { label: '工具 / MCP', value: formatMs(model.stats.toolMs), cls: '' },
-    { label: '审批等待', value: formatMs(model.stats.approvalMs), cls: 'is-warn' },
-    { label: '失败', value: String(model.stats.failed), cls: model.stats.failed > 0 ? 'is-failed' : '' },
-    { label: '峰值并发', value: String(model.stats.peakConcurrency), cls: '' },
+    { label: t('工具 / MCP'), value: formatMs(model.stats.toolMs), cls: '' },
+    { label: t('审批等待'), value: formatMs(model.stats.approvalMs), cls: 'is-warn' },
+    { label: t('失败'), value: String(model.stats.failed), cls: model.stats.failed > 0 ? 'is-failed' : '' },
+    { label: t('峰值并发'), value: String(model.stats.peakConcurrency), cls: '' },
   ]
 
   const listEl = (
@@ -208,7 +209,7 @@ export function InspectorPanel({
   )
 
   return (
-    <aside className="inspector" aria-label="工具调用检查器">
+    <aside className="inspector" aria-label={t('工具调用检查器')}>
       <div className="insp-head">
         <div className="insp-head-row">
           <span className="insp-title">
@@ -218,7 +219,7 @@ export function InspectorPanel({
           {turnOptions.length > 1 && onSelectTurn ? (
             <select
               className="insp-turn-select"
-              aria-label="选择回合"
+              aria-label={t('选择回合')}
               value={activeTurnId}
               onChange={(e) => onSelectTurn(e.target.value)}
             >
@@ -239,8 +240,8 @@ export function InspectorPanel({
             <button
               type="button"
               className="icon-btn sm"
-              title="导出当前回合"
-              aria-label="导出当前回合"
+              title={t('导出当前回合')}
+              aria-label={t('导出当前回合')}
               aria-haspopup="menu"
               aria-expanded={exportOpen}
               disabled={!canExport}
@@ -249,26 +250,26 @@ export function InspectorPanel({
               <Download />
             </button>
             {exportOpen && (
-              <div className="insp-export-menu" role="menu" aria-label="导出格式">
+              <div className="insp-export-menu" role="menu" aria-label={t('导出格式')}>
                 <button type="button" role="menuitem" onClick={() => runExport('json')}>
                   <FileJson aria-hidden="true" />
-                  导出 JSON
+                  {t('导出 JSON')}
                 </button>
                 <button type="button" role="menuitem" onClick={() => runExport('md')}>
                   <FileText aria-hidden="true" />
-                  导出 Markdown
+                  {t('导出 Markdown')}
                 </button>
               </div>
             )}
           </div>
           {!compact && (
-            <div className="insp-dock-seg" role="group" aria-label="停靠位置">
+            <div className="insp-dock-seg" role="group" aria-label={t('停靠位置')}>
               <button
                 type="button"
                 className={dock === 'right' ? 'on' : ''}
                 aria-pressed={dock === 'right'}
-                title="停靠到右侧"
-                aria-label="停靠到右侧"
+                title={t('停靠到右侧')}
+                aria-label={t('停靠到右侧')}
                 onClick={() => onDockChange('right')}
               >
                 <PanelRight />
@@ -277,8 +278,8 @@ export function InspectorPanel({
                 type="button"
                 className={dock === 'bottom' ? 'on' : ''}
                 aria-pressed={dock === 'bottom'}
-                title="停靠到底部"
-                aria-label="停靠到底部"
+                title={t('停靠到底部')}
+                aria-label={t('停靠到底部')}
                 onClick={() => onDockChange('bottom')}
               >
                 <PanelBottom />
@@ -288,15 +289,15 @@ export function InspectorPanel({
           <button
             type="button"
             className="icon-btn sm"
-            title="关闭 Inspector"
-            aria-label="关闭 Inspector"
+            title={t('关闭 Inspector')}
+            aria-label={t('关闭 Inspector')}
             onClick={onClose}
           >
             <X />
           </button>
         </div>
         <div className="insp-sub">
-          会话 {sessionId || '—'} · 工具调用与 LLM 阶段时序
+          {t('会话 {id} · 工具调用与 LLM 阶段时序', { id: sessionId || '—' })}
         </div>
       </div>
 
@@ -310,7 +311,7 @@ export function InspectorPanel({
       </div>
 
       <div className="insp-toolbar">
-        <div className="insp-filters" role="group" aria-label="筛选">
+        <div className="insp-filters" role="group" aria-label={t('筛选')}>
           {FILTERS.map((f) => (
             <button
               key={f}
@@ -320,7 +321,7 @@ export function InspectorPanel({
               aria-pressed={filter === f}
               onClick={() => setFilter(f)}
             >
-              {FILTER_LABELS[f]}
+              {t(FILTER_LABELS[f])}
               <em>{counts[f]}</em>
             </button>
           ))}
@@ -329,8 +330,8 @@ export function InspectorPanel({
           <Search aria-hidden="true" />
           <input
             type="search"
-            placeholder="搜索工具 / 目标 / 参数…"
-            aria-label="搜索调用"
+            placeholder={t('搜索工具 / 目标 / 参数…')}
+            aria-label={t('搜索调用')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -342,7 +343,7 @@ export function InspectorPanel({
           <CircleAlert aria-hidden="true" />
           <span>{state.error}</span>
           <button type="button" className="btn btn-sm btn-ghost" onClick={onRetry}>
-            重试
+            {t('重试')}
           </button>
         </div>
       )}

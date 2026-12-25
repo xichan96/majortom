@@ -1,41 +1,52 @@
 # majortom
 
-A standalone, local-first agent: role packs + skills, tool-call approval policies,
-local/network/MCP tools, read-only subagents, message queueing, automatic context
-compaction, and a classic inline TUI / web console.
-The agent runtime is built directly on top of cortex's session/factory pipeline, laid out as:
+A standalone, local-first coding agent. It runs on your machine, keeps its state in `~/.majortom`,
+and talks to whichever OpenAI-compatible or Anthropic endpoint you point it at.
 
-```
-internal/app/agent/
-  agent.go            stable entry point (public aliases)
-  core/               runtime host: cortex session/factory wiring, sessions, tool policy, goal plan, model switching
-  adapters/           majortom host capability adapters (instructions / skills / store / memory / workspace / hooks / audit)
-  policy/             approval policy engine + cortex approval pipeline Bridge / CommandPolicy
-  prompt/             system prompts and per-session appended prompts
-  role/               role pack (Role Pack) discovery
-  tools/              majortom-specific tools (stdio MCP, get_time, etc.)
-  usage/              token usage and cost accounting
-```
+- **Role packs + skills** — switch persona and tool allow/deny lists with `@<role>` or `/role`.
+- **Tool-call approval policies** — `manual` / `auto` modes plus permission profiles (`readonly` / `ask` / `auto` / `full`).
+- **Local, network and MCP tools** — Bash, file tools, web search/fetch, `memory`, `update_plan`, stdio MCP servers.
+- **Read-only subagents** — `delegate_to_agent` fans work out without giving away write access.
+- **Message queueing and automatic context compaction** — long sessions stay within the window.
+- **Three front ends** — an inline TUI, a plain-text REPL, and a Gin HTTP/WebSocket service with a React web console.
+- **Tool-chain tracing** — every turn writes spans you can inspect in the web Inspector or with `majortom trace`.
 
-## Quick start
+The agent runtime is built directly on top of cortex's session/factory pipeline.
+
+## Build and quick start
 
 ```bash
 go build -o bin/majortom ./cmd/majortom
 ./bin/majortom init          # generate a sample config at ~/.majortom/config.toml
 ./bin/majortom               # interactive TUI
-./bin/majortom "check disk usage"
+./bin/majortom "check disk usage"   # one-shot
 ```
 
-Development workflow, package-layering rules and the required checks (`make fmt
-vet test layers lint`, coverage floor, Conventional Commits) are documented in
-[CONTRIBUTING.md](CONTRIBUTING.md). Architecture decisions live in
-[docs/adr/](docs/adr/README.md); area ownership and the "if you add X you also
-touch Y" map are in [docs/dev-map.md](docs/dev-map.md); the coverage
-baseline is in [docs/internals/testing.md](docs/internals/testing.md).
+Subcommands:
 
-## Home directory `~/.majortom`
+| Command | What it does |
+|---|---|
+| `majortom [options] [task]` | interactive TUI, or run `task` once |
+| `majortom serve [--listen :8787]` | start the web service (HTTP + WebSocket, console at `/`) |
+| `majortom tui [--server URL] [--session ID]` | TUI client attached to a running web service |
+| `majortom local [args]` | plain-text REPL / local CLI mode |
+| `majortom init [--force]` | write a sample config to `~/.majortom/config.toml` |
+| `majortom config` | show the effective config (key masked) |
+| `majortom notes [kind]` | list locally stored operational notes |
+| `majortom trace [--turns N] [--session ID]` | show the tool-chain profile (latest 5 turns by default) |
 
-Created automatically on first run (override with `MAJORTOM_HOME`):
+Common options: `--provider openai|anthropic`, `--base-url URL`, `--model NAME`, `--max-steps N`,
+`--approval-mode manual|auto`, `--config FILE`, `--data-dir DIR`, `--yes`, `--plain`, `--version`, `-h`.
+
+Environment variables: `MAJORTOM_PROVIDER`, `MAJORTOM_BASE_URL`, `MAJORTOM_API_KEY`, `MAJORTOM_MODEL`,
+`MAJORTOM_CONFIG`, `MAJORTOM_DATA_DIR`, `MAJORTOM_HOME`, `MAJORTOM_LISTEN`, `MAJORTOM_SERVER`,
+`MAJORTOM_SKILLS`, `MAJORTOM_ROLES`, `MAJORTOM_APPROVAL_MODE`, `MAJORTOM_APPROVAL_RULES`,
+`MAJORTOM_TELEMETRY=off` (disable tracing), `MAJORTOM_TRUST_PROJECT=1` (trust the current project).
+When `MAJORTOM_API_KEY` is unset it falls back to `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`.
+
+## Configuration
+
+`~/.majortom` is created automatically on first run (override with `MAJORTOM_HOME`):
 
 ```
 ~/.majortom/
@@ -46,16 +57,32 @@ Created automatically on first run (override with `MAJORTOM_HOME`):
 ├── rules/            extra global rules (*.md)
 ├── hooks/            lifecycle hook scripts
 ├── sessions/         session logs and history
+├── traces/           tool-chain spans (toolchain.jsonl)
 ├── hosts/            host profiles
 ├── runbooks/         operational runbooks
 ├── incidents/        incident records
 └── corrections/      correction records
 ```
 
-Project-level rules live in `.mjt/AGENTS.md` (or a root `AGENTS.md`) or `.majortom/rules/*.md` at the project root.
+Frequently used `config.toml` keys: `provider`, `base_url`, `api_key`, `model`, `models`, `model_aliases`,
+`max_steps`, `approval_mode`, `permission_profile`, `role_permissions`, `workspace_permissions`,
+`auto_compact`, `compact_ratio`, `context_window`, `max_tokens`, `reasoning_effort`, `audit_log`,
+`telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
+
+`language` selects the UI language: `zh` (default) or `en`. It is also editable under
+设置 → 通用 in the web console. The web console ships a small i18n layer
+(`frontend/src/i18n.ts`): components call `t('中文原文')`, which returns the Chinese text for
+`zh` and looks the string up in the `EN` table for `en` (missing entries fall back to Chinese).
+Switch the language in the console and the whole UI re-renders on the next paint — no restart.
+
+Project-level rules live in `.mjt/AGENTS.md` (or a root `AGENTS.md`) or `.majortom/rules/*.md` at the
+project root.
+
+## Tools
 
 Generic built-in tools (provided by cortex): `Bash`, `Read`/`Write`/`Edit`/`Glob`/`Grep`,
-`WebSearch`/`WebFetch`, `skill`, `todo`, `question`, `job_output`/`job_kill`;
+`WebSearch`/`WebFetch`, `skill`, `todo`, `question`, `job_output`/`job_kill`.
+
 majortom adds: `memory` (local experience/preferences), `update_plan` (goals and plans), `get_time`,
 `delegate_to_agent` (read-only subagent), and `mcp__*` (stdio MCP servers).
 
@@ -64,10 +91,11 @@ MCP servers come from `[[mcp_servers]]` in `~/.majortom/config.toml` plus the pr
 The project file spawns a repository-controlled command, so it only loads when the project is trusted
 (`/trust on`); a `config.toml` server with the same name wins.
 
-## Role packs
+## Role packs and skills
 
 Role directories: `~/.majortom/agents/<role>/role.md` (or a single-file `<name>.md`), `~/.majortom/roles`,
-`./.majortom/agents`, `./.claude/agents`, `~/.claude/agents`. Directory-based roles may ship their own `skills/` directory.
+`./.majortom/agents`, `./.claude/agents`, `~/.claude/agents`. Directory-based roles may ship their own
+`skills/` directory.
 
 ```markdown
 ---
@@ -83,105 +111,183 @@ You are ...
 ```
 
 Switch roles: type `@<role> [task]` or `/role <role>`; `/roles` lists available roles.
-Skills can also be placed in `~/.majortom/skills`, `~/.claude/skills`, `./.claude/skills`, `./.majortom/skills`, `$MAJORTOM_SKILLS`.
+Skills can also be placed in `~/.majortom/skills`, `~/.claude/skills`, `./.claude/skills`,
+`./.majortom/skills`, `$MAJORTOM_SKILLS`. Invoke one with `/<skill> <task>` or `/skill <name> <task>`.
 
-Running `/init` in the interactive UI makes the agent analyze the current repository and generate/update the
-project rules file `.mjt/AGENTS.md` (root `AGENTS.md` is still read when present). Project rules are loaded only after `/trust on`; `/rules` shows what was loaded.
+Running `/init` in the interactive UI makes the agent analyze the current repository and generate/update
+the project rules file `.mjt/AGENTS.md` (root `AGENTS.md` is still read when present). Project rules are
+loaded only after `/trust on`; `/rules` shows what was loaded.
+
+## Interactive commands
+
+Supported by the TUI, the plain-text REPL and the web console composer:
+
+| Command | What it does |
+|---|---|
+| `/help` | show help |
+| `@<role> [task]` | switch role and run the task |
+| `/roles`, `/role [name]` | list roles / show or switch the current role |
+| `/skills`, `/skill <name> <task>` | list skills / invoke a skill |
+| `/model [model]`, `/provider [name] [model]` | show or switch model / provider |
+| `/permission [readonly\|ask\|auto\|full]` | show or switch the permission profile |
+| `/mode [manual\|auto]` | show or switch the approval mode |
+| `/policy` | show the approval policy and rules |
+| `/rules`, `/trust [on\|off]` | show loaded rules and trust status / trust the project |
+| `/tools` | list available tools |
+| `/plan [status\|show\|on\|off\|approve\|cancel]` | plan mode and goals |
+| `/reasoning [off\|low\|medium\|high\|xhigh]` | reasoning effort |
+| `/compact [focus]` | manually compact conversation history |
+| `/agents` | open the subagent tasks panel |
+| `/cd [dir]` | show or switch the working directory (`/cwd` is an alias) |
+| `/init` | analyze the project and generate/update `.mjt/AGENTS.md` |
+| `/resume [index\|session id]` | list or resume previous sessions |
+| `/notes` | list stored operational notes |
+| `/usage` | show cumulative token usage |
+| `/trace` | show the previous turn's tool-chain profile |
+| `/config` | show the current config (key masked) |
+| `/attach <image path>`, `/detach [all]` | attach or drop image attachments |
+| `/copy` | copy the last assistant reply to the clipboard |
+| `/theme [tokyo\|amber\|light]`, `/mouse [on\|off]` | TUI appearance and mouse capture |
+| `/clear` | clear the current conversation context (notes are untouched) |
+| `/exit` | quit |
 
 ## Working directory
 
-The agent starts in the process working directory (the directory you launched it from), which is what the
-`Bash` tool runs in and what relative `Read` / `Write` / `Edit` / `Glob` / `Grep` paths resolve against.
+The agent starts in the process working directory (the directory you launched it from), which is what
+the `Bash` tool runs in and what relative `Read` / `Write` / `Edit` / `Glob` / `Grep` paths resolve
+against.
 
 Switch it without restarting:
 
-- Web console: click the directory chip (📁) on the left of the composer bar, type a path or pick the parent /
-  a recently used directory.
+- Web console: click the directory chip (📁) on the left of the composer bar, type a path or pick the
+  parent / a recently used directory.
 - TUI / web / plain REPL: `/cd <dir>` (no argument shows the current directory; `/cwd` is an alias).
 
-A relative path resolves against the current directory and `~` expands to your home directory; the directory must
-already exist. Switching refreshes everything that depends on the directory — project rules (`/rules`), project
-skills and roles, the workspace permission override, hooks — and MCP servers are reconnected on the next launch.
-The choice is stored on the session (`workspace` in `sessions/<id>.json`), so reconnecting or resuming that
-session restores the same directory; a directory that no longer exists falls back to the launch directory.
+A relative path resolves against the current directory and `~` expands to your home directory; the
+directory must already exist. Switching refreshes everything that depends on the directory — project
+rules (`/rules`), project skills and roles, the workspace permission override, hooks — and MCP servers
+are reconnected on the next launch. The choice is stored on the session (`workspace` in
+`sessions/<id>.json`), so reconnecting or resuming that session restores the same directory; a directory
+that no longer exists falls back to the launch directory.
 
-## Repository layout
-
-```
-cmd/majortom/
-  main.go            entry point (calls run.Run)
-  run/
-    run.go           subcommand dispatch (serve / local / tui / init / config / notes)
-    server.go        starts the Gin HTTP / WebSocket service (graceful shutdown)
-    local.go         local CLI / plain-text REPL
-    remote.go        remote TUI client
-  handler/           Gin handlers (session REST / WebSocket / commands / subagents / health check)
-  middleware/        route middleware (Recovery / RequestID / Logger / NoCache / BodyLimit)
-  router/            Gin engine and route registration (API group + frontend static assets)
-frontend/            React + Vite + TS web agent, build output embedded into the binary
-tui/                 terminal TUI (sibling of frontend)
-internal/
-  app/agent/         agent (core / adapters / policy / prompt / role / tools / usage)
-  appdto/            DTOs shared across domains (GoalState, SubagentInfo, ...)
-  config/            config loading and the ~/.majortom home directory
-  di/                Google Wire dependency injection (wire.go -> wire_gen.go)
-  pkg/util/          shared helpers
-  pkg/charmbracelet/ embedded terminal UI dependencies
-```
-
-The web layer uses Gin directly: `router` registers `/api/sessions`, `/api/settings`, `/api/v1/ws` (plus the legacy `/ws`) and
-installs middleware; `handler` only deals with Gin request contexts; `run/server.go` starts `http.Server`
-and handles graceful shutdown.
-
-Frontend development and build:
+## Web service and web console
 
 ```bash
-cd frontend && npm install && npm run build   # produces frontend/dist (embedded via go:embed)
-cd frontend && npm run dev                    # dev mode, proxies /api to 127.0.0.1:8787
-go run github.com/google/wire/cmd/wire ./internal/di   # regenerate wire_gen.go after changing providers
+./bin/majortom serve --listen :8787                # HTTP + WebSocket, web console at /
+./bin/majortom tui --server http://127.0.0.1:8787  # TUI client (latest session by default, or --session)
 ```
 
-## Web service architecture (sessions shared with the web UI)
+The server owns the agent runtime, sessions, roles/skills, approval policy, memory and tools. Both the
+web UI and the TUI are WebSocket clients. Once a session is open in the web UI, a TUI attached to the
+same `--session` sees the same context and streamed output.
 
-```bash
-./bin/majortom serve --listen :8787     # start the web service (HTTP + WebSocket, web console at /)
-./bin/majortom tui --server http://127.0.0.1:8787  # TUI client connected to the web service (latest session by default, or --session)
-# local mode is still available: ./bin/majortom local [original CLI/args]
-```
+HTTP routes:
 
-The server owns the agent runtime, sessions, roles/skills, approval policy, memory, and tools; both the web UI and
-the TUI are WebSocket clients: `/api/v1/ws?session_id=` sends `chat` / `command` / `approval_response` /
-`question_response` / `subscribe_trace` / `unsubscribe_trace` and receives `ready` / `event` (assistant_delta,
-assistant, tool_result, notice) / `message` / `approval_request` / `question_request` / `done` / `trace_subscribed` /
-`turn_started` / `trace`; HTTP exposes `/api/sessions`, `/api/sessions/{id}`
-(GET history / PATCH rename / DELETE), `/api/sessions/{id}/traces?limit=10` (GET the persisted turn trace of one
-session, newest turns first; 404 when the session does not exist), `/api/settings` (GET snapshot / PUT save), `/api/settings/test`,
-`/api/settings/roles` (POST) and
-`/api/settings/roles/{name}` (DELETE), `/healthz`.
-Once a session is open in the web UI, a TUI attached to the same `--session` sees the same context and streamed output.
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/healthz` | health check |
+| `GET` | `/api/sessions` | list sessions |
+| `POST` | `/api/sessions` | create a session |
+| `GET` | `/api/sessions/{id}` | session history |
+| `PATCH` | `/api/sessions/{id}` | rename a session |
+| `DELETE` | `/api/sessions/{id}` | delete a session |
+| `GET` | `/api/sessions/{id}/traces?limit=10` | persisted turn traces, newest first (404 when the session does not exist) |
+| `GET` | `/api/settings` | settings snapshot |
+| `PUT` | `/api/settings` | save settings |
+| `POST` | `/api/settings/test` | test the provider connection |
+| `POST` | `/api/settings/roles` | save a role |
+| `DELETE` | `/api/settings/roles/{name}` | delete a role |
+| `GET` | `/api/files/roots` | browsable roots (majortom home + workspace) |
+| `GET` | `/api/files/list?root=&dir=` | list one directory |
+| `GET` | `/api/files/read?root=&path=` | read one file (truncated past 512 KB) |
+| `GET` | `/api/v1/ws?session_id=` | session WebSocket (legacy alias: `/ws`) |
 
-Sessions run in parallel: each session gets its own runtime (conversation history, goal/plan, plan mode, active
-role, model/provider override, tool approver), so two sessions can be mid-turn at the same time. Turns inside one
-session are still serialized, and `!` shell commands are refused while that session is busy. A session runtime is
-kept for a short idle grace period after its last WebSocket closes so reconnects keep per-session state.
+WebSocket messages — the client sends `chat`, `command`, `shell`, `interrupt`, `approval_response`,
+`question_response`, `resume`, `agents_list`, `agents_cancel`, `subscribe_trace`, `unsubscribe_trace`;
+the server sends `ready`, `event` (`assistant_delta`, `assistant`, `tool_call`, `tool_result`, `notice`),
+`message`, `approval_request`, `question_request`, `done`, `turn_started`, `trace`, `trace_subscribed`.
 
-Measure it end to end against a fake LLM (starts `majortom serve` on an isolated `MAJORTOM_HOME`, so it never
-touches `~/.majortom`):
+Sessions run in parallel: each session gets its own runtime (conversation history, goal/plan, plan mode,
+active role, model/provider override, tool approver), so two sessions can be mid-turn at the same time.
+Turns inside one session are still serialized, and `!` shell commands are refused while that session is
+busy. A session runtime is kept for a short idle grace period after its last WebSocket closes so
+reconnects keep per-session state.
+
+## Tool-chain tracing and the web Inspector
+
+Every turn writes structured spans (turn / llm / tool / tool_exec / approval / policy / storage / mcp)
+to `<data_dir>/traces/toolchain.jsonl` (defaults to `~/.majortom/traces/toolchain.jsonl`).
+
+In the web console, the **Inspector** panel shows those spans for the current and recent turns as a call
+list with inline waterfall bars: filter by type / failure / slow calls, search tool name, target path and
+arguments, click a row for overview / arguments / result, drag the handle to resize, and dock it right or
+bottom. Export the current turn as JSON or Markdown. See
+[docs/internals/inspector.md](docs/internals/inspector.md) for the full contract.
+
+From the CLI, `majortom trace [--turns N] [--session ID] [--json]` or the interactive `/trace` command
+reports wall-clock breakdown, LLM time-to-first-token, tool end-to-end/execution/pre-execution latency
+distributions, max concurrency, approval wait time, policy evaluation and storage time. Disable tracing
+with `telemetry = "off"` or `MAJORTOM_TELEMETRY=off`.
+
+Measure concurrency end to end against a fake LLM (starts `majortom serve` on an isolated `MAJORTOM_HOME`,
+so it never touches `~/.majortom`):
 
 ```bash
 go build -o bin/majortom ./cmd/majortom
 node scripts/chat-concurrency-test.mjs --sessions 8 --delay 600 --rounds 3 --json /tmp/conc.json
 ```
 
-It reports the serial baseline, the cross-session speedup, the peak number of in-flight model requests, whether
-two chats in one session stay serialized (and are both answered), and that `interrupt` ends a turn early with a
-cancel error plus the "Interrupted this turn." notice. The port must be in 58787–58799.
+It reports the serial baseline, the cross-session speedup, the peak number of in-flight model requests,
+whether two chats in one session stay serialized (and are both answered), and that `interrupt` ends a turn
+early with a cancel error plus the "Interrupted this turn." notice. The port must be in 58787–58799.
 
-## Tool-chain tracing and performance analysis
+## Repository layout
 
-Every turn writes structured spans (turn / llm / tool / tool_exec / approval / policy / storage / mcp)
-to `<data_dir>/traces/toolchain.jsonl` (defaults to `~/.majortom/traces/toolchain.jsonl`).
-Use `majortom trace [--turns N] [--session ID] [--json]` or the interactive `/trace` command to inspect
-wall-clock breakdown, LLM time-to-first-token, tool end-to-end/execution/pre-execution latency distributions,
-max concurrency, approval wait time, policy evaluation and storage time. Disable with `telemetry = "off"` or
-`MAJORTOM_TELEMETRY=off`.
+```
+cmd/majortom/
+  main.go            entry point (calls run.Run)
+  run/               subcommand dispatch, web server, local REPL, remote TUI client
+  handler/           Gin handlers (session REST / WebSocket / commands / subagents / health check)
+  middleware/        route middleware (Recovery / RequestID / Logger / NoCache / BodyLimit)
+  router/            Gin engine and route registration (API group + frontend static assets)
+frontend/            React + Vite + TS web console, build output embedded into the binary
+tui/                 terminal TUI (sibling of frontend)
+internal/
+  app/agent/
+    agent.go         stable entry point (public aliases)
+    core/            runtime host: cortex session/factory wiring, sessions, tool policy, goal plan, model switching
+    adapters/        host capability adapters (instructions / skills / store / memory / workspace / hooks / audit)
+    policy/          approval policy engine + cortex approval pipeline Bridge / CommandPolicy
+    prompt/          system prompts and per-session appended prompts
+    role/            role pack discovery
+    tools/           majortom-specific tools (stdio MCP, get_time, ...)
+    usage/           token usage and cost accounting
+    telemetry/       tool-chain span recording
+  appdto/            DTOs shared across domains (GoalState, SubagentInfo, ...)
+  config/            config loading and the ~/.majortom home directory
+  di/                Google Wire dependency injection (wire.go -> wire_gen.go)
+  pkg/util/          shared helpers
+  pkg/charmbracelet/ embedded terminal UI dependencies (vendored fork, third-party)
+```
+
+The web layer uses Gin directly: `router` registers the routes above and installs middleware; `handler`
+only deals with Gin request contexts; `run/server.go` starts `http.Server` and handles graceful shutdown.
+
+## Development
+
+```bash
+make build          # go build ./...
+make test           # go test -count=1
+make race           # same package set with -race
+make fmt vet tidy layers sizes lint strict-lint
+
+cd frontend && npm install && npm run build   # produces frontend/dist (embedded via go:embed)
+cd frontend && npm run dev                    # dev mode, proxies /api to 127.0.0.1:8787
+go run github.com/google/wire/cmd/wire ./internal/di   # regenerate wire_gen.go after changing providers
+```
+
+Development workflow, package-layering rules and the required checks (coverage floor, Conventional
+Commits) are documented in [CONTRIBUTING.md](CONTRIBUTING.md). Architecture decisions live in
+[docs/adr/](docs/adr/README.md); area ownership and the "if you add X you also touch Y" map are in
+[docs/dev-map.md](docs/dev-map.md); the coverage baseline is in
+[docs/internals/testing.md](docs/internals/testing.md).
