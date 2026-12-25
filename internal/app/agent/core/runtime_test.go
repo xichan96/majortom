@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	cortextypes "github.com/xichan96/cortex/agent/types"
+
 	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 	"github.com/xichan96/majortom/internal/app/agent/telemetry"
 	"github.com/xichan96/majortom/internal/config"
@@ -113,6 +115,28 @@ func TestTurnHistoryAndResume(t *testing.T) {
 	}
 	if err := rt.SetProvider("anthropic", "claude-x"); err != nil || rt.Config.Provider != "anthropic" || rt.Config.Model != "claude-x" {
 		t.Fatalf("SetProvider: %v %+v", err, rt.Config)
+	}
+}
+
+func TestClearHistoryResetsUsage(t *testing.T) {
+	rt := newTestRuntime(t, "")
+	rt.Agent.usage.Add(cortextypes.Usage{PromptTokens: 804000, CompletionTokens: 23000, TotalTokens: 827000, LastPromptTokens: 24000})
+	rt.Agent.syncUsage()
+	if rt.Agent.PromptTokens == 0 || rt.Agent.LastPromptTokens == 0 {
+		t.Fatalf("usage not recorded: pt=%d last=%d", rt.Agent.PromptTokens, rt.Agent.LastPromptTokens)
+	}
+
+	// 模拟 /clear：上下文清空后底栏的 ↑/↓ 累计与 ctx 百分比都要归零。
+	rt.Agent.ClearHistory()
+	if rt.Agent.PromptTokens != 0 || rt.Agent.CompletionTokens != 0 || rt.Agent.TotalTokens != 0 || rt.Agent.LastPromptTokens != 0 || rt.Agent.CostUSD != 0 {
+		t.Fatalf("usage not reset after clear: pt=%d ct=%d total=%d last=%d cost=%v",
+			rt.Agent.PromptTokens, rt.Agent.CompletionTokens, rt.Agent.TotalTokens, rt.Agent.LastPromptTokens, rt.Agent.CostUSD)
+	}
+	if len(rt.Agent.History) != 0 {
+		t.Fatal("history not cleared")
+	}
+	if s := rt.Agent.UsageSummary(); !strings.Contains(s, "prompt=0") {
+		t.Fatalf("usage summary not reset: %s", s)
 	}
 }
 

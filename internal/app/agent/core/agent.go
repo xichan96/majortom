@@ -761,6 +761,12 @@ func (a *Agent) ClearHistory() {
 		}
 	}
 	a.History = nil
+	if a.usage != nil {
+		a.usage.Reset()
+		a.syncUsage()
+	} else {
+		a.PromptTokens, a.CompletionTokens, a.TotalTokens, a.LastPromptTokens, a.CostUSD = 0, 0, 0, 0, 0
+	}
 }
 
 // UsageSummary returns cumulative token usage and estimated cost.
