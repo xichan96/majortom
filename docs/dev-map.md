@@ -26,6 +26,13 @@ mirror is `.github/CODEOWNERS`.
 third-party code. Fixes belong upstream, and local patches need a comment saying
 why the fork exists.
 
+Trimmed from upstream, so a re-vendor must keep them out again: `bubbles/spinner`
+and `bubbles/textinput` (no callers anywhere), `glamour/styles/*.json` (themes are
+Go variables; the generator was never vendored, so the `go:generate` line went
+too), and per-module repo cruft
+(`.golangci.yml`, `.goreleaser.yml`, `.editorconfig`, `.gitattributes`, `.gitignore`,
+`Taskfile*`, `README.md`, `CONTRIBUTING.md`, `examples.sh`, `gallery.sh`).
+
 ### Review rules
 
 - A change to an area with a named second reader needs a review from that reader
