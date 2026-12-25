@@ -148,14 +148,7 @@ func (m InputModel) Update(msg tea.Msg) (InputModel, tea.Cmd) {
 	}
 
 	m.TextInput, cmd = m.TextInput.Update(msg)
-	h := m.TextInput.LineCount()
-	if h < 1 {
-		h = 1
-	}
-	if h > 5 {
-		h = 5
-	}
-	m.TextInput.SetHeight(h)
+	m.syncHeight()
 
 	v := strings.TrimSpace(m.TextInput.Value())
 	if strings.HasPrefix(v, "/") || strings.HasPrefix(v, "@") {
@@ -296,8 +289,31 @@ func FilterSuggestions(suggestions []Suggestion, prefix string) []Suggestion {
 
 func (m InputModel) View() string { return m.TextInput.View() }
 
+// syncHeight 让输入框高度跟随软换行后的可视行数（1..5 行）。
+// LineCount 只数硬换行，单行超宽时高度会停在 1 行，viewport 只显示光标所在的
+// 那一截，前面的内容就看不见了，所以这里用 WrappedLineCount。
+func (m *InputModel) syncHeight() {
+	h := m.TextInput.WrappedLineCount()
+	if h < 1 {
+		h = 1
+	}
+	if h > 5 {
+		h = 5
+	}
+	m.TextInput.SetHeight(h)
+}
+
+// SetWidth 设置输入框宽度；宽度变了换行结果也会变，所以顺带重算高度。
+func (m *InputModel) SetWidth(w int) {
+	m.TextInput.SetWidth(w)
+	m.syncHeight()
+}
+
 // SetValue 设置输入框内容。
-func (m *InputModel) SetValue(s string) { m.TextInput.SetValue(s) }
+func (m *InputModel) SetValue(s string) {
+	m.TextInput.SetValue(s)
+	m.syncHeight()
+}
 
 // Value 返回输入框内容。
 func (m InputModel) Value() string { return m.TextInput.Value() }

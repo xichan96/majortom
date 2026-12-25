@@ -483,7 +483,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if tw < 20 {
 			tw = 20
 		}
-		m.input.TextInput.SetWidth(tw)
+		m.input.SetWidth(tw)
 		setInputPlaceholder(&m.input, m.width)
 		m.refresh()
 		return m, nil

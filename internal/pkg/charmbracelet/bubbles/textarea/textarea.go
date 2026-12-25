@@ -855,6 +855,16 @@ func (m Model) LineInfo() LineInfo {
 // repositionView repositions the view of the viewport based on the defined
 // scrolling behavior.
 func (m *Model) repositionView() {
+	// majortom: pin the view to the content bounds. Auto-growing callers raise
+	// SetHeight after the update that moved the cursor, so a stale YOffset from
+	// the previous, smaller height would otherwise keep leading rows clipped.
+	if total := m.WrappedLineCount(); total <= m.viewport.Height {
+		m.viewport.SetYOffset(0)
+		return
+	} else if maxOffset := total - m.viewport.Height; m.viewport.YOffset > maxOffset {
+		m.viewport.SetYOffset(maxOffset)
+	}
+
 	minimum := m.viewport.YOffset
 	maximum := minimum + m.viewport.Height - 1
 
@@ -952,6 +962,24 @@ func (m *Model) SetHeight(h int) {
 		m.height = max(h, minHeight)
 		m.viewport.Height = max(h, minHeight)
 	}
+	m.repositionView()
+}
+
+// WrappedLineCount returns the number of visual rows the current value spans at
+// the current width, counting soft-wrapped rows.
+//
+// majortom: tui/input.go auto-grows the input box from this instead of
+// LineCount, which only counts hard newlines; a long single line otherwise
+// stays at height 1 and the viewport clips every row before the cursor's.
+func (m Model) WrappedLineCount() int {
+	if m.width <= 0 {
+		return max(m.LineCount(), 1)
+	}
+	n := 0
+	for _, l := range m.value {
+		n += len(m.memoizedWrap(l, m.width))
+	}
+	return max(n, 1)
 }
 
 // Update is the Bubble Tea update loop.
