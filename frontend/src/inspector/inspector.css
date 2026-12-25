@@ -185,8 +185,11 @@
 .insp-dock-seg button svg { width: 13px; height: 13px; }
 .insp-dock-seg button:hover { color: var(--text); }
 .insp-dock-seg button.on { background: var(--surface); color: var(--accent-blue); box-shadow: var(--shadow-card); }
-/* 停靠切换靠右贴边：标题行内用 margin-left:auto 把它推到最右，关闭按钮紧随其后 */
+/* 停靠切换与关闭按钮靠右贴边：标题行内用 margin-left:auto 把这一组推到最右 */
 .insp-head-row > .insp-dock-seg { margin-left: auto; }
+.insp-head-row > .icon-btn.sm { margin-left: auto; }
+/* 停靠切换存在时由它负责贴右，关闭按钮紧随其后 */
+.insp-head-row > .insp-dock-seg + .icon-btn.sm { margin-left: 0; }
 
 /* ---------- 统计条 ---------- */
 .insp-stats {

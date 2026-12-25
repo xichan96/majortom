@@ -215,7 +215,6 @@ export function InspectorPanel({
           >
             <X />
           </button>
-          <span className="spacer" />
         </div>
         <div className="insp-head-row insp-head-row-sub">
           <div className="insp-stats" role="group" aria-label={t('回合统计')}>
