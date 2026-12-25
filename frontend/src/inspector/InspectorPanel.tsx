@@ -31,7 +31,7 @@ import {
   inspectorExportJSON,
   inspectorExportMarkdown,
 } from './export'
-import type { Dock, InspectorModel, InspectorState } from './types'
+import type { Dock, InspectorModel, InspectorState, TurnMeta } from './types'
 import type { InspectorFilter } from './model'
 
 export interface InspectorPanelProps {
@@ -43,6 +43,10 @@ export interface InspectorPanelProps {
   onDockChange: (dock: Dock) => void
   onClose: () => void
   onRetry: () => void
+  /** 可切换的回合列表（最新在前）；为空时退化为只显示当前回合 chip。 */
+  turns?: TurnMeta[]
+  selectedTurnId?: string
+  onSelectTurn?: (turnId: string) => void
 }
 
 const FILTERS: InspectorFilter[] = ['all', 'tool', 'failed', 'slow']
@@ -55,6 +59,19 @@ function statusChip(state: InspectorState, model: InspectorModel): { text: strin
   if (!state.available) return { text: '无数据', cls: 'chip' }
   if (!state.captureEnabled) return { text: '未开启采集', cls: 'chip chip-amber' }
   return { text: '历史', cls: 'chip' }
+}
+
+function turnLabel(turn: TurnMeta): string {
+  const base =
+    turn.turn !== undefined
+      ? `Turn ${turn.turn}`
+      : turn.turnId
+        ? `Turn ${turn.turnId.slice(0, 8)}`
+        : 'Turn'
+  if (turn.ongoing && !turn.complete) return `${base} · 进行中`
+  if (turn.status === 'error') return `${base} · 失败`
+  if (turn.status === 'cancelled') return `${base} · 已中断`
+  return base
 }
 
 /** 空态文案（区分无数据 / 未开启采集 / 搜索无结果）。 */
@@ -78,6 +95,9 @@ export function InspectorPanel({
   onDockChange,
   onClose,
   onRetry,
+  turns = [],
+  selectedTurnId = '',
+  onSelectTurn,
 }: InspectorPanelProps) {
   const [filter, setFilter] = useState<InspectorFilter>('all')
   const [query, setQuery] = useState('')
@@ -140,6 +160,9 @@ export function InspectorPanel({
     if (bottomDetailMode(layout) === 'sheet') setSheetDetailOpen(true)
   }
 
+  const turnOptions = turns.length > 0 ? turns : state.turnMeta ? [state.turnMeta] : []
+  const activeTurnId = selectedTurnId || state.turnMeta?.turnId || ''
+
   const notices: string[] = []
   if (model.truncated) {
     notices.push(`数据不完整（已截断 ${state.turnMeta?.droppedSpans ?? '若干'} 条）`)
@@ -192,8 +215,23 @@ export function InspectorPanel({
             <Activity aria-hidden="true" />
             Inspector
           </span>
-          {state.turnMeta?.turn !== undefined && (
-            <span className="chip chip-mint">Turn {state.turnMeta.turn}</span>
+          {turnOptions.length > 1 && onSelectTurn ? (
+            <select
+              className="insp-turn-select"
+              aria-label="选择回合"
+              value={activeTurnId}
+              onChange={(e) => onSelectTurn(e.target.value)}
+            >
+              {turnOptions.map((turn) => (
+                <option key={turn.turnId} value={turn.turnId}>
+                  {turnLabel(turn)}
+                </option>
+              ))}
+            </select>
+          ) : (
+            state.turnMeta?.turn !== undefined && (
+              <span className="chip chip-mint">Turn {state.turnMeta.turn}</span>
+            )
           )}
           <span className={statusChip(state, model).cls}>{statusChip(state, model).text}</span>
           <span className="spacer" />

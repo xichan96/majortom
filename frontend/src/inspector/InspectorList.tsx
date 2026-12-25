@@ -7,7 +7,7 @@
  * - 行是可聚焦按钮（Enter/Space 选中），`aria-selected`；选中行保持焦点。
  * - 列表更新保持用户滚动位置；无选中且列表非空时默认选中第一行（由父组件处理）。
  */
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Check, CircleAlert, CircleSlash, LoaderCircle } from 'lucide-react'
 import { FileIcon, FolderIcon } from '../components/FileIcon'
 import { formatRowMs, formatTickMs, timelineLeftPct, timelineWidthPct } from './format'
@@ -22,6 +22,29 @@ export interface InspectorListProps {
   emptyText: string
   /** 列表顶部提示（截断 / legacy / 采集关闭）。 */
   notices?: string[]
+}
+
+/** 超过该行数启用窗口化渲染，避免大回合一次挂载几百个 DOM 节点。 */
+export const VIRTUAL_THRESHOLD = 80
+/** 与 .insp-row 的固定高度保持一致。 */
+export const LIST_ROW_HEIGHT = 33
+/** 视口上下额外渲染的行数。 */
+export const LIST_OVERSCAN = 8
+
+/** 计算窗口化渲染的 [start, end) 区间（纯函数，便于测试）。 */
+export function virtualRange(
+  total: number,
+  scrollTop: number,
+  viewportHeight: number,
+  rowHeight = LIST_ROW_HEIGHT,
+  overscan = LIST_OVERSCAN,
+): { start: number; end: number } {
+  if (total <= VIRTUAL_THRESHOLD) return { start: 0, end: total }
+  const height = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 400
+  const top = Number.isFinite(scrollTop) && scrollTop > 0 ? scrollTop : 0
+  const start = Math.max(0, Math.floor(top / rowHeight) - overscan)
+  const end = Math.min(total, Math.ceil((top + height) / rowHeight) + overscan)
+  return { start: Math.min(start, end), end }
 }
 
 const KIND_LABELS: Record<InspectorRow['kind'], string> = {
@@ -136,6 +159,7 @@ export function InspectorList({
 }: InspectorListProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef(0)
+  const [viewport, setViewport] = useState({ scrollTop: 0, height: 400 })
 
   // 列表更新保持用户滚动位置
   useEffect(() => {
@@ -144,10 +168,35 @@ export function InspectorList({
     el.scrollTop = scrollRef.current
   }, [rows])
 
+  // 窗口化渲染需要知道列表可视高度；容器变化（停靠切换 / 拖拽）时更新
+  useEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    const measure = () => {
+      const height = el.clientHeight || 400
+      setViewport((prev) => (prev.height === height ? prev : { ...prev, height }))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
   const handleScroll = () => {
     const el = listRef.current
-    if (el) scrollRef.current = el.scrollTop
+    if (!el) return
+    scrollRef.current = el.scrollTop
+    if (rows.length > VIRTUAL_THRESHOLD) {
+      setViewport((prev) =>
+        prev.scrollTop === el.scrollTop ? prev : { ...prev, scrollTop: el.scrollTop },
+      )
+    }
   }
+
+  const virtual = rows.length > VIRTUAL_THRESHOLD
+  const range = virtualRange(rows.length, viewport.scrollTop, viewport.height)
+  const visibleRows = virtual ? rows.slice(range.start, range.end) : rows
 
   return (
     <div className="insp-list-wrap">
@@ -172,7 +221,10 @@ export function InspectorList({
         onScroll={handleScroll}
       >
         {rows.length === 0 && <div className="insp-list-empty">{emptyText}</div>}
-        {rows.map((row) => (
+        {virtual && range.start > 0 && (
+          <div aria-hidden="true" style={{ height: range.start * LIST_ROW_HEIGHT }} />
+        )}
+        {visibleRows.map((row) => (
           <InspectorListRow
             key={row.id}
             row={row}
@@ -181,6 +233,9 @@ export function InspectorList({
             timelineTotalMs={timelineTotalMs}
           />
         ))}
+        {virtual && range.end < rows.length && (
+          <div aria-hidden="true" style={{ height: (rows.length - range.end) * LIST_ROW_HEIGHT }} />
+        )}
       </div>
     </div>
   )

@@ -110,6 +110,32 @@ describe('InspectorPanel 渲染冒烟', () => {
     expect(html).toContain('停靠到底部')
   })
 
+  it('shows a turn selector when multiple turns are available', () => {
+    const model = buildInspectorModel({ turn: turn(), spans })
+    const html = renderToString(
+      <InspectorPanel
+        sessionId="s-1"
+        model={model}
+        state={state()}
+        dock="right"
+        layout="wide"
+        onDockChange={() => {}}
+        onClose={() => {}}
+        onRetry={() => {}}
+        turns={[
+          { turnId: 'turn-4', turn: 4, startedAtUs: 2_000, status: 'ok', complete: true, ongoing: false },
+          { turnId: 'turn-3', turn: 3, startedAtUs: 1_000, status: 'ok', complete: true, ongoing: false },
+        ]}
+        selectedTurnId="turn-4"
+        onSelectTurn={() => {}}
+      />,
+    )
+    expect(html).toContain('<select')
+    expect(html).toContain('aria-label="选择回合"')
+    expect(html).toContain('Turn 4')
+    expect(html).toContain('Turn 3')
+  })
+
   it('hides the dock switcher on narrow sheets', () => {
     const model = buildInspectorModel({ turn: turn(), spans })
     const html = renderToString(

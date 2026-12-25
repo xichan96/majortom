@@ -62,15 +62,16 @@ pragma at the top of the file.
 | `src/toolGroups.test.ts` | 12 | grouping adjacent tool items, step counts, duration, elapsed clock, step labels |
 | `src/components/composer.test.ts` | 3 | slash-command popup filtering and insertion |
 | `src/components/agent-render.test.tsx` | 12 | `renderToString` smoke: tool group collapsed / live / failed / solo |
-| `src/inspector/model.test.ts` | 47 | span → row, `tool_exec` + approval + policy phase split, LLM TTFT, live provisional vs trace end, out-of-order `turn_started`, `(turn_id, call_id)` join, stats / filters / slow-excludes-LLM, `mergeTraceMessage` seq gaps + epoch, `mergeHistoryTrace` |
+| `src/inspector/model.test.ts` | 51 | span → row, `tool_exec` + approval + policy phase split, LLM TTFT, live provisional vs trace end, out-of-order `turn_started`, `(turn_id, call_id)` join, stats / filters / slow-excludes-LLM, `mergeTraceMessage` seq gaps + epoch, `mergeHistoryTrace` |
 | `src/inspector/breakpoints.test.ts` | 11 | `layoutMode` / `overlayMode` / `bottomDetailMode` / `sheetMode` / resizer gating + shared class names |
 | `src/inspector/prefs.test.ts` | 12 | `clampInspectorSize` bounds, prefs parse/serialise tolerance, reset / size helpers |
 | `src/inspector/format.test.ts` | 8 | ms / offset / percentage / timeline-tick formatting |
 | `src/inspector/export.test.ts` | 6 | current-turn JSON/Markdown export, table escaping / code fences, safe filenames |
 | `src/inspector/InspectorPanel.layout.test.tsx` | 3 | happy-dom: bottom dock detail column is a right-side grid child (wide/medium), right dock keeps stacked layout |
-| `src/inspector/inspector-render.test.tsx` | 15 | `renderToString` smoke: panel title / stats / filters / rows, notices (truncated, legacy, capture off), empty + error states, detail tabs, unlinked hints |
+| `src/inspector/InspectorList.virtual.test.tsx` | 4 | windowed list range + SSR row count for large/small lists |
+| `src/inspector/inspector-render.test.tsx` | 16 | `renderToString` smoke: panel title / stats / filters / rows, notices (truncated, legacy, capture off), empty + error states, detail tabs, unlinked hints |
 | `src/inspector/InspectorResizer.test.tsx` | 17 | happy-dom: separator aria values, keyboard 16px + persistence, dblclick reset, pointer drag (CSS var during drag, commit on up, clamp), `ResizeObserver` breakpoints, sidebar-collapse re-clamp |
-| `src/inspector/useInspector.test.tsx` | 12 | happy-dom: `trace_subscribed` snapshot + forced refresh, `turn_started` after spans, seq-gap debounced refresh, `done` waiting for summary / timeout fallback, socket-close settlement, idempotent reconnect merge, tool index |
+| `src/inspector/useInspector.test.tsx` | 14 | happy-dom: `trace_subscribed` snapshot + forced refresh, `turn_started` after spans, seq-gap debounced refresh, `done` waiting for summary / timeout fallback, socket-close settlement, idempotent reconnect merge, tool index |
 
 `happy-dom` is a devDependency. The interactive tests mock what it lacks:
 `ResizeObserver`, `matchMedia`, pointer capture (`setPointerCapture`), and a

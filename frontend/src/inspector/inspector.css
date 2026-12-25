@@ -112,6 +112,13 @@
   color: var(--text); white-space: nowrap;
 }
 .insp-title svg { width: 15px; height: 15px; color: var(--accent-blue); }
+.insp-turn-select {
+  height: 20px; max-width: 150px; padding: 0 6px; border: 1px solid transparent;
+  border-radius: 999px; background: var(--mint-soft); color: var(--mint-strong);
+  font: inherit; font-size: 9px; font-weight: 650; cursor: pointer; outline: none;
+}
+.insp-turn-select:hover, .insp-turn-select:focus-visible { border-color: color-mix(in srgb, var(--mint-strong) 40%, transparent); }
+.insp-turn-select option { background: var(--surface); color: var(--text); }
 .insp-sub { margin-top: 2px; color: var(--muted-2); font-size: 9.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .insp-dock-seg {
   display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 7px;
