@@ -105,6 +105,7 @@ type model struct {
 	agentsSel      int
 	agentsExpanded bool
 	shellRunning   bool
+	intro          welcomeIntroState
 }
 
 // sessionPicker is the interactive session picker state used by /resume.
@@ -120,7 +121,7 @@ func (p *sessionPicker) visible() []agent.SessionMeta {
 		return p.sessions
 	}
 	return FuzzyFilter(p.sessions, p.query, func(sm agent.SessionMeta) string {
-		return sm.ID + " " + sm.Preview + fmt.Sprintf(" %d", sm.Turns)
+		return sm.ID + " " + sm.DisplayTitle() + fmt.Sprintf(" %d", sm.Turns)
 	})
 }
 
@@ -275,6 +276,17 @@ func (m *model) Init() tea.Cmd {
 	if m.questionCh != nil {
 		cmds = append(cmds, waitQuestionCmd(m.questionCh))
 	}
+	if !m.intro.played {
+		m.intro.played = true
+		m.intro.active = true
+		m.intro.started = time.Now()
+		if m.pendingClear {
+			m.pendingClear = false
+			cmds = append(cmds, introWithClear())
+		} else {
+			cmds = append(cmds, introTick())
+		}
+	}
 	return tea.Batch(cmds...)
 }
 
@@ -406,6 +418,9 @@ func (m *model) refreshBottom() {}
 // View renders only the bottom dynamic area (approval box / session picker / thinking status / input area);
 // history messages already live in the scrollback and are not repainted.
 func (m *model) View() string {
+	if m.intro.active {
+		return m.welcomeIntroView()
+	}
 	var parts []string
 	if m.streamText.Len() > 0 {
 		txt := strings.TrimSpace(m.streamText.String())
@@ -445,6 +460,9 @@ func (m *model) View() string {
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	nm, cmd := m.update(msg)
 	mm := nm.(*model)
+	if mm.intro.active {
+		return mm, cmd
+	}
 	if pcmd := mm.flushPrints(); pcmd != nil {
 		if mm.pendingClear {
 			mm.pendingClear = false
@@ -567,7 +585,21 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.viewport, cmd = m.viewport.Update(msg)
 		return m, cmd
 
+	case introTickMsg:
+		if m.intro.active {
+			if welcomeIntroFinished(m.intro.started) {
+				m.intro.active = false
+				return m, nil
+			}
+			return m, introTick()
+		}
+		return m, nil
+
 	case tea.KeyMsg:
+		if m.intro.active {
+			m.intro.active = false
+			return m, nil
+		}
 		return m.handleKey(msg)
 	}
 

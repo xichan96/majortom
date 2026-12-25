@@ -801,7 +801,7 @@ func renderSessionPicker(p sessionPicker, width int, s styles.Styles) string {
 				ts = sm.Updated.Local().Format("2006-01-02 15:04:05")
 			}
 		}
-		line := fmt.Sprintf("%d. %s  %d turns  %s", i+1, ts, sm.Turns, sm.Preview)
+		line := fmt.Sprintf("%d. %s  %d turns  %s", i+1, ts, sm.Turns, sm.DisplayTitle())
 		if sm.ID == p.currentID {
 			line += " [current]"
 		}

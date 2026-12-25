@@ -42,53 +42,37 @@ type remoteQuestion struct {
 }
 
 type remoteModel struct {
-	baseURL        string
-	sessionID      string
-	conn           *websocket.Conn
-	sendMsg        func(tea.Msg)
-	width          int
-	height         int
-	provider       string
-	model          string
-	role           string
-	mode           string
-	dataDir        string
-	usage          string
-	cwd            string
-	branch         string
-	promptTok      int
-	completion     int
-	ctxTokens      int
-	ctxWindow      int
-	turnStart      time.Time
-	reasoning      string
-	costUSD        float64
-	permission     string
-	models         []agent.ModelInfo
-	ctrlCAt        time.Time
-	showShortcuts  bool
-	expandTools    bool
-	picker         *sessionPicker
-	modelPicker    *modelPicker
-	goal           *agent.GoalState
-	planMode       bool
-	agentsOpen     bool
-	agentsTasks    []agent.SubagentInfo
-	agentsSel      int
-	agentsExpanded bool
-	input          InputModel
-	stream         strings.Builder
-	thinking       bool
-	statusText     string
-	history        []chatMessage
-	transcript     []chatMessage
-	sized          bool
-	ready          bool
-	welcomed       bool
-	needsClear     bool
-	skipPrint      bool
-	approval       *remoteApproval
-	question       *remoteQuestion
+	baseURL, sessionID                            string
+	conn                                          *websocket.Conn
+	sendMsg                                       func(tea.Msg)
+	width, height                                 int
+	provider, model, role, mode                   string
+	dataDir, usage, cwd, branch                   string
+	promptTok, completion, ctxTokens, ctxWindow   int
+	turnStart                                     time.Time
+	reasoning                                     string
+	costUSD                                       float64
+	permission                                    string
+	models                                        []agent.ModelInfo
+	ctrlCAt                                       time.Time
+	showShortcuts, expandTools                    bool
+	picker                                        *sessionPicker
+	modelPicker                                   *modelPicker
+	goal                                          *agent.GoalState
+	planMode, agentsOpen                          bool
+	agentsTasks                                   []agent.SubagentInfo
+	agentsSel                                     int
+	agentsExpanded                                bool
+	input                                         InputModel
+	stream                                        strings.Builder
+	thinking                                      bool
+	statusText                                    string
+	history                                       []chatMessage
+	transcript                                    []chatMessage
+	sized, ready, welcomed, needsClear, skipPrint bool
+	intro                                         welcomeIntroState
+	approval                                      *remoteApproval
+	question                                      *remoteQuestion
 }
 
 func newRemoteModel(baseURL, sessionID string) *remoteModel {
@@ -291,7 +275,13 @@ func (m *remoteModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.repaint()
 		}
 		return m, nil
+	case introTickMsg:
+		return m.handleIntroTick()
 	case tea.KeyMsg:
+		if m.intro.active {
+			m.intro.active = false
+			return m, m.welcomeCmd()
+		}
 		return m.handleKey(msg)
 	}
 	var cmd tea.Cmd
@@ -383,6 +373,7 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 			m.welcomed = false
 			m.needsClear = true
 			m.skipPrint = true
+			m.intro.played = true
 			return m, nil
 		case "notice":
 			return m, m.emit(chatMessage{Role: "system", Content: str("content")})
@@ -487,7 +478,7 @@ func (m *remoteModel) printCmd(txt string) tea.Cmd {
 // emit 记录并打印一条消息；记录用于终端宽度变化时按新宽度重绘。
 func (m *remoteModel) emit(msg chatMessage) tea.Cmd {
 	m.transcript = append(m.transcript, msg)
-	if m.skipPrint {
+	if m.skipPrint || m.intro.active {
 		return nil
 	}
 	txt := renderSingleMessage(msg, m.width, newMarkdownRenderer(m.width), "", &renderStyles)
@@ -534,8 +525,11 @@ func (m *remoteModel) printWelcome() tea.Cmd {
 
 // welcomeCmd 打印欢迎与历史；/clear 后需要先清屏+清 scrollback。
 func (m *remoteModel) welcomeCmd() tea.Cmd {
-	if !m.ready || !m.sized || m.welcomed {
+	if !m.ready || !m.sized || m.welcomed || m.intro.active {
 		return nil
+	}
+	if !m.intro.played {
+		return m.startIntro()
 	}
 	cmd := m.printWelcome()
 	if cmd == nil {
@@ -925,6 +919,9 @@ func (m *remoteModel) sendApproval(dec agent.ApprovalDecision) tea.Cmd {
 }
 
 func (m *remoteModel) View() string {
+	if m.intro.active {
+		return m.introView()
+	}
 	var parts []string
 	if m.stream.Len() > 0 {
 		txt := strings.TrimSpace(m.stream.String())

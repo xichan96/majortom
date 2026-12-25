@@ -11,5 +11,5 @@
 #   * When you split a file below 800 lines, delete its line here.
 #   * When the file shrinks, lower its ceiling in the same commit.
 1168 tui/render.go
-1011 tui/remote.go
+1008 tui/remote.go
 930 internal/app/agent/telemetry/telemetry.go
