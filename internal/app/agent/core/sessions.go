@@ -158,6 +158,9 @@ func (rt *Runtime) ResumeSession(id string) (SessionData, error) {
 	if rt.Goal != nil {
 		rt.Goal.Load(data.Goal)
 	}
+	if strings.TrimSpace(data.Workspace) != "" {
+		rt.restoreStoredWorkspace(data.Workspace)
+	}
 	return data, nil
 }
 

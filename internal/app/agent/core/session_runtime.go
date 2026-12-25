@@ -42,7 +42,7 @@ func NewSessionRuntime(parent *Runtime, sessionID string) (*Runtime, error) {
 	rt := &Runtime{
 		Config:     parent.Config,
 		ConfigPath: parent.ConfigPath,
-		Workspace:  parent.Workspace,
+		Workspace:  parent.workspaceDir(),
 		Store:      parent.Store,
 		ActiveRole: parent.ActiveRole,
 		Policy:     parent.Policy,
@@ -79,6 +79,10 @@ func NewSessionRuntime(parent *Runtime, sessionID string) (*Runtime, error) {
 	rt.RefreshRoles()
 	if err := rt.bindSession(data); err != nil {
 		return nil, err
+	}
+	// A session that switched its working directory via /cd restores it on reconnect.
+	if strings.TrimSpace(data.Workspace) != "" {
+		rt.restoreStoredWorkspace(data.Workspace)
 	}
 	rt.applyModelMeta()
 	rt.ApplyPermissionProfile()
@@ -151,6 +155,7 @@ func (rt *Runtime) buildBridge() *policy.ApprovalBridge {
 			PermissionProfile: func() string { return rt.Toolbox.PermissionProfile },
 			PlanMode:          rt.PlanMode,
 			SessionID:         rt.ActiveSessionID,
+			Workspace:         rt.workspaceDir,
 			BeforeApproval: func(ctx context.Context, req ApprovalRequest) (bool, *bool, string) {
 				if rt.Hooks == nil {
 					return false, nil, ""

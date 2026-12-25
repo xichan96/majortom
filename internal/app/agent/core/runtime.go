@@ -264,11 +264,21 @@ func (rt *Runtime) InitExtras() { rt.initExtras() }
 
 // workspaceDir returns the effective working directory.
 func (rt *Runtime) workspaceDir() string {
-	if strings.TrimSpace(rt.Workspace) != "" {
-		return rt.Workspace
+	if rt == nil {
+		return ""
 	}
-	if rt.Toolbox != nil && strings.TrimSpace(rt.Toolbox.Workspace) != "" {
-		return rt.Toolbox.Workspace
+	rt.mu.Lock()
+	ws := rt.Workspace
+	toolboxWS := ""
+	if rt.Toolbox != nil {
+		toolboxWS = rt.Toolbox.Workspace
+	}
+	rt.mu.Unlock()
+	if strings.TrimSpace(ws) != "" {
+		return ws
+	}
+	if strings.TrimSpace(toolboxWS) != "" {
+		return toolboxWS
 	}
 	cwd, _ := os.Getwd()
 	return cwd
@@ -276,8 +286,9 @@ func (rt *Runtime) workspaceDir() string {
 
 func (rt *Runtime) skillRoots() []string {
 	var dirs []string
+	ws := rt.workspaceDir()
 	if rt != nil {
-		if roleDirs := role.RoleSkillDirs(rt.ConfigPath, rt.activeRoleName()); len(roleDirs) > 0 {
+		if roleDirs := role.SkillDirsFor(rt.ConfigPath, rt.activeRoleName(), ws); len(roleDirs) > 0 {
 			dirs = append(dirs, roleDirs...)
 		}
 	}
@@ -285,7 +296,7 @@ func (rt *Runtime) skillRoots() []string {
 	if rt != nil {
 		cfgPath = rt.ConfigPath
 	}
-	dirs = append(dirs, skills.SkillSearchDirs(cfgPath)...)
+	dirs = append(dirs, skills.SearchDirsFor(cfgPath, ws)...)
 	return dirs
 }
 

@@ -119,6 +119,11 @@ func SaveSessionGoal(root, id string, goal *appdto.GoalState) error {
 	return cachedSaveSessionGoal(root, id, goal)
 }
 
+// SaveSessionWorkspace updates only the Workspace field of the session, keeping the message history.
+func SaveSessionWorkspace(root, id, workspace string) error {
+	return cachedSaveSessionWorkspace(root, id, workspace)
+}
+
 // SessionExists reports whether a session file exists.
 func SessionExists(root, id string) bool {
 	path, err := sessionFilePath(root, id)

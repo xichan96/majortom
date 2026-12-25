@@ -251,8 +251,8 @@ func welcomeMessageFor(rt *agent.Runtime, mode string) chatMessage {
 // welcomeLocation returns the current path shown in the welcome area (including the git branch).
 func welcomeLocationFor(rt *agent.Runtime) string {
 	cwd := ""
-	if rt != nil && rt.Toolbox != nil {
-		cwd = rt.Toolbox.Workspace
+	if rt != nil {
+		cwd = rt.WorkspaceDir()
 	}
 	if cwd == "" {
 		cwd, _ = os.Getwd()
@@ -321,10 +321,7 @@ func (m *model) loaderSpinner(working bool) string {
 }
 
 func (m *model) inputAreaView() string {
-	cwd := ""
-	if m.rt.Toolbox != nil {
-		cwd = m.rt.Toolbox.Workspace
-	}
+	cwd := m.rt.WorkspaceDir()
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}

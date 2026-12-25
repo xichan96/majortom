@@ -159,7 +159,7 @@ func (rt *Runtime) TrustCommand(rest string) string {
 
 // RefreshRoles rediscovers roles and keeps the active role prompt in sync.
 func (rt *Runtime) RefreshRoles() []role.Role {
-	discovered := role.DiscoverRoles(rt.ConfigPath)
+	discovered := role.DiscoverRolesFor(rt.ConfigPath, rt.workspaceDir())
 
 	rt.mu.Lock()
 	rt.Roles = discovered
@@ -191,7 +191,7 @@ func (rt *Runtime) SetRole(name string) error {
 	roles := rt.Roles
 	rt.mu.Unlock()
 	if len(roles) == 0 {
-		discovered := role.DiscoverRoles(rt.ConfigPath)
+		discovered := role.DiscoverRolesFor(rt.ConfigPath, rt.workspaceDir())
 		rt.mu.Lock()
 		if len(rt.Roles) == 0 {
 			rt.Roles = discovered
@@ -253,7 +253,7 @@ func (rt *Runtime) ActiveRoleInfo() (role.Role, bool) {
 	if len(roles) == 0 {
 		// Discover outside the lock; concurrent tool calls all reach here on a
 		// cold runtime, and only the first result is kept.
-		discovered := role.DiscoverRoles(rt.ConfigPath)
+		discovered := role.DiscoverRolesFor(rt.ConfigPath, rt.workspaceDir())
 		rt.mu.Lock()
 		if len(rt.Roles) == 0 {
 			rt.Roles = discovered

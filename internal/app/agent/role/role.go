@@ -31,6 +31,13 @@ type Role struct {
 // → ./.majortom/agents → ./.majortom/roles → ./.claude/agents → ./.claude/roles
 // → ~/.claude/agents → ~/.claude/roles。
 func RoleSearchDirs(configPath string) []string {
+	cwd, _ := os.Getwd()
+	return SearchDirsFor(configPath, cwd)
+}
+
+// SearchDirsFor 是带显式项目目录的 RoleSearchDirs：运行时传入自己的工作目录，
+// 这样 /cd 切换目录后项目级角色目录会跟着变化，而不是跟随进程 cwd。
+func SearchDirsFor(configPath, workspace string) []string {
 	var dirs []string
 	add := func(d string) {
 		d = strings.TrimSpace(d)
@@ -63,17 +70,28 @@ func RoleSearchDirs(configPath string) []string {
 	add(filepath.Join(cfgDir, "roles"))
 	add(filepath.Join(config.MajortomHome(), "agents"))
 	add(filepath.Join(config.MajortomHome(), "roles"))
-	if cwd, err := os.Getwd(); err == nil {
-		add(filepath.Join(cwd, ".majortom", "agents"))
-		add(filepath.Join(cwd, ".majortom", "roles"))
-		add(filepath.Join(cwd, ".claude", "agents"))
-		add(filepath.Join(cwd, ".claude", "roles"))
+	project := projectDir(workspace)
+	if project != "" {
+		add(filepath.Join(project, ".majortom", "agents"))
+		add(filepath.Join(project, ".majortom", "roles"))
+		add(filepath.Join(project, ".claude", "agents"))
+		add(filepath.Join(project, ".claude", "roles"))
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		add(filepath.Join(home, ".claude", "agents"))
 		add(filepath.Join(home, ".claude", "roles"))
 	}
 	return dirs
+}
+
+// projectDir resolves the project base directory: the explicit workspace when given,
+// otherwise the process cwd.
+func projectDir(workspace string) string {
+	if p := strings.TrimSpace(workspace); p != "" {
+		return p
+	}
+	cwd, _ := os.Getwd()
+	return cwd
 }
 
 // DefaultRolesDir 返回 majortom 角色目录（~/.majortom/agents）。
@@ -83,6 +101,12 @@ func DefaultRolesDir() string {
 
 // DiscoverRoles 从配置目录（~/.majortom/agents、~/.majortom/roles 等）发现角色。
 func DiscoverRoles(configPath string) []Role {
+	cwd, _ := os.Getwd()
+	return DiscoverRolesFor(configPath, cwd)
+}
+
+// DiscoverRolesFor 从配置目录与指定项目目录（.majortom/agents 等）发现角色。
+func DiscoverRolesFor(configPath, workspace string) []Role {
 	byName := map[string]Role{}
 	var order []string
 	addRole := func(r Role) {
@@ -93,45 +117,18 @@ func DiscoverRoles(configPath string) []Role {
 		byName[key] = r
 	}
 	// 自定义优先：先扫描到的目录覆盖后面的同名角色
-	for _, dir := range RoleSearchDirs(configPath) {
+	for _, dir := range SearchDirsFor(configPath, workspace) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
 		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 		for _, e := range entries {
-			var path, fallback string
-			roleDir := ""
-			if e.IsDir() {
-				for _, name := range []string{"ROLE.md", "role.md", "AGENT.md", "AGENT.markdown"} {
-					p := filepath.Join(dir, e.Name(), name)
-					if st, err := os.Stat(p); err == nil && !st.IsDir() {
-						path = p
-						break
-					}
-				}
-				fallback = e.Name()
-				roleDir = filepath.Join(dir, e.Name())
-			} else if strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
-				path = filepath.Join(dir, e.Name())
-				fallback = strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
-			}
-			if path == "" {
-				continue
-			}
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				continue
-			}
-			r, ok := parseRole(string(raw), fallback)
+			r, ok := roleFromEntry(dir, e)
 			if !ok {
 				continue
 			}
-			r.Path = path
-			r.Dir = roleDir
-			r.Builtin = false
-			key := strings.ToLower(r.Name)
-			if _, exists := byName[key]; exists {
+			if _, exists := byName[strings.ToLower(r.Name)]; exists {
 				continue // 高优先级目录已经定义同名角色
 			}
 			addRole(r)
@@ -143,6 +140,43 @@ func DiscoverRoles(configPath string) []Role {
 	}
 	sortRoles(roles)
 	return roles
+}
+
+// roleFromEntry 从目录项解析一个角色：目录型角色读取 ROLE.md / role.md / AGENT.md，
+// 单文件角色读取 <name>.md。
+func roleFromEntry(dir string, e os.DirEntry) (Role, bool) {
+	var path, fallback, roleDir string
+	if e.IsDir() {
+		for _, name := range []string{"ROLE.md", "role.md", "AGENT.md", "AGENT.markdown"} {
+			p := filepath.Join(dir, e.Name(), name)
+			if st, err := os.Stat(p); err == nil && !st.IsDir() {
+				path = p
+				break
+			}
+		}
+		fallback = e.Name()
+		roleDir = filepath.Join(dir, e.Name())
+	} else if strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
+		path = filepath.Join(dir, e.Name())
+		fallback = strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+	}
+	if path == "" {
+		return Role{}, false
+	}
+	// path is built from a role search directory and one directory entry name: the caller
+	// already decided which directories are role roots.
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: see comment above
+	if err != nil {
+		return Role{}, false
+	}
+	r, ok := parseRole(string(raw), fallback)
+	if !ok {
+		return Role{}, false
+	}
+	r.Path = path
+	r.Dir = roleDir
+	r.Builtin = false
+	return r, true
 }
 
 func sortRoles(roles []Role) {
@@ -278,12 +312,18 @@ func InvalidRoleError(err error) bool {
 
 // RoleSkillDirs 返回当前角色专属技能目录（<roles-dir>/<role>/skills）。
 func RoleSkillDirs(configPath, roleName string) []string {
+	cwd, _ := os.Getwd()
+	return SkillDirsFor(configPath, roleName, cwd)
+}
+
+// SkillDirsFor 是带显式项目目录的 RoleSkillDirs，使角色专属技能目录跟随运行时工作目录。
+func SkillDirsFor(configPath, roleName, workspace string) []string {
 	if strings.TrimSpace(roleName) == "" {
 		return nil
 	}
 	var out []string
 	seen := map[string]bool{}
-	for _, base := range RoleSearchDirs(configPath) {
+	for _, base := range SearchDirsFor(configPath, workspace) {
 		for _, cand := range []string{
 			filepath.Join(base, roleName, "skills"),
 			filepath.Join(base, roleName, "Skills"),

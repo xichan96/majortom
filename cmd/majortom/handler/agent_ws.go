@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -124,7 +123,7 @@ func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
 	for _, r := range rt.Roles {
 		roles = append(roles, map[string]string{"name": r.Name, "description": r.Description})
 	}
-	cwd, _ := os.Getwd()
+	cwd := rt.WorkspaceDir()
 	pt, ct, ctxTokens, ctxWindow := 0, 0, 0, rt.ContextWindow()
 	costUSD := 0.0
 	if rt.Agent != nil {

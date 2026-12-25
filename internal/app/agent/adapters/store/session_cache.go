@@ -214,6 +214,22 @@ func cachedSaveSessionGoal(root, id string, goal *appdto.GoalState) error {
 	return nil
 }
 
+func cachedSaveSessionWorkspace(root, id, workspace string) error {
+	entry, err := cacheEntryFor(root, id)
+	if err != nil {
+		return err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		entry.data = SessionData{ID: id, Messages: []Msg{}}
+		entry.loaded = true
+	}
+	entry.data.Workspace = workspace
+	entry.markDirtyLocked()
+	return nil
+}
+
 // cachedNewSessionFile creates and registers an empty session file.
 // The id is second-granular, so concurrent creators (parallel POST /api/sessions, parallel WS
 // handshakes without session_id) must be serialized or they would pick the same id.

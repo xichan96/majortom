@@ -88,6 +88,23 @@ Skills can also be placed in `~/.majortom/skills`, `~/.claude/skills`, `./.claud
 Running `/init` in the interactive UI makes the agent analyze the current repository and generate/update the
 project rules file `.mjt/AGENTS.md` (root `AGENTS.md` is still read when present). Project rules are loaded only after `/trust on`; `/rules` shows what was loaded.
 
+## Working directory
+
+The agent starts in the process working directory (the directory you launched it from), which is what the
+`Bash` tool runs in and what relative `Read` / `Write` / `Edit` / `Glob` / `Grep` paths resolve against.
+
+Switch it without restarting:
+
+- Web console: click the directory chip (📁) on the left of the composer bar, type a path or pick the parent /
+  a recently used directory.
+- TUI / web / plain REPL: `/cd <dir>` (no argument shows the current directory; `/cwd` is an alias).
+
+A relative path resolves against the current directory and `~` expands to your home directory; the directory must
+already exist. Switching refreshes everything that depends on the directory — project rules (`/rules`), project
+skills and roles, the workspace permission override, hooks — and MCP servers are reconnected on the next launch.
+The choice is stored on the session (`workspace` in `sessions/<id>.json`), so reconnecting or resuming that
+session restores the same directory; a directory that no longer exists falls back to the launch directory.
+
 ## Repository layout
 
 ```

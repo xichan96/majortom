@@ -42,11 +42,13 @@ type Usage struct {
 
 // SessionData is the session history persisted to sessions/<id>.json.
 type SessionData struct {
-	ID       string            `json:"id"`
-	Updated  string            `json:"updated"`
-	Summary  string            `json:"summary,omitempty"`
-	Messages []Msg             `json:"messages"`
-	Goal     *appdto.GoalState `json:"goal,omitempty"`
+	ID      string `json:"id"`
+	Updated string `json:"updated"`
+	Summary string `json:"summary,omitempty"`
+	// Workspace is the session-level working directory chosen via /cd; empty means the host default.
+	Workspace string            `json:"workspace,omitempty"`
+	Messages  []Msg             `json:"messages"`
+	Goal      *appdto.GoalState `json:"goal,omitempty"`
 }
 
 // SessionMeta is the summary information of a session list entry.

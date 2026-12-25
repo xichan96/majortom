@@ -38,6 +38,7 @@ func (m *model) handleLocalCommand(text string) (bool, tea.Cmd) { //nolint:gocog
   /rules                   View loaded global/project rules
   /init                    Analyze project and create/update rules (.mjt/AGENTS.md)
   /trust [status|on|off]   Trust/untrust current project rules
+  /cd [dir]                Show or switch the working directory
   /theme [tokyo|amber|light] View or switch theme
 
 Shell mode:
@@ -226,6 +227,23 @@ Keys:
 		m.messages = append(m.messages, chatMessage{Role: "system", Content: "Theme switched: " + styles.ThemeName()})
 		m.printed = 0
 		m.pendingClear = true
+		return true, nil
+	case "cd", "cwd":
+		if strings.TrimSpace(rest) == "" {
+			m.messages = append(m.messages, chatMessage{Role: "system", Content: "Working directory: " + m.rt.WorkspaceDir() + "\nUsage: /cd <dir> (relative paths resolve against the current directory)"})
+			return true, nil
+		}
+		if m.running {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: "A task is running; cannot switch the working directory"})
+			return true, nil
+		}
+		abs, err := m.rt.SetWorkspace(rest)
+		if err != nil {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
+			return true, nil
+		}
+		m.syncSuggestions()
+		m.messages = append(m.messages, chatMessage{Role: "system", Content: "Working directory switched to: " + abs})
 		return true, nil
 	case "mode":
 		if m.rt.Policy == nil {
