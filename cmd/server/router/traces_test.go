@@ -13,7 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/xichan96/majortom/cmd/majortom/router"
+	"github.com/xichan96/majortom/cmd/server/router"
 	"github.com/xichan96/majortom/internal/app/agent"
 	"github.com/xichan96/majortom/internal/di"
 )

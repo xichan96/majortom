@@ -15,7 +15,7 @@ tree with hard boundaries between layers.
 ```bash
 git clone https://github.com/xichan96/majortom.git
 cd majortom
-go build -o bin/majortom ./cmd/majortom
+go build -o bin/majortom ./cmd/server
 ```
 
 `frontend/dist` is committed and embedded into the binary via `go:embed`; the

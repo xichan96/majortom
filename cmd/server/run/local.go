@@ -3,6 +3,7 @@ package run
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,91 +35,8 @@ type Options struct {
 // InteractiveRunner starts the interactive UI (such as the TUI).
 type InteractiveRunner func(ctx context.Context, rt *agent.Runtime) error
 
-const opsUsage = `majortom - a local-first agent (CLI / TUI / Web)
-
-Usage:
-  majortom [options] [one-shot task]
-  majortom init [--force]                   write a sample config to ~/.majortom/config.toml
-  majortom config                           show the effective config (key masked)
-  majortom notes [kind]                     list locally stored operational notes
-  majortom trace [--turns N] [--session ID] show the tool-chain profile (latest 5 turns by default)
-  majortom serve [--listen :8787]           start the web service
-  majortom tui [--server URL] [--session ID] start the remote TUI client
-
-Options:
-  --provider openai|anthropic   model API (default from config, openai)
-  --base-url URL                endpoint URL (defaults to the official OpenAI/Anthropic URL)
-  --model NAME                  model name (required: config / --model / MAJORTOM_MODEL)
-  --max-steps N                 max model-call steps per turn (default 0 = unlimited)
-  --approval-mode MODE          approval mode: manual (default) or auto (allow+prompt run automatically, forbidden is denied)
-  --config FILE                 config file (default ~/.majortom/config.toml)
-  --data-dir DIR                data directory (default ~/.majortom)
-  --yes                         auto-approve all mutating operations (use with care)
-  --plain                       disable the TUI, use plain-text interactive mode
-  -h, --help                    show help
-  --version                     show version
-
-Environment variables:
-  MAJORTOM_PROVIDER / MAJORTOM_BASE_URL / MAJORTOM_API_KEY / MAJORTOM_MODEL
-  MAJORTOM_CONFIG / MAJORTOM_DATA_DIR / MAJORTOM_HOME / MAJORTOM_LISTEN / MAJORTOM_SERVER
-  MAJORTOM_SKILLS / MAJORTOM_ROLES / MAJORTOM_APPROVAL_MODE / MAJORTOM_APPROVAL_RULES
-  MAJORTOM_TELEMETRY=off disables tool-chain tracing; MAJORTOM_TRUST_PROJECT=1 trusts the current project
-  when MAJORTOM_API_KEY is unset it falls back to OPENAI_API_KEY or ANTHROPIC_API_KEY
-
-Interactive commands (both TUI and --plain):
-  /help                   show help
-  @<role> [task]          switch role (roles live in ~/.majortom/agents/<name>.md)
-  /roles                  list available roles
-  /role [role]            show or switch the current role
-  /skills                 list available skills (/<skill> <task> to invoke, or /skill <name> <task>)
-  /model [model]          show or switch the current model (also /model <provider> <model>)
-  /provider [name] [model] show or switch the API provider (openai / anthropic)
-  /tools                  list available tools
-  /policy                 show the approval policy and rules
-  /mode [manual|auto]     show or switch the approval mode (auto runs allow/prompt automatically)
-  /mouse [on|off]         toggle mouse capture (wheel scrolling; off restores native drag-select copy)
-  /config                 show the current config (key masked)
-  /usage                  show cumulative token usage
-  /resume [index|session id] list or resume previous sessions
-  /copy                   copy the last assistant reply to the clipboard
-  /init                   analyze the project and generate/update project rules (.mjt/AGENTS.md)
-  /cd [dir]               show or switch the working directory (relative paths resolve against it)
-  /clear                  clear the current conversation context (notes are untouched)
-  /notes                  list stored operational notes
-  /trace                  show the previous turn's tool-chain profile (latency/concurrency/approval/storage)
-  /exit                   quit
-
-Skill directories (in priority order):
-  $MAJORTOM_SKILLS → ./.majortom/skills → ./.claude/skills
-  → ~/.majortom/skills → <configDir>/skills → ~/.claude/skills → skills/ next to the executable
-  Each skill is a directory <name>/SKILL.md (may ship references/, scripts/, assets/ read by skill_read)
-  Single-file skills: <dir>/<name>.md
-
-Approval policy (allow/prompt/forbidden + AST evaluation + rule data):
-  Custom rule files default to ~/.majortom/approval.yaml (or $MAJORTOM_APPROVAL_RULES);
-  a rule with the same id overrides the built-in one; modes via --approval-mode / MAJORTOM_APPROVAL_MODE.
-
-Role directories (in priority order; the same name overrides the built-in role):
-  $MAJORTOM_ROLES → <configDir>/roles
-  → ~/.majortom/agents → ~/.majortom/roles
-  → ./.majortom/agents → ./.majortom/roles → ./.claude/agents → ./.claude/roles
-  → ~/.claude/agents → ~/.claude/roles
-  A custom role is <name>.md (frontmatter: name/description/model, body is the system prompt)
-  Role config: ~/.majortom/agents/<name>.md (or ./.majortom/agents, .claude/agents)
-
-majortom home (default ~/.majortom, override with MAJORTOM_HOME):
-  config.toml   config file
-  AGENTS.md     global rules (rules/*.md is also supported)
-  skills/       user skills
-  agents/       custom roles
-  rules/        extra global rules
-  hooks/        hook scripts
-  hosts/        host profiles (role, services, paths, known pitfalls)
-  runbooks/     reusable runbooks (steps, verification, rollback)
-  incidents/    incident records (symptom, root cause, handling, outcome)
-  corrections/  user correction records
-  sessions/     session logs
-`
+//go:embed ops_usage.txt
+var opsUsage string
 
 type flags struct {
 	config       string

@@ -12,7 +12,7 @@ import (
 )
 
 // saveHeader 写在每次保存的 config.toml 顶部。
-const saveHeader = "# majortom 配置（设置界面 / majortom init 写入；手工编辑同样生效）\n"
+const saveHeader = "# majortom configuration (written by the settings UI / majortom init; manual edits take effect too)\n"
 
 // LoadFileConfigForSave returns the base config for a settings save: the config.toml content,
 // or — when the file does not exist yet — the effective runtime config (so a save from a fresh
@@ -26,7 +26,7 @@ func LoadFileConfigForSave(path string, effective Config) (Config, error) {
 	if _, err := os.Stat(path); err == nil {
 		return LoadFileConfig(path)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return Config{}, fmt.Errorf("读取配置文件 %s 失败: %w", path, err)
+		return Config{}, fmt.Errorf("failed to read config file %s: %w", path, err)
 	}
 	seed := effective
 	if v := strings.TrimSpace(os.Getenv("MAJORTOM_API_KEY")); v != "" && v == seed.APIKey {
@@ -58,35 +58,35 @@ func RenderTOML(cfg Config) (string, error) {
 func SaveConfig(path string, cfg Config) error {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return errors.New("配置文件路径为空")
+		return errors.New("config file path is empty")
 	}
 	content, err := RenderTOML(cfg)
 	if err != nil {
-		return fmt.Errorf("编码配置失败: %w", err)
+		return fmt.Errorf("failed to encode config: %w", err)
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("创建配置目录 %s 失败: %w", dir, err)
+		return fmt.Errorf("failed to create config directory %s: %w", dir, err)
 	}
 	tmp, err := os.CreateTemp(dir, ".config-*.toml.tmp")
 	if err != nil {
-		return fmt.Errorf("写入配置失败: %w", err)
+		return fmt.Errorf("failed to write config: %w", err)
 	}
 	tmpName := tmp.Name()
 	defer func() { _ = os.Remove(tmpName) }()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("设置配置权限失败: %w", err)
+		return fmt.Errorf("failed to set config permissions: %w", err)
 	}
 	if _, err := tmp.WriteString(content); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("写入配置失败: %w", err)
+		return fmt.Errorf("failed to write config: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("写入配置失败: %w", err)
+		return fmt.Errorf("failed to write config: %w", err)
 	}
 	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("替换配置文件失败: %w", err)
+		return fmt.Errorf("failed to replace config file: %w", err)
 	}
 	return nil
 }

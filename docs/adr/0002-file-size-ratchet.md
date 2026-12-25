@@ -14,7 +14,7 @@ are over the 800-line limit the gate enforces:
 1182 tui/render.go
 1011 tui/remote.go
  930 internal/app/agent/telemetry/telemetry.go
- 763 cmd/majortom/run/local.go
+ 763 cmd/server/run/local.go
  704 internal/app/agent/core/agent.go
 ```
 

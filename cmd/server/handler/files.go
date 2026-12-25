@@ -2,7 +2,9 @@ package handler
 
 import (
 	"errors"
+	"mime"
 	"net/http"
+	"path/filepath"
 
 	"github.com/gin-gonic/gin"
 
@@ -37,7 +39,7 @@ func (h *Handler) ReadFileAPI(c *gin.Context) {
 	root := c.DefaultQuery("root", "home")
 	path := c.Query("path")
 	if path == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少 path 参数"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing path parameter"})
 		return
 	}
 	content, err := h.fileManager().Read(root, path)
@@ -46,6 +48,28 @@ func (h *Handler) ReadFileAPI(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, content)
+}
+
+// RawFileAPI serves GET /api/files/raw?root=&path=: the raw bytes of one file, for previews
+// that cannot go through the JSON read endpoint (images and other binary content).
+func (h *Handler) RawFileAPI(c *gin.Context) {
+	root := c.DefaultQuery("root", "home")
+	path := c.Query("path")
+	if path == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing path parameter"})
+		return
+	}
+	raw, name, err := h.fileManager().Raw(root, path)
+	if err != nil {
+		c.JSON(fileStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+	c.Header("Content-Type", mime.TypeByExtension(filepath.Ext(name)))
+	if c.Writer.Header().Get("Content-Type") == "" {
+		c.Header("Content-Type", "application/octet-stream")
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, c.Writer.Header().Get("Content-Type"), raw)
 }
 
 // fileStatus maps the file adapter's sentinel errors onto HTTP status codes.

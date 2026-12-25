@@ -24,7 +24,7 @@ func (h *Handler) GetSettingsAPI(c *gin.Context) {
 func (h *Handler) PutSettingsAPI(c *gin.Context) {
 	var up appdto.SettingsUpdate
 	if err := c.ShouldBindJSON(&up); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体不是有效的设置 JSON: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "request body is not valid settings JSON: " + err.Error()})
 		return
 	}
 	res, err := h.rt.SaveSettings(up)
@@ -40,7 +40,7 @@ func (h *Handler) PutSettingsAPI(c *gin.Context) {
 func (h *Handler) TestConnectionAPI(c *gin.Context) {
 	var req appdto.ConnectionTestRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体不是有效的 JSON: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "request body is not valid JSON: " + err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, h.rt.TestConnection(req))
@@ -50,7 +50,7 @@ func (h *Handler) TestConnectionAPI(c *gin.Context) {
 func (h *Handler) SaveRoleAPI(c *gin.Context) {
 	var draft appdto.RoleDraft
 	if err := c.ShouldBindJSON(&draft); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体不是有效的角色 JSON: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "request body is not valid role JSON: " + err.Error()})
 		return
 	}
 	path, err := h.rt.SaveRole(draft)
@@ -82,13 +82,13 @@ func (h *Handler) UploadSkillAPI(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSkillUploadBytes)
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少上传文件（表单字段 file）: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing upload file (form field file): " + err.Error()})
 		return
 	}
 	defer file.Close()
 	data, err := io.ReadAll(file)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "读取上传文件失败: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "failed to read uploaded file: " + err.Error()})
 		return
 	}
 	installed, err := h.rt.InstallSkill(data, header.Filename, c.PostForm("target"))

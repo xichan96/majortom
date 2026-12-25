@@ -22,14 +22,14 @@ func GlobalRulesPath() string {
 func SaveGlobalRules(content string) error {
 	path := GlobalRulesPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("创建全局规则目录失败: %w", err)
+		return fmt.Errorf("failed to create global rules directory: %w", err)
 	}
 	text := strings.TrimRight(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	if text != "" {
 		text += "\n"
 	}
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		return fmt.Errorf("写入全局规则失败: %w", err)
+		return fmt.Errorf("failed to write global rules: %w", err)
 	}
 	return nil
 }

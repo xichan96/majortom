@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"strings"
 
@@ -11,12 +12,8 @@ import (
 // commandFunc implements one slash command, returning the text to show the user.
 type commandFunc func(rt *agent.Runtime, rest string) string
 
-const helpText = `Commands: /help /skills /roles /role <name> /mode [manual|auto] /permission [profile] /model [model] /provider [name] [model] /reasoning [level] /config /usage /trace /notes /compact /plan /agents /clear /resume /rules /init /trust /cd [dir] /theme /exit
-Type @<role> <task> to switch roles; /<skill> <task> to invoke a skill.
-/init analyzes the current project and generates/updates the project rules (.mjt/AGENTS.md).
-/cd [dir] switches the working directory (no argument shows the current one; relative paths resolve against it).
-TUI extras: /model opens a searchable model picker, /theme tokyo|amber|light, interactive search in /resume, ? for shortcuts, ctrl+o to expand tool output.`
-
+//go:embed help_text.txt
+var helpText string
 var commandHandlers = map[string]commandFunc{
 	"help":       cmdHelp,
 	"clear":      cmdClear,

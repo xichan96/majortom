@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/xichan96/majortom/cmd/majortom/run"
+	"github.com/xichan96/majortom/cmd/server/run"
 )
 
 func main() {

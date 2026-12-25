@@ -4,8 +4,8 @@ package router
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/xichan96/majortom/cmd/majortom/handler"
-	"github.com/xichan96/majortom/cmd/majortom/middleware"
+	"github.com/xichan96/majortom/cmd/server/handler"
+	"github.com/xichan96/majortom/cmd/server/middleware"
 	"github.com/xichan96/majortom/internal/app/agent"
 )
 
@@ -60,6 +60,7 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			files.GET("/roots", h.FileRootsAPI)
 			files.GET("/list", h.ListFilesAPI)
 			files.GET("/read", h.ReadFileAPI)
+			files.GET("/raw", h.RawFileAPI)
 		}
 	}
 	// Keep the legacy WS path working.

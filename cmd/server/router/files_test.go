@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/xichan96/majortom/cmd/majortom/router"
+	"github.com/xichan96/majortom/cmd/server/router"
 	"github.com/xichan96/majortom/internal/app/agent"
 	"github.com/xichan96/majortom/internal/appdto"
 	"github.com/xichan96/majortom/internal/di"
@@ -150,6 +150,10 @@ func TestFilesAbsRoot(t *testing.T) {
 	if len(listing.Entries) != 1 || listing.Entries[0].Name != "SKILL.md" {
 		t.Fatalf("unexpected abs entries: %+v", listing.Entries)
 	}
+	// abs 条目的 path 必须是绝对路径，前端会直接拿它当下一层的 dir/path。
+	if want := filepath.Join(dir, "SKILL.md"); listing.Entries[0].Path != want {
+		t.Fatalf("abs entry path = %q, want %q", listing.Entries[0].Path, want)
+	}
 
 	readURL := srv.URL + "/api/files/read?root=abs&path=" + url.QueryEscape(filepath.Join(dir, "SKILL.md"))
 	res2, err := http.Get(readURL)
@@ -166,6 +170,47 @@ func TestFilesAbsRoot(t *testing.T) {
 	}
 	if content.Name != "SKILL.md" || content.Content != "# skill" {
 		t.Fatalf("unexpected abs content: %+v", content)
+	}
+
+	// 技能详情页只持有 SKILL.md 文件路径，list 应回退到父目录而不是 400。
+	fileList, err := http.Get(srv.URL + "/api/files/list?root=abs&dir=" + url.QueryEscape(filepath.Join(dir, "SKILL.md")))
+	if err != nil {
+		t.Fatalf("GET abs list(file): %v", err)
+	}
+	defer fileList.Body.Close()
+	if fileList.StatusCode != http.StatusOK {
+		t.Fatalf("abs list(file) status = %d, want 200", fileList.StatusCode)
+	}
+	var fileListing appdto.FileListing
+	if err := json.NewDecoder(fileList.Body).Decode(&fileListing); err != nil {
+		t.Fatalf("decode abs file listing: %v", err)
+	}
+	if len(fileListing.Entries) != 1 || fileListing.Entries[0].Name != "SKILL.md" {
+		t.Fatalf("unexpected abs file entries: %+v", fileListing.Entries)
+	}
+
+	// 展开子目录：把列表返回的 path 原样传回 dir，必须能列出内容。
+	sub := filepath.Join(dir, "docs")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "a.md"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	subRes, err := http.Get(srv.URL + "/api/files/list?root=abs&dir=" + url.QueryEscape(sub))
+	if err != nil {
+		t.Fatalf("GET abs sub list: %v", err)
+	}
+	defer subRes.Body.Close()
+	if subRes.StatusCode != http.StatusOK {
+		t.Fatalf("abs sub list status = %d, want 200", subRes.StatusCode)
+	}
+	var subListing appdto.FileListing
+	if err := json.NewDecoder(subRes.Body).Decode(&subListing); err != nil {
+		t.Fatalf("decode abs sub listing: %v", err)
+	}
+	if len(subListing.Entries) != 1 || subListing.Entries[0].Name != "a.md" {
+		t.Fatalf("unexpected abs sub entries: %+v", subListing.Entries)
 	}
 
 	// A relative path must not be accepted as an abs root.

@@ -57,7 +57,7 @@ func (h *Handler) RenameSessionAPI(c *gin.Context) {
 		Title string `json:"title"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体不是有效的 JSON: " + err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "request body is not valid JSON: " + err.Error()})
 		return
 	}
 	id := c.Param("id")

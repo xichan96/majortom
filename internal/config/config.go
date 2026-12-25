@@ -150,10 +150,10 @@ func LoadFileConfig(path string) (Config, error) {
 	}
 	if _, err := os.Stat(path); err == nil {
 		if _, err := toml.DecodeFile(path, &cfg); err != nil {
-			return cfg, fmt.Errorf("解析配置文件 %s 失败: %w", path, err)
+			return cfg, fmt.Errorf("failed to parse config file %s: %w", path, err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return cfg, fmt.Errorf("读取配置文件 %s 失败: %w", path, err)
+		return cfg, fmt.Errorf("failed to read config file %s: %w", path, err)
 	}
 	return cfg, nil
 }
@@ -280,53 +280,53 @@ func normalizeProvider(cfg *Config) {
 }
 
 func SampleConfig() string {
-	return `# majortom 配置（默认路径 ~/.majortom/config.toml，权限建议 0600）
+	return `# majortom configuration (default path ~/.majortom/config.toml, mode 0600 recommended)
 #
-# provider: "openai" 表示 OpenAI 兼容接口（OpenAI/DeepSeek/中转网关/Ollama 等）；
-#           "anthropic" 表示 Anthropic Messages API。
+# provider: "openai" means an OpenAI-compatible API (OpenAI/DeepSeek/gateways/Ollama, etc.);
+#           "anthropic" means the Anthropic Messages API.
 provider = "openai"
 base_url = "https://api.openai.com/v1"
 model = "gpt-4o-mini"
-# 不要把真实 key 提交到版本库；也可以留空，改用环境变量：
-#   MAJORTOM_API_KEY 或 OPENAI_API_KEY / ANTHROPIC_API_KEY
+# Do not commit a real key to version control; you can also leave it empty and use env vars:
+#   MAJORTOM_API_KEY or OPENAI_API_KEY / ANTHROPIC_API_KEY
 api_key = ""
-# 单轮对话最多模型调用步数（0 = 不限制，默认）
+# Maximum model steps per turn (0 = unlimited, default)
 max_steps = 0
-# 审批模式: manual（默认，prompt 询问用户）或 auto（prompt 一律拒绝，适合无人值守）
+# Approval mode: manual (default, prompt asks the user) or auto (prompt always denies, for unattended runs)
 # approval_mode = "manual"
-# 自定义审批规则文件（YAML/JSON，同 id 覆盖内置规则；也可用 MAJORTOM_APPROVAL_RULES）
+# Custom approval rules file (YAML/JSON, same id overrides built-in rules; or use MAJORTOM_APPROVAL_RULES)
 # approval_rules = "~/.majortom/approval.yaml"
-# 运维经验与会话目录（hosts/ runbooks/ incidents/ corrections/ sessions/）
+# Ops knowledge and session directory (hosts/ runbooks/ incidents/ corrections/ sessions/)
 # data_dir = "~/.majortom"
-# 对话记忆自动合并/压缩：默认开启。上下文占用达到 compact_ratio * context_window 时
-# 自动把历史中段压缩为摘要（保留开头锚点与最近对话），避免长任务顶满上下文。
+# Automatic conversation compaction: enabled by default. When context usage reaches compact_ratio * context_window
+# the middle of the history is summarized (keeping the opening anchor and recent turns) so long tasks do not fill the context.
 auto_compact = true
 compact_ratio = 0.75
-# 历史消息条数窗口与兜底阈值
+# History message window and fallback thresholds
 # memory_window = 100
 # compress_threshold = 0
-# 单次回复最大输出 token（含推理模型的思考过程）；留空或 0 使用模型元数据默认值。
-# 推理模型在思考上可能耗尽输出预算并返回空正文，遇到时可调大此值（如 16384/32768）。
+# Max output tokens per reply (including reasoning tokens); empty or 0 uses the model metadata default.
+# Reasoning models may spend the whole output budget on thinking and return an empty body; raise this (e.g. 16384/32768).
 # max_tokens = 16384
 # reserve_tokens = 16384
-# 推理强度（可选 off/low/medium/high/xhigh，不同模型支持不同）
-# off 会向服务端显式发送 thinking disabled；推理模型网关在省略该字段时
-# 默认开启超长隐藏思考，耗时可能相差数倍，建议按需显式设为 off。
+# Reasoning effort (off/low/medium/high/xhigh; support varies by model)
+# off explicitly sends thinking disabled to the server; when this field is omitted, reasoning gateways
+# enable long hidden thinking by default, which can be several times slower; set off explicitly when needed.
 # reasoning_effort = ""
-# 信任当前项目并加载项目级 .mjt/AGENTS.md / .majortom/rules（也可在 TUI 里 /trust on）
+# Trust the current project and load project-level .mjt/AGENTS.md / .majortom/rules (or /trust on in the TUI)
 # trust_project = false
-# 权限画像（可选 readonly/ask/auto/full；留空跟随 approval_mode）
+# Permission profile (readonly/ask/auto/full; empty follows approval_mode)
 # permission_profile = ""
-# 按角色/工作区覆盖权限画像
+# Override permission profile per role / workspace
 # [role_permissions]
 # ops = "ask"
 # [workspace_permissions]
 # "/srv/prod" = "readonly"
-# 审计日志（默认 <data_dir>/audit.jsonl；设为 "off" 关闭）
+# Audit log (default <data_dir>/audit.jsonl; set to "off" to disable)
 # audit_log = ""
-# 工具调用链埋点（默认开启，写入 <data_dir>/traces/toolchain.jsonl；"off" 关闭）
+# Tool-chain telemetry (enabled by default, writes <data_dir>/traces/toolchain.jsonl; "off" disables it)
 # telemetry = "on"
-# 生命周期 Hook 示例：
+# Lifecycle hook example:
 # [[hooks]]
 # name = "guard-rm"
 # event = "before_tool"

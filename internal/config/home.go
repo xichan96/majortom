@@ -1,6 +1,7 @@
 package config
 
 import (
+	_ "embed"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,11 +12,8 @@ import (
 // HomeDirName 是 majortom 在用户主目录下的目录名。
 const HomeDirName = ".majortom"
 
-const globalRulesTemplate = `# 全局规则
-
-在此写入对所有项目生效的指令与偏好。
-项目级规则放在项目根目录的 .mjt/AGENTS.md（可在交互界面执行 /init 生成）。
-`
+//go:embed global_rules_template.md
+var globalRulesTemplate string
 
 // MajortomHome 返回 majortom 主目录：MAJORTOM_HOME 环境变量优先，
 // 否则 ~/.majortom。目录结构：

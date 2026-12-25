@@ -9,9 +9,9 @@ Total: **45.3%** (CI floor **44%** — a regression gate, not a target).
 
 | Package | Coverage | Note |
 |---|---|---|
-| `cmd/majortom/middleware` | 77.1% | |
-| `cmd/majortom/router` | 74.4% | end-to-end REST + WS with a fake LLM |
-| `cmd/majortom/run` | 8.9% | flag parsing only; the TUI paths are not unit-tested |
+| `cmd/server/middleware` | 77.1% | |
+| `cmd/server/router` | 74.4% | end-to-end REST + WS with a fake LLM |
+| `cmd/server/run` | 8.9% | flag parsing only; the TUI paths are not unit-tested |
 | `internal/app/agent/adapters/audit` | 79.8% | |
 | `internal/app/agent/adapters/hooks` | 70.8% | |
 | `internal/app/agent/adapters/memory` | 37.2% | |
@@ -23,7 +23,7 @@ Total: **45.3%** (CI floor **44%** — a regression gate, not a target).
 | `internal/pkg/toolfmt` | 67.1% | |
 | `tui` | 48.1% | model/update covered, rendering paths are not |
 
-Packages with **no tests** (0.0%): `cmd/majortom`, `cmd/majortom/handler`,
+Packages with **no tests** (0.0%): `cmd/server`, `cmd/server/handler`,
 `internal/app/agent/adapters/{instructions,skills,workspace}`,
 `internal/app/agent/{role,tools,usage}`, `internal/appdto`,
 `internal/config`, `internal/di`, `internal/pkg/util`, `tui/styles`.
