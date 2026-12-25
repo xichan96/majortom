@@ -51,6 +51,27 @@ func TestFormatOutputQuestionAnswers(t *testing.T) {
 	}
 }
 
+func TestFormatOutputQuestionAnswersWrappedWithWarning(t *testing.T) {
+	raw := `{"ok":true,"result":{"ok":true,"answered":true,"answers":{"next_step":["yes"]},"questions":[{"id":"next_step","question":"是否提 PR"}]},"warning":"Warning: repeated command execution detected."}`
+	out := FormatText(raw)
+	want := "已回答:\n  next_step: yes\nWarning: repeated command execution detected."
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+	if strings.Contains(out, `"answered"`) || strings.Contains(out, `"questions"`) {
+		t.Fatalf("question result still looks like raw JSON:\n%s", out)
+	}
+}
+
+func TestFormatTextDeclinedAndAnswersOnly(t *testing.T) {
+	if got := FormatText(`{"declined":true}`); got != "未回答（已跳过）" {
+		t.Fatalf("declined = %q", got)
+	}
+	if got := FormatText(`{"answers":{"scope":["full"],"mode":["auto","ask"]}}`); got != "已回答:\n  mode: auto, ask\n  scope: full" {
+		t.Fatalf("answers-only = %q", got)
+	}
+}
+
 func TestFormatTextPlainTextUnchanged(t *testing.T) {
 	for _, raw := range []string{
 		"exit_code: 0\n--- stdout ---\nhello",

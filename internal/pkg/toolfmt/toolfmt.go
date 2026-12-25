@@ -128,15 +128,29 @@ func unwrapToolEnvelope(obj map[string]interface{}) (interface{}, bool) {
 func formatQuestionAnswer(obj map[string]interface{}) (string, bool) {
 	answeredRaw, hasAnswered := obj["answered"]
 	if !hasAnswered {
-		return "", false
+		// 用户拒绝回答时归一化的结果就是 {"declined": true}。
+		if declined, _ := obj["declined"].(bool); declined {
+			return "未回答（已跳过）", true
+		}
+		// {"result": {ok, answered, answers}, "warning": ...} 外层包装，
+		// 以及只保留 answers 的分片结果，同样按回答摘要展示。
+		if res, ok := obj["result"].(map[string]interface{}); ok {
+			if text, ok := formatQuestionAnswer(res); ok {
+				if w, _ := obj["warning"].(string); w != "" {
+					return text + "\n" + w, true
+				}
+				return text, true
+			}
+		}
+		if _, ok := obj["answers"]; !ok {
+			return "", false
+		}
+	} else if answered, _ := answeredRaw.(bool); !answered {
+		return "未回答（已跳过）", true
 	}
 	answers, ok := obj["answers"].(map[string]interface{})
 	if !ok {
 		return "", false
-	}
-	answered, _ := answeredRaw.(bool)
-	if !answered {
-		return "未回答（已跳过）", true
 	}
 	if len(answers) == 0 {
 		return "已回答（未选择）", true
