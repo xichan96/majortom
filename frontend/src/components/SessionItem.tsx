@@ -1,0 +1,172 @@
+import { useEffect, useRef, useState } from 'react'
+import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import type { SessionMeta } from '../types'
+
+/** 会话在列表里显示的名字：用户重命名过就用 Title，否则回退到首条用户消息派生的预览。 */
+export function sessionTitle(s: SessionMeta): string {
+  return (s.Title || '').trim() || s.Preview || '（无预览）'
+}
+
+function formatTime(s?: string): string {
+  if (!s) return ''
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) return s.slice(0, 10)
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+interface SessionItemProps {
+  s: SessionMeta
+  active: boolean
+  onOpen: (id: string) => void
+  onRename: (id: string, title: string) => void
+  onDelete: (id: string) => void
+}
+
+/** 侧边栏里的单条会话：整行点击打开，右侧「⋯」菜单里放重命名与删除（删除仍需二次确认）。 */
+export function SessionItem({ s, active, onOpen, onRename, onDelete }: SessionItemProps) {
+  const id = s.ID || ''
+  const [menuOpen, setMenuOpen] = useState(false)
+  // 列表是滚动容器，靠近底部时菜单向下会被裁掉，改为向上展开。
+  const [menuUp, setMenuUp] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const rootRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  // Esc 取消重命名时置位：随后的 blur 不能再把旧草稿提交上去。
+  const escapedRef = useRef(false)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setMenuOpen(false)
+        setConfirming(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setMenuOpen(false)
+      setConfirming(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [menuOpen])
+
+  useEffect(() => {
+    if (!editing) return
+    const el = inputRef.current
+    if (!el) return
+    el.focus()
+    el.select()
+  }, [editing])
+
+  const closeMenu = () => {
+    setMenuOpen(false)
+    setConfirming(false)
+  }
+
+  const toggleMenu = () => {
+    if (menuOpen) {
+      closeMenu()
+      return
+    }
+    const rect = rootRef.current?.getBoundingClientRect()
+    if (rect) {
+      const below = window.innerHeight - rect.bottom
+      setMenuUp(below < 110 && rect.top > below)
+    }
+    setConfirming(false)
+    setMenuOpen(true)
+  }
+
+  const startRename = () => {
+    escapedRef.current = false
+    setDraft(s.Title || s.Preview || '')
+    closeMenu()
+    setEditing(true)
+  }
+
+  const commitRename = () => {
+    if (escapedRef.current) {
+      escapedRef.current = false
+      setEditing(false)
+      return
+    }
+    setEditing(false)
+    const next = draft.trim()
+    const current = (s.Title || s.Preview || '').trim()
+    if (next === current) return
+    onRename(id, next)
+  }
+
+  return (
+    <div ref={rootRef} className={`session-item${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}`}>
+      {editing ? (
+        <input
+          ref={inputRef}
+          className="session-rename-input"
+          value={draft}
+          placeholder={s.Preview || '会话名称'}
+          aria-label="会话名称"
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commitRename}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); commitRename(); return }
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              escapedRef.current = true
+              e.currentTarget.blur()
+            }
+          }}
+        />
+      ) : (
+        <button type="button" className="session-open" onClick={() => onOpen(id)}>
+          <span className="s-preview">{sessionTitle(s)}</span>
+          <span className="s-meta"><span>{formatTime(s.Updated)}</span><span>{s.Turns || 0} 轮</span></span>
+        </button>
+      )}
+      <button
+        type="button"
+        className={`session-more${menuOpen ? ' open' : ''}`}
+        title="更多操作"
+        aria-label={`更多操作 ${sessionTitle(s)}`}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={toggleMenu}
+      >
+        <MoreHorizontal />
+      </button>
+      {menuOpen && (
+        <div className={`session-menu${menuUp ? ' up' : ''}`} role="menu">
+          <button type="button" role="menuitem" className="session-menu-item" onClick={startRename}>
+            <Pencil /> 重命名
+          </button>
+          {confirming ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="session-menu-item danger confirming"
+              onClick={() => { closeMenu(); onDelete(id) }}
+            >
+              确认删除
+            </button>
+          ) : (
+            <button
+              type="button"
+              role="menuitem"
+              className="session-menu-item danger"
+              onClick={() => setConfirming(true)}
+            >
+              <Trash2 /> 删除
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

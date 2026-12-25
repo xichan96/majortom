@@ -31,22 +31,34 @@ type sessionCacheEntry struct {
 var sessionCache = struct {
 	mu      sync.Mutex
 	entries map[string]*sessionCacheEntry
+	// deleted marks session paths removed by DeleteSession until NewSessionFile reuses the id, so
+	// a write-behind flush or a late turn write cannot resurrect a deleted session file.
+	deleted map[string]time.Time
 	started bool
-}{entries: map[string]*sessionCacheEntry{}}
+}{entries: map[string]*sessionCacheEntry{}, deleted: map[string]time.Time{}}
 
 // newSessionMu serializes session-id allocation in cachedNewSessionFile.
 var newSessionMu sync.Mutex
+
+func cacheKeyFor(path string) string {
+	key := path
+	if abs, absErr := filepath.Abs(path); absErr == nil {
+		key = abs
+	}
+	return key
+}
 
 func cacheEntryFor(root, id string) (*sessionCacheEntry, error) {
 	path, err := sessionFilePath(root, id)
 	if err != nil {
 		return nil, err
 	}
-	key := path
-	if abs, absErr := filepath.Abs(path); absErr == nil {
-		key = abs
-	}
+	key := cacheKeyFor(path)
 	sessionCache.mu.Lock()
+	if _, gone := sessionCache.deleted[key]; gone {
+		sessionCache.mu.Unlock()
+		return nil, fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+	}
 	entry := sessionCache.entries[key]
 	if entry == nil {
 		entry = &sessionCacheEntry{path: path, id: id, lastUsed: time.Now()}
@@ -70,14 +82,19 @@ func sessionCacheFlushLoop() {
 
 func flushDirtySessions() {
 	sessionCache.mu.Lock()
+	pruneDeletedLocked()
 	entries := make([]*sessionCacheEntry, 0, len(sessionCache.entries))
 	for _, e := range sessionCache.entries {
 		entries = append(entries, e)
 	}
+	deleted := make(map[string]struct{}, len(sessionCache.deleted))
+	for k := range sessionCache.deleted {
+		deleted[k] = struct{}{}
+	}
 	sessionCache.mu.Unlock()
 	for _, e := range entries {
 		e.mu.Lock()
-		if e.dirty && e.loaded {
+		if _, gone := deleted[cacheKeyFor(e.path)]; !gone && e.dirty && e.loaded {
 			if err := writeSessionFile(e.path, e.data); err == nil {
 				e.dirty = false
 			}
@@ -86,16 +103,52 @@ func flushDirtySessions() {
 	}
 }
 
+// sessionTombstoneTTL bounds how long a deleted session path stays tombstoned. By then every
+// runtime that could still hold stale state has been dropped (the handler idle TTL is 10 minutes).
+const sessionTombstoneTTL = time.Hour
+
+// pruneDeletedLocked drops expired tombstones (caller holds sessionCache.mu).
+func pruneDeletedLocked() {
+	now := time.Now()
+	for k, at := range sessionCache.deleted {
+		if now.Sub(at) > sessionTombstoneTTL {
+			delete(sessionCache.deleted, k)
+		}
+	}
+}
+
+// evictSessionCache drops one session's cached state and tombstones it so a write-behind flush or
+// a late write cannot resurrect a deleted session. The flush loop may still hold the entry
+// pointer, so the entry itself is marked clean under its lock.
+func evictSessionCache(path string) {
+	key := cacheKeyFor(path)
+	sessionCache.mu.Lock()
+	entry := sessionCache.entries[key]
+	delete(sessionCache.entries, key)
+	sessionCache.deleted[key] = time.Now()
+	sessionCache.mu.Unlock()
+	if entry != nil {
+		entry.mu.Lock()
+		entry.dirty = false
+		entry.loaded = false
+		entry.mu.Unlock()
+	}
+}
+
+// unforgetSessionCache lifts the tombstone of a session path whose deletion failed.
+func unforgetSessionCache(path string) {
+	sessionCache.mu.Lock()
+	delete(sessionCache.deleted, cacheKeyFor(path))
+	sessionCache.mu.Unlock()
+}
+
 // FlushSession forces the current in-memory state of one session to disk.
 func FlushSession(root, id string) error {
 	path, err := sessionFilePath(root, id)
 	if err != nil {
 		return err
 	}
-	key := path
-	if abs, absErr := filepath.Abs(path); absErr == nil {
-		key = abs
-	}
+	key := cacheKeyFor(path)
 	sessionCache.mu.Lock()
 	entry := sessionCache.entries[key]
 	sessionCache.mu.Unlock()
@@ -230,6 +283,24 @@ func cachedSaveSessionWorkspace(root, id, workspace string) error {
 	return nil
 }
 
+// cachedSaveSessionTitle stores the user-assigned title without touching Updated: renaming must
+// not reorder the session list (markDirtyLocked bumps the timestamp, so it is not used here).
+func cachedSaveSessionTitle(root, id, title string) error {
+	entry, err := cacheEntryFor(root, id)
+	if err != nil {
+		return err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		return err
+	}
+	entry.data.Title = title
+	entry.dirty = true
+	entry.cortexCache = nil
+	return nil
+}
+
 // cachedNewSessionFile creates and registers an empty session file.
 // The id is second-granular, so concurrent creators (parallel POST /api/sessions, parallel WS
 // handshakes without session_id) must be serialized or they would pick the same id.
@@ -258,6 +329,10 @@ func cachedNewSessionFile(root string) (string, error) {
 	if err := writeSessionFile(path, data); err != nil {
 		return "", err
 	}
+	// The id loop may reuse a previously deleted session's id: clear its tombstone first.
+	sessionCache.mu.Lock()
+	delete(sessionCache.deleted, cacheKeyFor(path))
+	sessionCache.mu.Unlock()
 	entry, err := cacheEntryFor(root, id)
 	if err != nil {
 		return "", err

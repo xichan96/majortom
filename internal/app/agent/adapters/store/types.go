@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/xichan96/majortom/internal/appdto"
@@ -45,6 +46,8 @@ type SessionData struct {
 	ID      string `json:"id"`
 	Updated string `json:"updated"`
 	Summary string `json:"summary,omitempty"`
+	// Title is the user-assigned session name; empty means the list shows the derived preview.
+	Title string `json:"title,omitempty"`
 	// Workspace is the session-level working directory chosen via /cd; empty means the host default.
 	Workspace string            `json:"workspace,omitempty"`
 	Messages  []Msg             `json:"messages"`
@@ -57,4 +60,15 @@ type SessionMeta struct {
 	Updated time.Time `json:"updated"`
 	Turns   int       `json:"turns"`
 	Preview string    `json:"preview"`
+	// Title is the user-assigned name set via rename; empty falls back to Preview.
+	Title string `json:"title,omitempty"`
+}
+
+// DisplayTitle returns the name shown in lists: the user-assigned title when set, else the
+// derived preview of the first user message.
+func (s SessionMeta) DisplayTitle() string {
+	if strings.TrimSpace(s.Title) != "" {
+		return s.Title
+	}
+	return s.Preview
 }

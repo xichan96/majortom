@@ -184,6 +184,22 @@ func LoadSession(st *store.Store, id string) (SessionData, error) {
 	return store.LoadSession(st.Dir, id)
 }
 
+// DeleteSession removes a session and its persisted history (JSON history + Markdown log).
+func DeleteSession(st *store.Store, id string) error {
+	if st == nil {
+		return errors.New("note store not initialized")
+	}
+	return store.DeleteSession(st.Dir, id)
+}
+
+// RenameSession sets (or clears, with an empty title) the user-visible session title.
+func RenameSession(st *store.Store, id, title string) (string, error) {
+	if st == nil {
+		return "", errors.New("note store not initialized")
+	}
+	return store.RenameSession(st.Dir, id, title)
+}
+
 // FormatSessionList formats the session list.
 func FormatSessionList(sessions []SessionMeta, currentID string) string {
 	return store.FormatSessionList(sessions, currentID)

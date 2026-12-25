@@ -86,6 +86,7 @@ type Runtime struct {
 	telemetry     *telemetry.Recorder
 	toolDedup     atomic.Pointer[toolDedupState]
 	planStopped   bool
+	closeOnce     sync.Once
 
 	// borrowed marks a per-session runtime: it shares the host services (store, audit, hooks, policy,
 	// MCP) with its parent and must not close them in Close.
@@ -194,10 +195,17 @@ func NewRuntime(opts Options) (*Runtime, error) {
 // Close releases the factory, MCP connections, and the session log.
 // For a per-session runtime (NewSessionRuntime) it releases only that session's state and keeps
 // the shared services (store, audit, hooks, policy, MCP) alive for the parent runtime.
+// Close is idempotent and safe to call concurrently: only the first caller runs the teardown, so
+// two paths closing the same runtime (host shutdown + deleted-session drop) cannot double-close the
+// session log or the factory.
 func (rt *Runtime) Close() {
 	if rt == nil {
 		return
 	}
+	rt.closeOnce.Do(rt.close)
+}
+
+func (rt *Runtime) close() {
 	rt.mu.Lock()
 	children := append([]*Runtime(nil), rt.children...)
 	rt.children = nil

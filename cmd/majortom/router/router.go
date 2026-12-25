@@ -38,6 +38,8 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			sessions.GET("", h.ListSessionsAPI)
 			sessions.POST("", h.CreateSessionAPI)
 			sessions.GET("/:id", h.GetSessionAPI)
+			sessions.PATCH("/:id", h.RenameSessionAPI)
+			sessions.DELETE("/:id", h.DeleteSessionAPI)
 		}
 		settings := api.Group("/settings", middleware.BodyLimit(maxJSONBodyBytes))
 		{

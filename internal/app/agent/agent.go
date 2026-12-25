@@ -68,6 +68,8 @@ var (
 	NewEmptySession      = core.NewEmptySession
 	ListSessions         = core.ListSessions
 	LoadSession          = core.LoadSession
+	DeleteSession        = core.DeleteSession
+	RenameSession        = core.RenameSession
 	FormatSessionList    = core.FormatSessionList
 	ResolveSessionRef    = core.ResolveSessionRef
 	SummarizeToolCall    = core.SummarizeToolCall
@@ -160,9 +162,10 @@ var (
 // ---- note store ----
 
 var (
-	NewStore       = store.NewStore
-	FormatNoteList = store.FormatNoteList
-	AuditPathFor   = audit.AuditPathFor
+	NewStore           = store.NewStore
+	FormatNoteList     = store.FormatNoteList
+	AuditPathFor       = audit.AuditPathFor
+	ErrSessionNotFound = store.ErrSessionNotFound
 )
 
 // ---- tools ----

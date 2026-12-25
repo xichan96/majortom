@@ -124,6 +124,33 @@ func SaveSessionWorkspace(root, id, workspace string) error {
 	return cachedSaveSessionWorkspace(root, id, workspace)
 }
 
+// maxSessionTitleRunes caps a user-assigned session title (ellipsis included).
+const maxSessionTitleRunes = 80
+
+// RenameSession sets the user-visible title of a session; an empty title clears it so the list
+// falls back to the derived preview. History and the Updated timestamp stay untouched, so
+// renaming does not reorder the session list. It returns the normalised title.
+func RenameSession(root, id, title string) (string, error) {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return "", err
+	}
+	if !SessionExists(root, clean) {
+		return "", fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+	}
+	title = strings.Join(strings.Fields(title), " ")
+	if r := []rune(title); len(r) > maxSessionTitleRunes {
+		title = string(r[:maxSessionTitleRunes-1]) + "…"
+	}
+	if err := cachedSaveSessionTitle(root, clean, title); err != nil {
+		if errors.Is(err, ErrSessionNotFound) || strings.Contains(err.Error(), "session not found") {
+			return "", fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+		}
+		return "", err
+	}
+	return title, nil
+}
+
 // SessionExists reports whether a session file exists.
 func SessionExists(root, id string) bool {
 	path, err := sessionFilePath(root, id)
@@ -132,6 +159,35 @@ func SessionExists(root, id string) bool {
 	}
 	_, err = os.Stat(path)
 	return err == nil
+}
+
+// ErrSessionNotFound is returned when the requested session has no persisted file.
+var ErrSessionNotFound = errors.New("session not found")
+
+// DeleteSession removes a session's persisted files (JSON history and Markdown log) and drops its
+// cached state, so a pending write-behind flush cannot resurrect the deleted file.
+func DeleteSession(root, id string) error {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return err
+	}
+	path, err := sessionFilePath(root, clean)
+	if err != nil {
+		return err
+	}
+	evictSessionCache(path)
+	if err := os.Remove(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+		}
+		// Unexpected I/O failure: the file is still there, so let it stay usable.
+		unforgetSessionCache(path)
+		return err
+	}
+	if err := os.Remove(strings.TrimSuffix(path, ".json") + ".md"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // sessionPreview builds the one-line preview shown in the session list. Expanded skill
@@ -237,7 +293,7 @@ func ListSessions(root string, limit int) []SessionMeta {
 		if err != nil || len(data.Messages) == 0 {
 			continue
 		}
-		meta := SessionMeta{ID: id}
+		meta := SessionMeta{ID: id, Title: data.Title}
 		if t, err := time.Parse(time.RFC3339, data.Updated); err == nil {
 			meta.Updated = t
 		} else if info, err := e.Info(); err == nil {
@@ -284,7 +340,7 @@ func FormatSessionList(sessions []SessionMeta, currentID string) string {
 		if !s.Updated.IsZero() {
 			ts = s.Updated.Local().Format("2006-01-02 15:04:05")
 		}
-		fmt.Fprintf(&b, "  %d. %s  %s  %d turns  %s%s\n", i+1, s.ID, ts, s.Turns, s.Preview, cur)
+		fmt.Fprintf(&b, "  %d. %s  %s  %d turns  %s%s\n", i+1, s.ID, ts, s.Turns, s.DisplayTitle(), cur)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

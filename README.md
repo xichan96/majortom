@@ -152,8 +152,9 @@ go run github.com/google/wire/cmd/wire ./internal/di   # regenerate wire_gen.go 
 The server owns the agent runtime, sessions, roles/skills, approval policy, memory, and tools; both the web UI and
 the TUI are WebSocket clients: `/api/v1/ws?session_id=` sends `chat` / `command` / `approval_response` /
 `question_response` and receives `ready` / `event` (assistant_delta, assistant, tool_result, notice) / `message` /
-`approval_request` / `question_request` / `done`; HTTP exposes `/api/sessions`, `/api/sessions/{id}`,
-`/api/settings` (GET snapshot / PUT save), `/api/settings/test`, `/api/settings/roles` (POST) and
+`approval_request` / `question_request` / `done`; HTTP exposes `/api/sessions`, `/api/sessions/{id}`
+(GET history / PATCH rename / DELETE), `/api/settings` (GET snapshot / PUT save), `/api/settings/test`,
+`/api/settings/roles` (POST) and
 `/api/settings/roles/{name}` (DELETE), `/healthz`.
 Once a session is open in the web UI, a TUI attached to the same `--session` sees the same context and streamed output.
 

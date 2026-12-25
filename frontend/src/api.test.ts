@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSession, fetchHistory, fetchSessions } from './api'
+import { createSession, deleteSession, fetchHistory, fetchSessions, renameSession } from './api'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -24,9 +24,26 @@ describe('fetchSessions', () => {
     const got = await fetchSessions()
     expect(fetchMock.mock.calls[0][0]).toBe('/api/sessions')
     expect(got).toEqual([
-      { ID: 'a', Updated: 't1', Turns: 2, Preview: 'hi' },
-      { ID: 'b', Updated: 't2', Turns: 3, Preview: 'yo' },
+      { ID: 'a', Updated: 't1', Turns: 2, Preview: 'hi', Title: '' },
+      { ID: 'b', Updated: 't2', Turns: 3, Preview: 'yo', Title: '' },
     ])
+  })
+
+  it('normalises the renamed title field in both casings', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          sessions: [
+            { ID: 'a', Updated: 't1', Turns: 2, Preview: 'hi', Title: '巡检' },
+            { id: 'b', updated: 't2', turns: 3, preview: 'yo', title: '部署' },
+          ],
+        }),
+      ),
+    )
+
+    const got = await fetchSessions()
+    expect(got.map((s) => s.Title)).toEqual(['巡检', '部署'])
   })
 
   it('throws with the status when the server rejects', async () => {
@@ -58,5 +75,42 @@ describe('fetchHistory', () => {
   it('treats a missing session as empty history instead of failing', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })))
     await expect(fetchHistory('nope')).resolves.toEqual({ messages: [] })
+  })
+})
+describe('deleteSession', () => {
+  it('sends DELETE to the url-escaped session path', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ deleted: 'a/b c' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(deleteSession('a/b c')).resolves.toBeUndefined()
+    expect(fetchMock.mock.calls[0]).toEqual(['/api/sessions/a%2Fb%20c', { method: 'DELETE' }])
+  })
+
+  it('surfaces the server error message', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ error: 'session not found: x' }, 404)))
+    await expect(deleteSession('x')).rejects.toThrow('session not found: x')
+  })
+})
+
+describe('renameSession', () => {
+  it('sends PATCH with the title and returns the normalised name', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ id: 'a/b', title: '巡检 web-01' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(renameSession('a/b', '  巡检 web-01 ')).resolves.toBe('巡检 web-01')
+    expect(fetchMock.mock.calls[0]).toEqual([
+      '/api/sessions/a%2Fb',
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '  巡检 web-01 ' }) },
+    ])
+  })
+
+  it('returns an empty string when the title is cleared', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ id: 'a', title: '' })))
+    await expect(renameSession('a', '')).resolves.toBe('')
+  })
+
+  it('surfaces the server error message', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ error: 'session not found: x' }, 404)))
+    await expect(renameSession('x', '新名字')).rejects.toThrow('session not found: x')
   })
 })

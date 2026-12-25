@@ -16,6 +16,7 @@ import (
 
 	"github.com/xichan96/majortom/cmd/majortom/router"
 	"github.com/xichan96/majortom/internal/app/agent"
+	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 	"github.com/xichan96/majortom/internal/di"
 )
 
@@ -335,5 +336,186 @@ func TestServerInitCommandPromptsAgent(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("/init did not send init prompt to model: %q", requests)
+	}
+}
+
+func TestServerDeleteSession(t *testing.T) {
+	dir := t.TempDir()
+	cfg := agent.Config{Provider: "openai", BaseURL: "http://127.0.0.1:1/v1", Model: "m", APIKey: "x", ApprovalMode: "manual", MaxSteps: 5, MemoryWindow: 50, CompressThreshold: 100000, DataDir: dir}
+	rt, err := di.BuildRuntime(di.Params{Config: cfg, ConfigPath: filepath.Join(dir, "ops.toml"), Workspace: dir, Out: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	srv := httptest.NewServer(router.New(rt))
+	defer srv.Close()
+
+	// Seed a session with one persisted message so it shows up in the list.
+	id, err := agent.NewEmptySession(rt.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := agent.SessionData{ID: id, Messages: []agent.Msg{{Role: "user", Content: "hello"}}}
+	if err := store.SaveSession(rt.Store.Dir, data); err != nil {
+		t.Fatal(err)
+	}
+
+	del := func(sessionID string) int {
+		req, err := http.NewRequest(http.MethodDelete, srv.URL+"/api/sessions/"+sessionID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		return resp.StatusCode
+	}
+
+	if code := del(id); code != http.StatusOK {
+		t.Fatalf("delete session: %d", code)
+	}
+	if got, err := agent.LoadSession(rt.Store, id); err == nil {
+		t.Fatalf("session still loadable after delete: %+v", got)
+	}
+	// Second delete reports 404; a malformed id is rejected as a bad request.
+	if code := del(id); code != http.StatusNotFound {
+		t.Fatalf("delete missing session: %d", code)
+	}
+	if code := del("bad.id"); code != http.StatusBadRequest {
+		t.Fatalf("delete invalid session id: %d", code)
+	}
+}
+
+func TestServerRenameSession(t *testing.T) {
+	dir := t.TempDir()
+	cfg := agent.Config{Provider: "openai", BaseURL: "http://127.0.0.1:1/v1", Model: "m", APIKey: "x", ApprovalMode: "manual", MaxSteps: 5, MemoryWindow: 50, CompressThreshold: 100000, DataDir: dir}
+	rt, err := di.BuildRuntime(di.Params{Config: cfg, ConfigPath: filepath.Join(dir, "ops.toml"), Workspace: dir, Out: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	srv := httptest.NewServer(router.New(rt))
+	defer srv.Close()
+
+	id, err := agent.NewEmptySession(rt.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := agent.SessionData{ID: id, Messages: []agent.Msg{{Role: "user", Content: "hello"}}}
+	if err := store.SaveSession(rt.Store.Dir, data); err != nil {
+		t.Fatal(err)
+	}
+
+	patch := func(sessionID, body string) (int, map[string]any) {
+		req, err := http.NewRequest(http.MethodPatch, srv.URL+"/api/sessions/"+sessionID, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+
+	code, out := patch(id, `{"title":"  巡检  web-01 "}`)
+	if code != http.StatusOK {
+		t.Fatalf("rename session: %d %v", code, out)
+	}
+	if out["title"] != "巡检 web-01" {
+		t.Fatalf("unexpected title in response: %v", out)
+	}
+	sessions := agent.ListSessions(rt.Store, 10)
+	if len(sessions) != 1 || sessions[0].Title != "巡检 web-01" || sessions[0].Preview != "hello" {
+		t.Fatalf("unexpected list after rename: %+v", sessions)
+	}
+	if got, err := agent.LoadSession(rt.Store, id); err != nil || len(got.Messages) != 1 {
+		t.Fatalf("rename lost history: %+v %v", got, err)
+	}
+
+	// 空标题清空自定义名称，列表回退到派生预览。
+	if code, _ := patch(id, `{"title":""}`); code != http.StatusOK {
+		t.Fatalf("clear title: %d", code)
+	}
+	if sessions := agent.ListSessions(rt.Store, 10); sessions[0].Title != "" || sessions[0].DisplayTitle() != "hello" {
+		t.Fatalf("title not cleared: %+v", sessions)
+	}
+	// 不存在的会话 404，非法 id 400。
+	if code, _ := patch("no-such", `{"title":"x"}`); code != http.StatusNotFound {
+		t.Fatalf("rename missing session: %d", code)
+	}
+	if code, _ := patch("bad.id", `{"title":"x"}`); code != http.StatusBadRequest {
+		t.Fatalf("rename invalid session id: %d", code)
+	}
+}
+
+func TestServerDeleteLiveSession(t *testing.T) {
+	dir := t.TempDir()
+	cfg := agent.Config{Provider: "openai", BaseURL: "http://127.0.0.1:1/v1", Model: "m", APIKey: "x", ApprovalMode: "manual", MaxSteps: 5, MemoryWindow: 50, CompressThreshold: 100000, DataDir: dir}
+	rt, err := di.BuildRuntime(di.Params{Config: cfg, ConfigPath: filepath.Join(dir, "ops.toml"), Workspace: dir, Out: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	srv := httptest.NewServer(router.New(rt))
+	defer srv.Close()
+
+	id, err := agent.NewEmptySession(rt.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/ws?session_id=" + id
+	conn, wsResp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if wsResp != nil {
+		_ = wsResp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	for {
+		var m map[string]any
+		if err := conn.ReadJSON(&m); err != nil {
+			t.Fatalf("wait ready: %v", err)
+		}
+		if m["type"] == "ready" {
+			break
+		}
+	}
+
+	// Deleting the session while its WebSocket is live must drop the runtime and close the file.
+	req, err := http.NewRequest(http.MethodDelete, srv.URL+"/api/sessions/"+id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete live session: %d", resp.StatusCode)
+	}
+	if _, err := agent.LoadSession(rt.Store, id); err == nil {
+		t.Fatal("deleted session still loadable")
+	}
+	// A deleted session is no longer connectable.
+	conn2, wsResp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if wsResp != nil {
+		_ = wsResp.Body.Close()
+	}
+	if err == nil {
+		_ = conn2.Close()
+		t.Fatal("dial succeeded for a deleted session")
+	}
+	if wsResp != nil && wsResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("dial deleted session: %d", wsResp.StatusCode)
 	}
 }

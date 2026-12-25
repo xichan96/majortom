@@ -38,6 +38,11 @@ type sessionSlot struct {
 	// idle is armed (guarded by Handler.mu) once refs drops to zero; it closes the runtime when
 	// nobody reconnects in time.
 	idle *time.Timer
+	// dropped marks a slot whose session was deleted (guarded by Handler.mu): its runtime is closed
+	// once the last connection/turn lets go, even though the slot already left the map.
+	dropped bool
+	// closed marks the runtime as handed to Close, so it is never closed twice (guarded by Handler.mu).
+	closed bool
 
 	cancelMu sync.Mutex
 	cancel   context.CancelFunc
@@ -143,18 +148,39 @@ func (h *Handler) releaseFunc(slot *sessionSlot) func() {
 	return func() {
 		once.Do(func() {
 			h.mu.Lock()
+			var closing *agent.Runtime
 			slot.refs--
 			if slot.refs <= 0 {
-				// Keep the runtime around briefly so a reconnect keeps per-session state; close it
-				// once nobody comes back.
 				slot.refs = 0
-				if slot.idle == nil {
+				if slot.dropped {
+					// The session was deleted: its runtime has no reason to linger.
+					closing = closeSlotLocked(slot)
+				} else if slot.idle == nil {
+					// Keep the runtime around briefly so a reconnect keeps per-session state; close it
+					// once nobody comes back.
 					slot.idle = time.AfterFunc(sessionIdleTTL, func() { h.closeIdle(slot) })
 				}
 			}
 			h.mu.Unlock()
+			if closing != nil {
+				closing.Close()
+			}
 		})
 	}
+}
+
+// closeSlotLocked marks slot.rt as handed to Close and returns it (caller holds h.mu). A runtime is
+// closed at most once, whichever path (idle TTL, deleted session) gets there first.
+func closeSlotLocked(slot *sessionSlot) *agent.Runtime {
+	if slot.closed {
+		return nil
+	}
+	slot.closed = true
+	if slot.idle != nil {
+		slot.idle.Stop()
+		slot.idle = nil
+	}
+	return slot.rt
 }
 
 // closeIdle closes the runtime of a slot that stayed unreferenced for sessionIdleTTL.
@@ -163,10 +189,34 @@ func (h *Handler) closeIdle(slot *sessionSlot) {
 	var closing *agent.Runtime
 	if slot.refs <= 0 && h.sessions[slot.id] == slot {
 		delete(h.sessions, slot.id)
-		closing = slot.rt
+		closing = closeSlotLocked(slot)
 	}
 	slot.idle = nil
 	h.mu.Unlock()
+	if closing != nil {
+		closing.Close()
+	}
+}
+
+// dropSession detaches the live runtime bound to a deleted session: the slot leaves the map so a
+// later connection with the same id rebuilds a fresh runtime, the running turn is interrupted, and
+// the runtime is closed now unless a connection/turn still holds it (then releaseFunc closes it).
+func (h *Handler) dropSession(id string) {
+	h.mu.Lock()
+	slot := h.sessions[id]
+	var closing *agent.Runtime
+	if slot != nil {
+		delete(h.sessions, id)
+		slot.dropped = true
+		if slot.refs <= 0 {
+			closing = closeSlotLocked(slot)
+		}
+	}
+	h.mu.Unlock()
+	if slot == nil {
+		return
+	}
+	slot.interrupt()
 	if closing != nil {
 		closing.Close()
 	}

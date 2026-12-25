@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createSession, fetchHistory, fetchSessions } from './api'
+import { createSession, deleteSession, fetchHistory, fetchSessions, renameSession } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
 import { Markdown } from './components/Markdown'
 import { QuestionCard } from './components/QuestionCard'
+import { SessionItem, sessionTitle } from './components/SessionItem'
 import { SettingsModal } from './components/settings/SettingsModal'
 import { ToolGroup } from './components/ToolGroup'
 import { UsageBadge } from './components/UsageBadge'
@@ -283,8 +284,9 @@ export default function App() {
   }, [timeline, streaming])
 
   useEffect(() => {
-    const title = sessions.find((s) => s.ID === sid)?.Preview || (sid ? `会话 ${sid}` : '新会话')
-    document.title = `majortom · ${title}`
+    const title = sessions.find((s) => s.ID === sid)
+    const label = title ? sessionTitle(title) : ''
+    document.title = `majortom · ${label || (sid ? `会话 ${sid}` : '新会话')}`
   }, [sessions, sid])
 
   // ⌘/Ctrl + , 打开设置（方案 C 居中模态）；Esc 的关闭由模态自己处理。
@@ -302,10 +304,11 @@ export default function App() {
   const filteredSessions = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return sessions
-    return sessions.filter((s) => `${s.ID} ${s.Preview}`.toLowerCase().includes(q))
+    return sessions.filter((s) => `${s.ID} ${s.Title || ''} ${s.Preview}`.toLowerCase().includes(q))
   }, [sessions, search])
 
-  const curTitle = sessions.find((s) => s.ID === sid)?.Preview || (sid ? `会话 ${sid}` : '新会话')
+  const curSession = sessions.find((s) => s.ID === sid)
+  const curTitle = curSession ? sessionTitle(curSession) : (sid ? `会话 ${sid}` : '新会话')
   const nodes = useMemo(() => groupTimeline(timeline), [timeline])
   // 轮次还在进行时，最后一段工具轨迹保持「执行中」：工具间隙（等模型下一步）也不折叠，
   // 直到 done / ready 结束本轮才收起。
@@ -326,6 +329,32 @@ export default function App() {
       const id = await createSession()
       setDrawer(false)
       await connectSession(id)
+    } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
+  }
+  // 删除会话记录（确认步骤在「⋯」菜单里完成，见 SessionItem）。
+  const removeSession = async (id: string) => {
+    try {
+      await deleteSession(id)
+      toast('已删除会话记录')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), true)
+      return
+    }
+    let remaining: SessionMeta[] = []
+    try { remaining = await fetchSessions(); setSessions(remaining) } catch { /* ignore */ }
+    if (id !== sidRef.current) return
+    // 删掉的是当前会话：切到最新的剩余会话，没有就新建一个。
+    try {
+      const target = remaining[0]?.ID || (await createSession())
+      if (target) await connectSession(target)
+    } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
+  }
+  // 重命名会话：空标题清空自定义名称，列表回退到派生预览。
+  const renameSessionById = async (id: string, title: string) => {
+    try {
+      const saved = await renameSession(id, title)
+      setSessions((prev) => prev.map((s) => (s.ID === id ? { ...s, Title: saved } : s)))
+      toast(saved ? '已重命名会话' : '已恢复默认名称')
     } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
   }
   const toggleTheme = () => {
@@ -365,15 +394,16 @@ export default function App() {
         </div>
         <div className="agent-sidebar-list">
           {filteredSessions.length === 0 && <div className="sidebar-empty">暂无历史会话</div>}
-          {filteredSessions.map((s) => {
-            const id = s.ID || ''
-            return (
-              <button type="button" key={id} className={`session-item${id === sid ? ' active' : ''}`} onClick={() => { setDrawer(false); void connectSession(id) }}>
-                <span className="s-preview">{s.Preview || '（无预览）'}</span>
-                <span className="s-meta"><span>{formatTime(s.Updated)}</span><span>{s.Turns || 0} 轮</span></span>
-              </button>
-            )
-          })}
+          {filteredSessions.map((s) => (
+            <SessionItem
+              key={s.ID || ''}
+              s={s}
+              active={(s.ID || '') === sid}
+              onOpen={(id) => { setDrawer(false); void connectSession(id) }}
+              onRename={(id, title) => void renameSessionById(id, title)}
+              onDelete={(id) => void removeSession(id)}
+            />
+          ))}
         </div>
       </aside>
 

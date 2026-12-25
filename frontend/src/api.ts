@@ -3,7 +3,10 @@ import type {
 } from './types'
 
 function normSession(s: SessionMeta): SessionMeta {
-  return { ID: s.ID || s.id || '', Updated: s.Updated || s.updated || '', Turns: s.Turns ?? s.turns ?? 0, Preview: s.Preview || s.preview || '' }
+  return {
+    ID: s.ID || s.id || '', Updated: s.Updated || s.updated || '', Turns: s.Turns ?? s.turns ?? 0,
+    Preview: s.Preview || s.preview || '', Title: s.Title || s.title || '',
+  }
 }
 
 export async function fetchSessions(): Promise<SessionMeta[]> {
@@ -25,6 +28,23 @@ export async function fetchHistory(id: string): Promise<{ messages: RawMsg[] }> 
   if (!r.ok) return { messages: [] }
   const j = await r.json()
   return { messages: (j.messages || j.Messages || []) as RawMsg[] }
+}
+
+/** 删除一条会话记录（持久化历史与 Markdown 日志）。 */
+export async function deleteSession(id: string): Promise<void> {
+  const r = await fetch('/api/sessions/' + encodeURIComponent(id), { method: 'DELETE' })
+  await jsonOrThrow<{ deleted?: string }>(r, '删除会话失败')
+}
+
+/** 重命名会话：空标题清空自定义名称，列表回退到派生预览。返回服务端规范化后的标题。 */
+export async function renameSession(id: string, title: string): Promise<string> {
+  const r = await fetch('/api/sessions/' + encodeURIComponent(id), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  })
+  const j = await jsonOrThrow<{ title?: string }>(r, '重命名会话失败')
+  return j?.title || ''
 }
 
 async function jsonOrThrow<T>(r: Response, fallback: string): Promise<T> {
