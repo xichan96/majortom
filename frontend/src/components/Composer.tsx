@@ -44,7 +44,7 @@ function looksLikeSlashCommand(text: string): boolean {
 interface Props {
   disabled: boolean
   streaming: boolean
-  ready: { models?: ModelInfo[]; roles?: NamedInfo[]; skills?: NamedInfo[]; model?: string; provider?: string; role?: string; approval_mode?: string; cwd?: string } | null
+  ready: { models?: ModelInfo[]; roles?: NamedInfo[]; skills?: NamedInfo[]; model?: string; provider?: string; role?: string; approval_mode?: string; cwd?: string; context_tokens?: number; context_window?: number; usage?: string } | null
   queue: QueueItem[]
   onSend: (text: string, attachments: Attachment[]) => void
   onStop: () => void
@@ -248,6 +248,10 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
   const fileRef = useRef<HTMLInputElement>(null)
 
   const cwd = ready?.cwd || ''
+  // 上下文占用百分比：从标题栏挪到输入框右上角，随 ready 更新。
+  const contextText = ready?.context_window
+    ? `ctx ${Math.round(((ready.context_tokens || 0) / ready.context_window) * 100)}%`
+    : ''
   // Remember every directory the session has been in so the popover offers quick jumps back.
   useEffect(() => {
     if (!cwd) return
@@ -344,6 +348,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
 
   return (
     <div className="agent-composer" id="composer">
+      {contextText && <span className="composer-ctx chip chip-usage" title={ready?.usage || ''}>{contextText}</span>}
       <div className="composer-queue">
         {queue.map((q) => (
           <span className="queue-chip" key={q.id}>

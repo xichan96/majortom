@@ -82,9 +82,8 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
   const [rowOpen, setRowOpen] = useState<Record<string, boolean>>({})
   const bodyRef = useRef<HTMLDivElement>(null)
 
-  // 执行中轨迹区限高滚动：每来新步骤就贴到底部，最新一步始终可见。
+  // 轨迹区固定高度、超出滚动：每来新步骤就贴到底部，最新一步始终可见。
   useEffect(() => {
-    if (!active) return
     const el = bodyRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [tools, active, open])
