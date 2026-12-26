@@ -10,11 +10,12 @@ describe('审批模式开关', () => {
     const manual = plain(renderToString(<ApprovalModeSwitch current="manual" onPick={() => undefined} />))
     expect(manual).toContain('role="switch"')
     expect(manual).toContain('aria-checked="false"')
+    expect(manual).toContain('mode-chip')
     expect(manual).toContain('manual')
     const auto = plain(renderToString(<ApprovalModeSwitch current="auto" onPick={() => undefined} />))
     expect(auto).toContain('aria-checked="true"')
     expect(auto).toContain('auto')
-    expect(auto).toContain('switch on')
+    expect(auto).toContain('mode-chip auto')
   })
 
   it('空值 / 未知值按 manual 处理', () => {

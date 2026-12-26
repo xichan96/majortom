@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, Check, CornerDownLeft, Loader2, Paperclip, Settings, Square, X } from 'lucide-react'
+import { ArrowUp, Brain, Check, CornerDownLeft, Folder, Loader2, Paperclip, Settings, Square, X } from 'lucide-react'
 import { fetchDirList } from '../api'
 import { MAX_IMAGES_PER_MESSAGE, compressImageFile, splitDataUrl } from '../imageInput'
 import { t } from '../i18n'
@@ -54,6 +54,8 @@ interface Props {
   onSetMode?: (mode: ApprovalMode) => void
   /** 打开设置弹窗并定位到角色分区（没有角色时从 @角色 弹层直达）。 */
   onOpenRoles?: () => void
+  /** 打开设置弹窗并定位到模型分区（没有模型时从模型 chip 直达）。 */
+  onOpenModels?: () => void
 }
 
 const RECENT_DIRS_KEY = 'majortom_recent_dirs'
@@ -211,7 +213,9 @@ export function normalizeApprovalMode(current?: string): ApprovalMode {
   return current === 'auto' ? 'auto' : 'manual'
 }
 
-/** 审批模式开关：manual ↔ auto 直接切，不发 /mode 命令、不在对话里留消息。 */
+// ApprovalModeSwitch 是发送按钮左侧的审批模式 chip（方案 A：动作带最右）。
+// 它是「这条消息发出去后 agent 能不能自己动手」的最后一道确认，所以紧邻发送按钮；
+// 点击直接切 manual ↔ auto，不发 /mode 命令、不在对话里留消息。
 export function ApprovalModeSwitch({ current, onPick }: { current?: string; onPick: (mode: ApprovalMode) => void }) {
   const active = normalizeApprovalMode(current)
   const next: ApprovalMode = active === 'auto' ? 'manual' : 'auto'
@@ -220,19 +224,19 @@ export function ApprovalModeSwitch({ current, onPick }: { current?: string; onPi
       type="button"
       role="switch"
       aria-checked={active === 'auto'}
-      className={`pill-btn subtle mode-switch${active === 'auto' ? ' on' : ''}`}
+      className={`mode-chip${active === 'auto' ? ' auto' : ''}`}
       title={active === 'auto'
         ? t('审批模式：auto（allow / prompt 自动执行，forbidden 拒绝）· 点击切回 manual')
         : t('审批模式：manual（prompt / forbidden 需人工确认）· 点击切到 auto')}
       onClick={() => onPick(next)}
     >
-      <span className={`switch${active === 'auto' ? ' on' : ''}`} aria-hidden="true" />
+      <span className="dot" aria-hidden="true" />
       <span>{active}</span>
     </button>
   )
 }
 
-export function Composer({ disabled, streaming, ready, queue, onSend, onStop, onCommand, onRemoveQueued, onSetMode, onOpenRoles }: Props) {
+export function Composer({ disabled, streaming, ready, queue, onSend, onStop, onCommand, onRemoveQueued, onSetMode, onOpenRoles, onOpenModels }: Props) {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [menuIdx, setMenuIdx] = useState(0)
@@ -270,7 +274,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
   const suggestions = useMemo(() => {
     const raw = text
     if (!raw || /\s/.test(raw)) return [] as ComposerCommand[]
-    if (raw.startsWith('/') && looksLikeSlashCommand(raw)) {
+    if (raw.startsWith('/')) {
       const q = raw.toLowerCase()
       const out: ComposerCommand[] = []
       for (const s of ready?.skills || []) out.push({ key: '/' + s.name, label: s.description || t('技能'), hint: t('技能'), insert: '/' + s.name + ' ' })
@@ -356,6 +360,33 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
           </span>
         ))}
       </div>
+      {/* 方案 A · 上下文带：会话级只读状态（模型 / 角色 / 工作目录），与输入和动作分层 */}
+      <div className="composer-context">
+        <button
+          type="button"
+          className="context-chip"
+          title={ready?.model ? t('切换模型') : t('还没有模型，点击去设置里配置')}
+          onClick={() => {
+            if (ready?.model) setPop((p) => (p === 'model' ? null : 'model'))
+            else onOpenModels?.()
+          }}
+        >
+          <Brain aria-hidden="true" />
+          <span className="context-chip-key">{ready?.model || t('模型')}</span>
+        </button>
+        <button type="button" className="context-chip" title={t('切换角色')} onClick={() => setPop((p) => (p === 'role' ? null : 'role'))}>
+          <span className="context-chip-key">@{ready?.role || t('未选择角色')}</span>
+        </button>
+        <button
+          type="button"
+          className="context-chip"
+          title={cwd ? t('当前工作目录：{dir}（点击切换）', { dir: cwd }) : t('切换工作目录')}
+          onClick={() => setPop((p) => (p === 'cwd' ? null : 'cwd'))}
+        >
+          <Folder aria-hidden="true" />
+          <span className="context-chip-key">{cwdLabel(cwd)}</span>
+        </button>
+      </div>
       {showMenu && (
         <div className="composer-command-menu">
           {suggestions.map((c, i) => (
@@ -385,22 +416,9 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
           if (e.dataTransfer.files?.length) { e.preventDefault(); addImages(e.dataTransfer.files) }
         }}
       />
+      {/* 方案 A · 动作带：高频动作（附件 / 审批模式 / 发送） */}
       <div className="composer-bar">
         <div className="composer-left">
-          <button type="button" className="pill-btn" title={t('切换模型')} onClick={() => setPop((p) => (p === 'model' ? null : 'model'))}>{ready?.model || t('模型')}</button>
-          <button type="button" className="pill-btn" title={t('切换角色')} onClick={() => setPop((p) => (p === 'role' ? null : 'role'))}>@{ready?.role || t('未选择角色')}</button>
-          <ApprovalModeSwitch
-            current={ready?.approval_mode}
-            onPick={(m) => { setPop(null); onSetMode?.(m) }}
-          />
-          <button
-            type="button"
-            className="pill-btn cwd-pill"
-            title={cwd ? t('当前工作目录：{dir}（点击切换）', { dir: cwd }) : t('切换工作目录')}
-            onClick={() => setPop((p) => (p === 'cwd' ? null : 'cwd'))}
-          >
-            <FolderIcon open />{cwdLabel(cwd)}
-          </button>
           <button
             type="button"
             className="icon-btn sm composer-attach-btn"
@@ -418,6 +436,10 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
             <CornerDownLeft />
             {streaming ? t('Enter 加入队列') : t('Enter 发送 · Shift+Enter 换行')}
           </span>
+          <ApprovalModeSwitch
+            current={ready?.approval_mode}
+            onPick={(m) => { setPop(null); onSetMode?.(m) }}
+          />
           {streaming ? (
             <button type="button" className="send-btn stop" title={t('中断当前任务')} aria-label={t('中断当前任务')} onClick={onStop}><Square fill="currentColor" strokeWidth={0} /></button>
           ) : (

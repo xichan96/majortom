@@ -707,6 +707,7 @@ export default function App() {
                 ws.send(JSON.stringify({ type: 'set_mode', mode }))
               }}
               onOpenRoles={() => { setSettingsSection('roles'); setSettingsOpen(true) }}
+              onOpenModels={() => { setSettingsSection('llm'); setSettingsOpen(true) }}
             />
           </div>
           {inspectorLayout.prefs.open && (

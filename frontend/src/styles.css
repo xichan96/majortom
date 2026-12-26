@@ -793,6 +793,20 @@ table.md-table th { background: var(--surface-2); }
   color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.65; resize: none; outline: none;
 }
 .composer-input::placeholder { color: var(--muted-2); }
+/* 方案 A · 上下文带：会话级只读状态（模型 / 角色 / 工作目录） */
+.composer-context {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding-bottom: 7px; margin-bottom: 7px; border-bottom: 1px dashed var(--line);
+}
+.composer-context .context-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 180px; padding: 2px 7px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--text-soft);
+  font: inherit; font-size: 10.5px; cursor: pointer; white-space: nowrap;
+}
+.composer-context .context-chip:hover { border-color: var(--line-strong); color: var(--text); }
+.composer-context .context-chip svg { width: 12px; height: 12px; flex: 0 0 auto; color: #fff; }
+.composer-context .context-chip-key { overflow: hidden; text-overflow: ellipsis; }
+
 .composer-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .composer-left, .composer-right { display: flex; align-items: center; gap: 5px; }
 .composer-left { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
@@ -843,6 +857,19 @@ table.md-table th { background: var(--surface-2); }
 .pop-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .pop-hint { color: var(--muted-2); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
 .cwd-pill svg { width: 13px; height: 13px; flex: 0 0 auto; }
+/* 审批模式 chip：紧邻发送按钮，状态用颜色区分（manual 中性 / auto 绿色） */
+.mode-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text-soft);
+  font: inherit; font-size: 10px; cursor: pointer; white-space: nowrap;
+}
+.mode-chip:hover { border-color: var(--muted-2); color: var(--text); }
+.mode-chip .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--muted-2); flex: 0 0 auto; }
+.mode-chip.auto {
+  border-color: color-mix(in srgb, var(--mint-strong) 55%, var(--line));
+  color: var(--mint-strong); background: var(--mint-soft);
+}
+.mode-chip.auto .dot { background: var(--mint-strong); }
 .cwd-popover .cwd-current { display: flex; align-items: center; gap: 5px; padding: 2px 8px 6px; color: var(--muted); font: 11px var(--font-mono); word-break: break-all; }
 .cwd-form { display: flex; gap: 6px; padding: 4px 4px 6px; }
 .cwd-input {
@@ -890,6 +917,7 @@ table.md-table th { background: var(--surface-2); }
   .composer-input { font-size: 16px; }
   .composer-hint { display: none; }
   .pill-btn { max-width: 120px; padding: 5px 8px; font-size: 11px; }
+  .composer-context .context-chip { max-width: 120px; padding: 4px 7px; font-size: 11px; }
   .send-btn { width: 30px; height: 30px; }
   .toasts { left: 12px; right: 12px; bottom: calc(74px + env(safe-area-inset-bottom)); }
   .toast { max-width: none; }
@@ -1009,10 +1037,7 @@ textarea.rules-text { min-height: 180px; }
 .switch.on { border-color: transparent; background: var(--mint-strong); }
 .switch.on::after { transform: translateX(16px); }
 /* 输入框药丸里的审批模式开关：沿用 .switch 外观，缩到药丸高度。 */
-.mode-switch { display: inline-flex; align-items: center; gap: 6px; }
-.mode-switch .switch { width: 30px; height: 16px; pointer-events: none; }
-.mode-switch .switch::after { top: 1px; left: 1px; width: 12px; height: 12px; }
-.mode-switch .switch.on::after { transform: translateX(14px); }
+
 
 .switch-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .switch-row:last-child { border-bottom: 0; padding-bottom: 0; }
