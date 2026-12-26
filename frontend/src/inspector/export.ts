@@ -149,7 +149,7 @@ function codeBlock(text: string, lang: string): string {
 /** Markdown 报告（当前回合）。 */
 export function inspectorExportMarkdown(data: InspectorExportData): string {
   const lines: string[] = []
-  lines.push(`# ${t('majortom Inspector 导出')}`, '')
+  lines.push(`# ${t('majortom Trace 导出')}`, '')
   lines.push(`- ${t('会话：')}\`${inlineText(data.session_id || '—')}\``)
   if (data.turn) {
     const turnLabel = data.turn.turn !== undefined ? `Turn ${data.turn.turn}` : t('当前回合')

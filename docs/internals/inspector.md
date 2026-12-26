@@ -20,7 +20,7 @@
 在 Web 控制台增加一个类似浏览器开发者工具的 **Inspector（工具调用检查器）**：
 
 - 以 **调用列表 + 行内瀑布条** 为主视图，展示一轮内所有 LLM / 工具 / 审批 / MCP 调用。
-- 支持 **右侧停靠** 和 **底部停靠** 两种位置，两种布局都能拖动分隔把柄调整尺寸。
+- 只支持 **右侧停靠**（与工作区文件面板一致，同一时刻右侧只显示一个面板），可拖动分隔把柄调整宽度。
 - 支持按类型 / 失败 / 慢调用筛选，支持搜索工具名、目标路径和参数。
 - 点击任意行查看 **概览 / 参数 / 结果** 详情：
   - 概览：类型、开始偏移、耗时、状态、阶段耗时拆解（TTFT、审批等待、执行等）。
@@ -46,20 +46,18 @@
 
 ### 2.1 整体布局
 
-- 标题栏右侧增加 Inspector 开关按钮（`Activity` 图标），`aria-pressed` 反映开关状态。
+- 标题栏右侧增加右侧面板开关按钮（`FolderTree` 图标，`aria-pressed` 反映开关状态）。
+- 右侧面板合并了「工作区文件」与「Inspector」两个 tab：打开后由面板顶部的 tab 栏切换，同一时刻只显示一个 tab 的内容。
 - Inspector 打开后，对话区与 Inspector 之间渲染一个可拖拽分隔把柄。
-- **右侧停靠**：对话在左、Inspector 在右，分隔把柄竖向拖拽调整宽度。
-- **底部停靠**：对话在上、Inspector 在下，分隔把柄横向拖拽调整高度；宽屏下 Inspector 内部再分成左右两栏：
-  - 左侧：调用列表
-  - 右侧：选中项详情
-- 关闭 Inspector 时隐藏把柄，对话区占满剩余空间；重新打开保持之前的停靠位置和尺寸。
-- 窄屏 / 浮层 / 底部详情模式严格按 §2.4 执行。
+- **右侧停靠**：对话在左、Inspector 在右，分隔把柄竖向拖拽调整宽度；列表与详情在 Inspector 内上下排列。
+- 与「工作区文件」不再互斥：两者是同一个右侧面板的两个 tab（`InspectorPanel` 的 `tab` / `onTabChange`），右侧始终只显示一个面板。
+- 关闭 Inspector 时隐藏把柄，对话区占满剩余空间；重新打开保持之前的宽度。
+- 窄屏 / 浮层模式严格按 §2.4 执行。
 
 ### 2.2 Inspector 区域
 
 1. **标题栏**
    - `Inspector` 标题、当前回合 chip（如 `Turn 3`）、实时状态 chip。
-   - 停靠位置切换按钮：右侧 / 底部（`PanelRight` / `PanelBottom` 图标）。
    - 关闭按钮（`X`）。
    - 副标题显示会话 ID 和数据说明。
 2. **统计条**（6 项）
@@ -81,11 +79,11 @@
 ### 2.3 分隔把柄交互
 
 - 把柄设置 `role="separator"`、`tabindex="0"`、`aria-orientation`、`aria-label`，并**必须**同步设置 `aria-valuemin`、`aria-valuemax`、`aria-valuenow`（当前宽度或高度 px）。
-- 拖拽过程中实时调整尺寸，带最小/最大约束，保证对话区域不被挤没。
-- 悬停/聚焦/拖拽时高亮把柄；拖拽时全局光标锁定为 `col-resize` 或 `row-resize`，禁止选中文本。
-- 双击把柄恢复该方向默认尺寸，并持久化清除显式尺寸。
+- 拖拽过程中实时调整宽度，带最小/最大约束，保证对话区域不被挤没。
+- 悬停/聚焦/拖拽时高亮把柄；拖拽时全局光标锁定为 `col-resize`，禁止选中文本。
+- 双击把柄恢复默认宽度，并持久化清除显式尺寸。
 - 键盘方向键每次调整 16px，调整后**立即**更新尺寸、`aria-valuenow` 并持久化到 `localStorage`。
-- 尺寸和停靠位置持久化到 `localStorage`；恢复时按 `.agent-content` 实际尺寸重新 clamp。
+- 宽度持久化到 `localStorage`；恢复时按 `.agent-content` 实际尺寸重新 clamp。
 - 浮层 / 窄屏 sheet 模式隐藏把柄并禁止拖拽（见 §2.4）。
 - 拖拽期间通过直接写 CSS 变量更新尺寸（不触发列表模型重算），松手后再提交 React 状态并持久化。
 
@@ -97,19 +95,17 @@
   - `wide`：`width >= 960`
   - `medium`：`640 <= width < 960`
   - `narrow`：`width < 640`
-- `bottomDetailMode`：`wide` 时为 `side`（左右两栏）；`medium` / `narrow` 时为 `sheet`（点击行在 Inspector 内用全宽详情替换列表，带返回按钮）。
-- `overlayMode`：右侧停靠在 `medium` 与 `narrow` 下为浮层。
+- `overlayMode`：`medium` 与 `narrow` 下为浮层（只支持右侧停靠）。
 
-| `layoutMode` | 右侧停靠 | 底部停靠 | 把柄 |
-|---|---|---|---|
-| `wide` | 并排：对话 + Inspector 右侧 | 上下；Inspector 内部左右两栏（列表 + 详情） | 可拖拽（右 / 下） |
-| `medium` | 浮层：`position: absolute; top: 0; right: 0; bottom: 0`，相对 `.agent-content` | 上下；Inspector 内部**列表全宽**，点击行切换为全宽详情（替换列表，带「返回列表」） | 右侧隐藏把柄；底部仅允许拖拽高度 |
-| `narrow` | **统一全高 sheet**：Inspector 以 `position: absolute; inset: 0` 覆盖 `.agent-content`；停靠位置切换按钮隐藏；保留关闭按钮 | 与右侧停靠相同：全高 sheet 覆盖 `.agent-content`，`height: 100%`（外层页面已使用 `dvh` 适配虚拟键盘）；不显示内部左右栏 | 隐藏把柄，不允许拖拽 |
+| `layoutMode` | 右侧停靠 | 把柄 |
+|---|---|---|
+| `wide` | 并排：对话 + Inspector 右侧，列表与详情上下排列 | 可拖拽（竖向） |
+| `medium` | 浮层：`position: absolute; top: 0; right: 0; bottom: 0`，相对 `.agent-content` | 隐藏把柄 |
+| `narrow` | **统一全高 sheet**：Inspector 以 `position: absolute; inset: 0` 覆盖 `.agent-content`；详情在 Inspector 内替换列表（带「返回列表」）；保留关闭按钮 | 隐藏把柄，不允许拖拽 |
 
 - 浮层 / sheet 的定位上下文必须是 `.agent-content`（`position: relative`），不能落到 `.agent-page`。
-- 底部停靠默认高度 `clamp(300px, 42%, 420px)`，最小 200px，最大 `min(容器高度 - 160px, 100dvh - 160px)`；虚拟键盘弹出时优先保证输入框可见。
 - 使用 `ResizeObserver` 监听 `.agent-content`；侧边栏折叠导致容器变宽/变窄时同样重新 clamp 和切换 `layoutMode`，不依赖 `window.resize`。
-- JS 在 `ResizeObserver` 回调里先按新宽度 clamp 已保存的 `rightWidth` / `bottomHeight`，再设置 `--inspector-size` 与布局 class；尺寸状态在松手/键盘调整/断点切换后持久化。
+- JS 在 `ResizeObserver` 回调里先按新宽度 clamp 已保存的 `rightWidth`，再设置 `--inspector-size` 与布局 class；尺寸状态在松手/键盘调整/断点切换后持久化。
 
 ## 3. 数据来源与口径
 
@@ -415,7 +411,7 @@ GET /api/sessions/:id/traces?limit=10
 ```
 frontend/src/inspector/
   types.ts             TraceSpan / TurnTrace / InspectorRow / Dock 类型
-  breakpoints.ts       布局断点常量 + layoutMode / overlayMode / bottomDetailMode 纯函数
+  breakpoints.ts       布局断点常量 + layoutMode / overlayMode / sheetMode 纯函数
   model.ts             纯函数：span → 行模型、live 合并、阶段拆解、统计、筛选、搜索
   format.ts            时长 / 字节 / 百分比格式化（可复用 usageFormat / toolFormat）
   prefs.ts             停靠/尺寸/打开状态持久化 + clamp 纯函数
@@ -517,7 +513,7 @@ export interface InspectorRow {
    - 乱序测试必须覆盖 `trace span / tool_call` 先于 `turn_started` 到达。
 4. `mergeHistoryAndLive(...)`：按 `(turnId, kind, callId)` 合并；禁止只按 `call_id`。
 5. `filterInspectorRows(rows, filter, query)` 按 §3.5；`slow` 文案固定「慢工具 >1s」。
-6. `clampInspectorSize`、`parsePrefs` / `serializePrefs`、`layoutMode(contentWidth)` / `overlayMode` / `bottomDetailMode` 全部纯函数并与 CSS class 映射共享。
+6. `clampInspectorSize`、`parsePrefs` / `serializePrefs`、`layoutMode(contentWidth)` / `overlayMode` / `sheetMode` 全部纯函数并与 CSS class 映射共享。
 
 ### 5.3 状态与数据流
 
@@ -572,13 +568,12 @@ CSS 与 JS 分工：
 - CSS 负责视觉与由 class 决定的最终布局；**断点判定与 clamp 全部由 JS `ResizeObserver` 完成**；`breakpoints.ts` 是唯一常量来源，CSS 不写 `@container` 阈值。
 - `.agent-content { position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }`
 - 右侧停靠：`flex-direction: row`；`.agent-chat { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }`；Inspector `flex: 0 0 auto; width: var(--inspector-size, clamp(560px, 48cqw, 700px));`
-- 底部停靠：`flex-direction: column`；Inspector `height: var(--inspector-size, clamp(300px, 42%, 420px))`；`layout-wide` 下内部左右两栏；`layout-medium`/`layout-narrow` 下列表全宽、详情在 Inspector 内替换列表（`bottomDetailMode=sheet`）。
 - 浮层（`layout-medium` 右侧）：Inspector `position: absolute; top: 0; right: 0; bottom: 0;` 且相对 `.agent-content`；隐藏把柄。
 - 窄屏（`layout-narrow`）：Inspector 全高 sheet `position: absolute; inset: 0;`，隐藏停靠切换按钮和把柄。
 - 把柄 6px：拖拽写 `--inspector-size` + `aria-valuenow`，松手提交状态并持久化；键盘方向键 16px 并立即持久化；双击复位并删除持久化尺寸。
 - 持久化 key：
   - `majortom_inspector_open`
-  - `majortom_inspector_dock` = `right | bottom`
+  - `majortom_inspector_dock` 固定为 `right`（仅保留兼容，旧值被忽略）
   - `majortom_inspector_right_width`
   - `majortom_inspector_bottom_height`
 
@@ -586,7 +581,7 @@ CSS 与 JS 分工：
 
 - 复用 `FileIcon` / `FolderIcon`、`describeToolStep` / `summarizeToolArgs` / `describeResult` / `formatBytes`。
 - 复用 `ToolContentView` 的 JSON 高亮 / 文本渲染思路：提取可复用 `JsonBlock` 或给 `ToolArgsView` / `ToolResultView` 增加紧凑模式。
-- UI 图标使用 Lucide 线性描边（`Activity`、`PanelRight`、`PanelBottom`、`Search`、`Copy`、`Check`、`CircleAlert`、`LoaderCircle`、`X`），2px 线宽、圆角、`currentColor`、无填充。
+- UI 图标使用 Lucide 线性描边（`Activity`、`Search`、`Copy`、`Check`、`CircleAlert`、`LoaderCircle`、`X`），2px 线宽、圆角、`currentColor`、无填充。
 - 状态颜色与布局使用 `styles.css` CSS 变量，支持深浅主题；文案中文，不出现 `Network` 等术语。
 
 ### 5.6 可访问性与交互细节
@@ -597,7 +592,7 @@ CSS 与 JS 分工：
 - 把柄 `role="separator"`、`aria-orientation`、`aria-label`、**`aria-valuemin` / `aria-valuemax` / `aria-valuenow` 必选**；键盘调整后立即更新并持久化。
 - 空状态区分：无数据 / 当前未开启采集但有历史 / 采集关闭且无数据 / 搜索无结果 / 旧格式无法关联 / 历史已裁剪无法关联。
 - 列表更新保持用户滚动位置；无选中且列表非空时默认选中第一行。
-- 底部 `sheet` 模式详情带返回按钮，关闭详情后焦点回到原行。
+- 窄屏 `sheet` 模式详情带返回按钮，关闭详情后焦点回到原行。
 
 ## 6. 测试计划
 
@@ -637,14 +632,14 @@ CSS 与 JS 分工：
   - 到达顺序乱序：span / `tool_call` 先于 `turn_started` 到达时隐式建回合，后到 `turn_started` 不覆盖已有行；`ongoing` 覆盖 `unknown` 的状态显示。
   - 按 `(turn_id, call_id)` join 工具索引；多回合同 call_id 不串；历史无 `turn_id` 不关联；压缩缺关联提示。
   - 统计口径（失败行计数与筛选一致、summary 与兜底一致、并发按 tool_exec、slow 排除 LLM）。
-  - `mergeTraceMessage` 单队列 seq 缺口检测（入队丢弃/驱逐也产生缺口）；`trace_subscribed` 快照合并；`layoutMode` / `overlayMode` / `bottomDetailMode`；`clampInspectorSize`；prefs 解析容错。
+  - `mergeTraceMessage` 单队列 seq 缺口检测（入队丢弃/驱逐也产生缺口）；`trace_subscribed` 快照合并；`layoutMode` / `overlayMode` / `sheetMode`；`clampInspectorSize`；prefs 解析容错。
   - 固定契约样例：历史 `ToolItem` + `TraceSpan` 关联。
 - 交互测试（新增 DOM 环境）：
   - 引入 `happy-dom` 作为 devDependency，对交互测试文件使用 `// @vitest-environment happy-dom`；集中提供 `setPointerCapture` / `ResizeObserver` / `matchMedia` mock。
   - 覆盖把柄 pointerdown/move/up、pointer capture、键盘方向键、`aria-valuemin/max/now`、双击复位、localStorage 持久化、`ResizeObserver` 触发重新 clamp、侧边栏折叠后容器变窄切换 `layoutMode` / 浮层 / sheet。
   - 组件 smoke（`renderToString`）：标题 / 统计 / 行 / 详情标签、空态、running/cancelled/truncated/legacy 提示。
 - 更新 `docs/internals/testing.md` 的 Frontend 测试表；手工验收清单：
-  - 右侧/底部停靠切换、拖拽、双击、键盘、容器 resize、侧边栏折叠、medium 底部详情 sheet、narrow 全高 sheet、移动端虚拟键盘。
+  - 右侧停靠宽度拖拽、双击、键盘、容器 resize、侧边栏折叠、medium 浮层、narrow 全高 sheet、移动端虚拟键盘。
   - 实时回合：`turn_started`、等待模型响应 LLM 行、并发工具、审批等待、失败工具、MCP、中断/取消、断线重连恢复进行中行。
   - 历史会话：多回合隔离、`turn_id` 关联、压缩导致缺失、legacy 归一化提示、telemetry 关闭但存在历史数据、深浅主题、搜索筛选、重连补齐、seq 缺口刷新。
 
@@ -675,7 +670,7 @@ CSS 与 JS 分工：
 ### Phase 2：布局、停靠与拖拽
 
 1. 重构 `App.tsx` 为 `agent-content` + `agent-chat`；标题栏开关；JS `ResizeObserver` 布局模式。
-2. 实现右侧/底部布局、medium 底部详情 sheet、narrow 全高 sheet、浮层、把柄拖拽/键盘/双击/持久化/aria 值。
+2. 实现右侧布局、narrow 全高 sheet、浮层、把柄拖拽/键盘/双击/持久化/aria 值。
 3. 引入 `happy-dom` 交互测试与 mock；覆盖拖拽、resize、侧边栏折叠、断点组合。
 4. 手动验收（§6）。
 

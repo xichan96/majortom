@@ -6,8 +6,8 @@
  * - `SessionTrace` / `TurnTrace` 是 `GET /api/sessions/:id/traces` 的响应结构。
  */
 
-/** 停靠位置：右侧 / 底部。 */
-export type Dock = 'right' | 'bottom'
+/** 停靠位置：只支持右侧（与工作区文件面板一致）。 */
+export type Dock = 'right'
 
 /** `TurnTrace.status`：文件事实或 `unknown`（不完整回合）。 */
 export type TurnStatus = 'ok' | 'error' | 'cancelled' | 'unknown'

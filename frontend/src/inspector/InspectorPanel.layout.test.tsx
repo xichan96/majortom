@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * 底部停靠布局：列表在 .insp-content（grid 第 1 列），概览/参数/结果栏作为
- * .inspector 的直接子项放在右侧 grid 第 2 列；右侧停靠仍保持上下排列。
+ * 右侧停靠布局：Inspector 只停靠在右侧（与工作区文件面板一致），
+ * 列表与详情都在 .insp-content 内上下排列，没有底部停靠 / 停靠切换按钮。
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { act } from 'react'
@@ -9,7 +9,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { InspectorPanel } from './InspectorPanel'
 import { buildInspectorModel } from './model'
 import type { LayoutMode } from './breakpoints'
-import type { Dock, InspectorState } from './types'
+import type { InspectorState } from './types'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -45,7 +45,7 @@ const model = buildInspectorModel({ turn: state.turnMeta, spans: [] })
 let container: HTMLDivElement
 let root: Root
 
-function renderPanel(dock: Dock, layout: LayoutMode) {
+function renderPanel(layout: LayoutMode) {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -55,9 +55,7 @@ function renderPanel(dock: Dock, layout: LayoutMode) {
         sessionId="s-1"
         model={model}
         state={state}
-        dock={dock}
         layout={layout}
-        onDockChange={() => {}}
         onClose={() => {}}
         onRetry={() => {}}
       />,
@@ -70,23 +68,41 @@ afterEach(() => {
   container?.remove()
 })
 
-describe('InspectorPanel 底部停靠布局', () => {
-  it('puts the detail column as a direct grid child on the right for wide bottom dock', () => {
-    renderPanel('bottom', 'wide')
-    expect(container.querySelector('.inspector > .insp-detail')).not.toBeNull()
-    expect(container.querySelector('.insp-content > .insp-detail')).toBeNull()
+describe('InspectorPanel 右侧停靠布局', () => {
+  it('keeps the detail stacked below the list inside .insp-content', () => {
+    renderPanel('wide')
+    expect(container.querySelector('.inspector > .insp-detail')).toBeNull()
+    expect(container.querySelector('.insp-content > .insp-detail')).not.toBeNull()
     expect(container.querySelector('.insp-content > .insp-list-wrap')).not.toBeNull()
   })
 
-  it('keeps the detail column on the right for medium bottom dock too', () => {
-    renderPanel('bottom', 'medium')
-    expect(container.querySelector('.inspector > .insp-detail')).not.toBeNull()
-    expect(container.querySelector('.insp-content > .insp-detail')).toBeNull()
+  it('never renders a dock switcher', () => {
+    renderPanel('wide')
+    expect(container.querySelector('.insp-dock-seg')).toBeNull()
+    expect(container.querySelector('[aria-label="停靠到底部"]')).toBeNull()
   })
 
-  it('keeps detail stacked below the list for right dock', () => {
-    renderPanel('right', 'wide')
-    expect(container.querySelector('.inspector > .insp-detail')).toBeNull()
+  it('keeps the same structure for medium layout', () => {
+    renderPanel('medium')
     expect(container.querySelector('.insp-content > .insp-detail')).not.toBeNull()
+    expect(container.querySelector('.insp-dock-seg')).toBeNull()
+  })
+
+  it('switches between the workspace files and inspector tabs', () => {
+    renderPanel('wide')
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    expect(Array.from(tabs).map((b) => b.textContent)).toEqual(['工作区文件', 'Trace'])
+    // 默认 Inspector tab
+    expect(container.querySelector('.insp-content')).not.toBeNull()
+    expect(container.querySelector('.insp-files')).toBeNull()
+
+    act(() => tabs[0].click())
+    expect(container.querySelector('.insp-files')).not.toBeNull()
+    expect(container.querySelector('.insp-content')).toBeNull()
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true')
+
+    act(() => tabs[1].click())
+    expect(container.querySelector('.insp-content')).not.toBeNull()
+    expect(container.querySelector('.insp-files')).toBeNull()
   })
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Check, Circle, CircleAlert, FolderTree, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Target } from 'lucide-react'
+import { Check, Circle, CircleAlert, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Sun, Target } from 'lucide-react'
 import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, renameSession } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
@@ -7,13 +7,12 @@ import { Markdown } from './components/Markdown'
 import { QuestionCard } from './components/QuestionCard'
 import { SessionItem, sessionTitle } from './components/SessionItem'
 import { SettingsModal } from './components/settings/SettingsModal'
-import { WorkspaceFilesPanel } from './components/files/WorkspaceFilesPanel'
 import { ToolGroup } from './components/ToolGroup'
 import { UsageBadge } from './components/UsageBadge'
 import { mapHistory } from './history'
 import { setLang, t } from './i18n'
 import { groupTimeline } from './toolGroups'
-import { InspectorPanel } from './inspector/InspectorPanel'
+import { InspectorPanel, type RightPanelTab } from './inspector/InspectorPanel'
 import { InspectorResizer } from './inspector/InspectorResizer'
 import { resizerEnabled } from './inspector/breakpoints'
 import { toolIndexKey, type ToolIndex, type ToolIndexEntry } from './inspector/model'
@@ -62,10 +61,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<'llm' | 'roles' | 'skills' | 'perm' | 'ctx' | 'ext' | 'rules' | 'general' | 'about'>('llm')
   const [filesOpen, setFilesOpen] = useState(false)
+  const [rightTab, setRightTab] = useState<RightPanelTab>('inspector')
   // 界面语言（config.toml 的 language）：启动时拉一次设置快照，保存后由设置弹窗回调更新。
   const [, setLangTick] = useState(0)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
-  const [conn, setConn] = useState<'connecting' | 'open' | 'reconnecting'>('connecting')
+  const [, setConn] = useState<'connecting' | 'open' | 'reconnecting'>('connecting')
   const [ready, setReady] = useState<Ready | null>(null)
   const [timeline, setTimeline] = useState<Item[]>([])
   const [streaming, setStreaming] = useState(false)
@@ -94,7 +94,9 @@ export default function App() {
   const connectSocketRef = useRef<(id: string) => void>(() => {})
   const toastSeq = useRef(0)
   const inspectorLayout = useInspectorLayout()
-  const inspector = useInspector({ sessionId: sid, toolIndex, enabled: inspectorLayout.prefs.open })
+  // 右侧面板（工作区文件 / Inspector）合并为一个开关，打开后由 tab 切换。
+  const rightPanelOpen = inspectorLayout.prefs.open || filesOpen
+  const inspector = useInspector({ sessionId: sid, toolIndex, enabled: rightPanelOpen })
   const inspectorRef = useRef(inspector)
   inspectorRef.current = inspector
 
@@ -523,9 +525,6 @@ export default function App() {
       costUsd: ready.cost_usd ?? null,
     }
   }, [ready])
-  const contextText = ready?.context_window
-    ? `ctx ${Math.round(((ready.context_tokens || 0) / ready.context_window) * 100)}%`
-    : ''
 
   const showPlan = goal && goal.goal && !['completed', 'cancelled'].includes(goal.status || '')
 
@@ -569,37 +568,32 @@ export default function App() {
             {sidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
           </button>
           <div className="agent-title-copy">
-            <div className="eyebrow"><span className="logo-dot" /> majortom {t('智能体')}</div>
             <h1>{curTitle}</h1>
             <div className="agent-sub">
               {ready ? `${ready.provider} / ${ready.model}${ready.role ? ` · @${ready.role}` : ''} · ${ready.branch || ''} ${ready.cwd || ''}` : t('连接中…')}
             </div>
           </div>
-          <span className={`conn-chip ${conn}`}><i className="dot" /><span>{conn === 'open' ? t('已连接') : conn === 'reconnecting' ? t('重连中…') : t('连接中…')}</span></span>
           {(ready?.plan_mode || showPlan) && (
             <span className="chip chip-mint">{t('计划模式')}{goal?.goal ? ` · ${goal.goal.slice(0, 16)}` : ''}</span>
           )}
-          {contextText && <span className="chip chip-usage" title={ready?.usage || ''}>{contextText}</span>}
           <UsageBadge usage={usageBadge} />
           <button
             type="button"
             className="icon-btn insp-toggle"
-            title={t('工具调用检查器')}
-            aria-label={t('工具调用检查器')}
-            aria-pressed={inspectorLayout.prefs.open}
-            onClick={inspectorLayout.toggleOpen}
+            title={t('工作区文件 / Trace')}
+            aria-label={t('工作区文件 / Trace')}
+            aria-pressed={rightPanelOpen}
+            onClick={() => {
+              if (rightPanelOpen) {
+                inspectorLayout.setOpen(false)
+                setFilesOpen(false)
+                return
+              }
+              inspectorLayout.setOpen(true)
+              setFilesOpen(false)
+            }}
           >
-            <Activity />
-          </button>
-          <button
-            type="button"
-            className="icon-btn insp-toggle"
-            title={t('工作区文件')}
-            aria-label={t('工作区文件')}
-            aria-pressed={filesOpen}
-            onClick={() => setFilesOpen((v) => !v)}
-          >
-            <FolderTree />
+            <PanelRight />
           </button>
           <button type="button" className="icon-btn" title={t('设置（⌘/Ctrl + ,）')} aria-label={t('设置')} onClick={() => setSettingsOpen(true)}><Settings /></button>
           <button type="button" className="icon-btn" title={t('切换主题')} aria-label={theme === 'dark' ? t('切换到浅色主题') : t('切换到深色主题')} onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}</button>
@@ -710,11 +704,10 @@ export default function App() {
               onOpenModels={() => { setSettingsSection('llm'); setSettingsOpen(true) }}
             />
           </div>
-          {inspectorLayout.prefs.open && (
+          {rightPanelOpen && (
             <>
-              {resizerEnabled(inspectorLayout.layoutMode, inspectorLayout.prefs.dock) && (
+              {resizerEnabled(inspectorLayout.layoutMode) && (
                 <InspectorResizer
-                  dock={inspectorLayout.prefs.dock}
                   size={inspectorLayout.size}
                   contentWidth={inspectorLayout.contentWidth}
                   contentHeight={inspectorLayout.contentHeight}
@@ -727,24 +720,19 @@ export default function App() {
                 sessionId={sid}
                 model={inspector.model}
                 state={inspector.state}
-                dock={inspectorLayout.prefs.dock}
                 layout={inspectorLayout.layoutMode}
-                onDockChange={inspectorLayout.setDock}
-                onClose={() => inspectorLayout.setOpen(false)}
+                onClose={() => {
+                  inspectorLayout.setOpen(false)
+                  setFilesOpen(false)
+                }}
                 onRetry={() => void inspector.refresh()}
                 turns={inspector.turns}
                 selectedTurnId={inspector.selectedTurnId}
                 onSelectTurn={inspector.selectTurn}
+                tab={rightTab}
+                onTabChange={setRightTab}
               />
             </>
-          )}
-          {filesOpen && (
-            <WorkspaceFilesPanel
-              layoutMode={inspectorLayout.layoutMode}
-              contentWidth={inspectorLayout.contentWidth}
-              contentHeight={inspectorLayout.contentHeight}
-              onClose={() => setFilesOpen(false)}
-            />
           )}
         </div>
       </main>

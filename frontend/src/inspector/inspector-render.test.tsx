@@ -89,15 +89,13 @@ describe('InspectorPanel 渲染冒烟', () => {
         sessionId="s-1"
         model={model}
         state={state()}
-        dock="right"
         layout="wide"
-        onDockChange={() => {}}
         onClose={() => {}}
         onRetry={() => {}}
       />,
     )
     const text = plain(html)
-    expect(text).toContain('Inspector')
+    expect(text).toContain('Trace')
     expect(text).toContain('Turn 3')
     expect(text).toContain('总耗时')
     expect(text).toContain('峰值并发')
@@ -105,10 +103,10 @@ describe('InspectorPanel 渲染冒烟', () => {
     expect(text).toContain('LLM #1')
     expect(text).toContain('Read')
     expect(text).toContain('Approval')
-    // 会话副标题已移除，标题行右侧只剩停靠切换 + 关闭
+    // 会话副标题已移除；只支持右侧停靠，标题行右侧只剩关闭按钮
     expect(html).not.toContain('会话 s-1')
-    // 停靠切换按钮在 wide 下可见
-    expect(html).toContain('停靠到底部')
+    expect(html).not.toContain('停靠到底部')
+    expect(html).not.toContain('insp-dock-seg')
   })
 
   it('renders all turns together without a turn selector', () => {
@@ -142,9 +140,7 @@ describe('InspectorPanel 渲染冒烟', () => {
         sessionId="s-1"
         model={model}
         state={state()}
-        dock="right"
         layout="wide"
-        onDockChange={() => {}}
         onClose={() => {}}
         onRetry={() => {}}
       />,
@@ -161,22 +157,20 @@ describe('InspectorPanel 渲染冒烟', () => {
     expect(model.rows.some((r) => r.turnId === TURN_ID)).toBe(true)
   })
 
-  it('hides the dock switcher on narrow sheets', () => {
+  it('keeps the close button visible on narrow sheets', () => {
     const model = buildInspectorModel({ turn: turn(), spans })
     const html = renderToString(
       <InspectorPanel
         sessionId="s-1"
         model={model}
         state={state()}
-        dock="right"
         layout="narrow"
-        onDockChange={() => {}}
         onClose={() => {}}
         onRetry={() => {}}
       />,
     )
     expect(html).not.toContain('停靠到底部')
-    expect(html).toContain('关闭 Inspector')
+    expect(html).toContain('关闭 Trace')
   })
 
   it('shows the truncated and legacy notices', () => {
@@ -187,9 +181,7 @@ describe('InspectorPanel 渲染冒烟', () => {
         sessionId="s-1"
         model={model}
         state={state({ turnMeta: truncatedTurn })}
-        dock="right"
         layout="wide"
-        onDockChange={() => {}}
         onClose={() => {}}
         onRetry={() => {}}
       />,
@@ -206,9 +198,7 @@ describe('InspectorPanel 渲染冒烟', () => {
         sessionId="s-1"
         model={model}
         state={state({ captureEnabled: false, available: true })}
-        dock="right"
         layout="wide"
-        onDockChange={() => {}}
         onClose={() => {}}
         onRetry={() => {}}
       />,
@@ -223,9 +213,7 @@ describe('InspectorPanel 渲染冒烟', () => {
         sessionId="s-1"
         model={model}
         state={state({ turnMeta: null, spans: [], available: false, captureEnabled: false })}
-        dock="right"
         layout="wide"
-        onDockChange={() => {}}
         onClose={() => {}}
         onRetry={() => {}}
       />,
@@ -240,9 +228,7 @@ describe('InspectorPanel 渲染冒烟', () => {
         sessionId="s-1"
         model={model}
         state={state({ error: '加载调用轨迹失败 (500)' })}
-        dock="right"
         layout="wide"
-        onDockChange={() => {}}
         onClose={() => {}}
         onRetry={() => {}}
       />,

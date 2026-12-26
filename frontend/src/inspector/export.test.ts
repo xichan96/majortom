@@ -125,7 +125,7 @@ describe('Inspector 导出数据', () => {
       now: new Date('2026-12-25T13:27:46.000Z'),
     })
     const md = inspectorExportMarkdown(data)
-    expect(md).toContain('# majortom Inspector 导出')
+    expect(md).toContain('# majortom Trace 导出')
     expect(md).toContain('会话：`s-1`')
     expect(md).toContain('Turn 3')
     expect(md).toContain('峰值并发')

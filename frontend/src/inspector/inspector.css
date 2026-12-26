@@ -1,8 +1,9 @@
 /* ============================================================
    Inspector（工具调用检查器）
    布局模式由 JS ResizeObserver 计算后通过 class 应用：
-   .agent-content.layout-{wide|medium|narrow}.dock-{right|bottom}
-     + .is-overlay（右侧浮层） / .is-sheet（窄屏全高 sheet） / .detail-sheet（底部 sheet 详情）
+   .agent-content.layout-{wide|medium|narrow}.dock-right
+     + .is-overlay（右侧浮层） / .is-sheet（窄屏全高 sheet）
+   Inspector 只停靠在右侧（与工作区文件面板一致），没有底部停靠。
    断点常量只在 frontend/src/inspector/breakpoints.ts 里，CSS 不写阈值。
    ============================================================ */
 
@@ -14,7 +15,6 @@
   min-height: 0;
   flex-direction: row;
 }
-.agent-content.dock-bottom { flex-direction: column; }
 
 .agent-chat {
   flex: 1 1 auto;
@@ -36,43 +36,7 @@
   border-left: 1px solid var(--line);
   width: var(--inspector-size, clamp(560px, 48cqw, 700px));
 }
-.agent-content.dock-bottom .inspector {
-  width: 100%;
-  align-self: stretch;
-  height: var(--inspector-size, clamp(300px, 42%, 420px));
-  max-height: 100%;
-  border-left: 0;
-  border-top: 1px solid var(--line);
-  display: grid;
-  /* 宽度自适应：列表占剩余空间，概览/参数/结果栏在右侧按比例伸缩 */
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 38%);
-  grid-template-rows: auto auto auto minmax(0, 1fr);
-}
-.agent-content.dock-bottom .insp-head { grid-column: 1 / -1; grid-row: 1; }
-.agent-content.dock-bottom .insp-toolbar { grid-column: 1 / -1; grid-row: 3; }
-.agent-content.dock-bottom .insp-content { grid-column: 1; grid-row: 4; min-height: 0; min-width: 0; }
-.agent-content.dock-bottom .inspector > .insp-detail {
-  grid-column: 2;
-  grid-row: 4;
-  width: auto;
-  min-width: 0;
-  height: auto;
-  min-height: 0;
-  border-top: 0;
-  border-left: 1px solid var(--line-strong);
-}
-/* medium / narrow 底部停靠：列表全宽，详情在 Inspector 内替换列表（sheet） */
-.agent-content.detail-sheet.dock-bottom .inspector {
-  grid-template-columns: minmax(0, 1fr);
-}
-.agent-content.detail-sheet.dock-bottom .insp-content { grid-column: 1; }
-.agent-content.detail-sheet.dock-bottom .insp-detail {
-  grid-column: 1;
-  grid-row: 4;
-  border-left: 0;
-}
-
-/* 右侧浮层（medium / narrow 右侧停靠）：相对 .agent-content 定位 */
+/* 右侧浮层（medium / narrow）：相对 .agent-content 定位 */
 .agent-content.is-overlay .inspector {
   position: absolute;
   top: 0;
@@ -95,13 +59,16 @@
   border: 0;
   box-shadow: var(--shadow-float);
 }
-.agent-content.is-sheet.dock-bottom .inspector {
-  display: flex;
-  flex-direction: column;
-  grid-template-columns: none;
-  grid-template-rows: none;
+.agent-content.is-sheet .insp-content { flex: 1 1 auto; min-height: 0; }
+
+/* ---------- 右侧面板 tab（工作区文件 / Inspector） ---------- */
+.insp-head-row-tabs { gap: 6px; }
+.insp-panel-tabs button {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; font-size: 10.5px;
 }
-.agent-content.is-sheet.dock-bottom .insp-content { grid-column: auto; grid-row: auto; }
+.insp-panel-tabs button svg { width: 12px; height: 12px; }
+.insp-pane { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.insp-files { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 
 /* ---------- 工作区文件面板（复用 .inspector 右侧抽屉外壳） ---------- */
 /* 宽度由把柄写入 `--files-panel-size`（与 Inspector 的 `--inspector-size` 分开）。 */
@@ -159,37 +126,23 @@
   display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700;
   color: var(--text); white-space: nowrap; flex: 0 0 auto;
 }
-.insp-title svg { width: 14px; height: 14px; color: var(--accent-blue); }
+.insp-title svg { width: 14px; height: 14px; color: var(--muted); }
 .insp-head .icon-btn.sm { width: 24px; height: 24px; }
 .insp-head .icon-btn.sm svg { width: 14px; height: 14px; }
 .insp-turn-select {
   height: 20px; max-width: 150px; padding: 0 6px; border: 1px solid transparent;
-  border-radius: 999px; background: var(--mint-soft); color: var(--mint-strong);
+  border-radius: 999px; background: var(--surface-2); color: var(--text-soft);
   font: inherit; font-size: 9px; font-weight: 650; cursor: pointer; outline: none;
 }
-.insp-turn-select:hover, .insp-turn-select:focus-visible { border-color: color-mix(in srgb, var(--mint-strong) 40%, transparent); }
+.insp-turn-select:hover, .insp-turn-select:focus-visible { border-color: var(--line-strong); }
 .insp-turn-select option { background: var(--surface); color: var(--text); }
 .insp-sub {
   flex: 0 1 auto; min-width: 0; color: var(--muted-2); font-size: 9.5px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .insp-head-row-sub .insp-stats { flex: 0 0 auto; overflow: visible; }
-.insp-dock-seg {
-  display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 7px;
-  background: var(--surface-2); gap: 2px; flex: 0 0 auto;
-}
-.insp-dock-seg button {
-  display: inline-grid; place-items: center; width: 24px; height: 22px; padding: 0;
-  border: 0; border-radius: 5px; background: none; color: var(--muted); cursor: pointer;
-}
-.insp-dock-seg button svg { width: 13px; height: 13px; }
-.insp-dock-seg button:hover { color: var(--text); }
-.insp-dock-seg button.on { background: var(--surface); color: var(--accent-blue); box-shadow: var(--shadow-card); }
-/* 停靠切换与关闭按钮靠右贴边：标题行内用 margin-left:auto 把这一组推到最右 */
-.insp-head-row > .insp-dock-seg { margin-left: auto; }
+/* 停靠切换已移除（只支持右侧停靠），标题行右侧只剩关闭按钮 */
 .insp-head-row > .icon-btn.sm { margin-left: auto; }
-/* 停靠切换存在时由它负责贴右，关闭按钮紧随其后 */
-.insp-head-row > .insp-dock-seg + .icon-btn.sm { margin-left: 0; }
 
 /* ---------- 统计条 ---------- */
 .insp-stats {
@@ -223,10 +176,10 @@
 .insp-fchip em { font-style: normal; font-family: var(--font-mono); font-size: 8.5px; color: var(--muted-2); }
 .insp-fchip:hover { border-color: var(--line-strong); color: var(--text); }
 .insp-fchip.on {
-  border-color: color-mix(in srgb, var(--accent-blue) 45%, var(--line));
-  background: color-mix(in srgb, var(--accent-blue) 8%, var(--surface)); color: var(--text);
+  border-color: var(--line-strong);
+  background: var(--surface-2); color: var(--text);
 }
-.insp-fchip.on em { color: var(--accent-blue); }
+.insp-fchip.on em { color: var(--text-soft); }
 .insp-fchip[data-filter="failed"].on { border-color: color-mix(in srgb, var(--coral) 45%, var(--line)); background: var(--coral-soft); }
 .insp-fchip[data-filter="failed"].on em { color: var(--danger-text); }
 .insp-search {
@@ -277,10 +230,10 @@
   background: none; cursor: pointer; font-size: 11px; text-align: left; color: inherit;
 }
 .insp-row:hover { background: var(--hover-bg); }
-.insp-row:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+.insp-row:focus-visible { outline: 2px solid var(--line-strong); outline-offset: -2px; }
 .insp-row.selected {
-  background: color-mix(in srgb, var(--accent-blue) 7%, var(--surface));
-  box-shadow: inset 2px 0 0 var(--accent-blue);
+  background: var(--surface-2);
+  box-shadow: inset 2px 0 0 var(--text-soft);
 }
 /* 多回合：行左侧色条按回合着色 */
 .insp-row[data-turn-index="0"] { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent-blue) 55%, transparent); }
@@ -289,14 +242,14 @@
 .insp-row[data-turn-index="3"] { box-shadow: inset 2px 0 0 color-mix(in srgb, #8b6bd8 55%, transparent); }
 .insp-row[data-turn-index="4"] { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--coral) 55%, transparent); }
 .insp-row[data-turn-index="5"] { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--muted) 45%, transparent); }
-.insp-row[data-turn-index].selected { box-shadow: inset 2px 0 0 var(--accent-blue); }
+.insp-row[data-turn-index].selected { box-shadow: inset 2px 0 0 var(--text-soft); }
 .insp-row.is-failed .insp-name-text { color: var(--danger-text); }
 .insp-st { display: grid; place-items: center; }
 .insp-st svg { width: 13px; height: 13px; }
-.insp-st.ok { color: var(--mint-strong); }
+.insp-st.ok { color: var(--text-soft); }
 .insp-st.failed { color: var(--coral); }
 .insp-st.cancelled { color: var(--muted-2); }
-.insp-st.running { color: var(--accent-blue); }
+.insp-st.running { color: var(--muted); }
 .insp-spin { animation: spin 1s linear infinite; }
 .insp-name { display: flex; align-items: center; gap: 5px; min-width: 0; }
 /* 回合标签：多回合时区分行所属回合，颜色按 turnIndex 循环 */
@@ -314,11 +267,11 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font: 650 10px var(--font-mono); color: var(--text);
 }
-.insp-kind-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 6px; background: var(--mint-strong); }
-.insp-kind-dot.k-llm { background: var(--accent-blue); }
+.insp-kind-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 6px; background: var(--muted-2); }
+.insp-kind-dot.k-llm { background: var(--muted); }
 .insp-kind-dot.k-approval { background: var(--amber); }
 .insp-kind-dot.k-mcp { background: #8b6bd8; }
-.insp-kind-dot.k-tool { background: var(--mint-strong); }
+.insp-kind-dot.k-tool { background: var(--muted-2); }
 .insp-target { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-soft); }
 .insp-target .file-icon { width: 13px; height: 13px; }
 .insp-target-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -335,9 +288,9 @@
 }
 .insp-wf-bar {
   position: absolute; top: 5px; height: 8px; border-radius: 4px;
-  background: var(--mint-strong); min-width: 2px;
+  background: var(--muted-2); min-width: 2px;
 }
-.insp-wf-bar.k-llm { background: var(--accent-blue); }
+.insp-wf-bar.k-llm { background: var(--muted); }
 .insp-wf-bar.k-approval { background: var(--amber); }
 .insp-wf-bar.k-mcp { background: #8b6bd8; }
 .insp-wf-bar.is-failed { background: var(--coral); }
@@ -403,8 +356,8 @@
 .insp-phase-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); }
 .insp-phase-value { text-align: right; white-space: nowrap; color: var(--muted); font: 9.5px var(--font-mono); }
 .insp-pbar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
-.insp-pbar i { display: block; height: 100%; border-radius: 4px; background: var(--mint-strong); }
-.insp-pbar i.tone-blue { background: var(--accent-blue); }
+.insp-pbar i { display: block; height: 100%; border-radius: 4px; background: var(--muted-2); }
+.insp-pbar i.tone-blue { background: var(--muted); }
 .insp-pbar i.tone-amber { background: var(--amber); }
 .insp-pbar i.tone-coral { background: var(--coral); }
 .insp-pbar i.tone-muted { background: var(--muted-2); }
@@ -431,30 +384,48 @@
 .insp-resizer:hover::after, .insp-resizer:focus-visible::after, .insp-resizer.dragging::after {
   left: 1.5px; width: 3px; background: var(--accent-blue); opacity: 1;
 }
-.agent-content.dock-bottom .insp-resizer { width: auto; height: 6px; flex: 0 0 6px; cursor: row-resize; }
-.agent-content.dock-bottom .insp-resizer::before { left: 0; right: 0; top: 2px; bottom: auto; width: auto; height: 1px; }
-.agent-content.dock-bottom .insp-resizer::after { left: 50%; top: 2px; width: 24px; height: 2px; transform: translateX(-50%); }
-.agent-content.dock-bottom .insp-resizer:hover::before,
-.agent-content.dock-bottom .insp-resizer:focus-visible::before,
-.agent-content.dock-bottom .insp-resizer.dragging::before { left: 0; right: 0; top: 1px; width: auto; height: 3px; }
-.agent-content.dock-bottom .insp-resizer:hover::after,
-.agent-content.dock-bottom .insp-resizer:focus-visible::after,
-.agent-content.dock-bottom .insp-resizer.dragging::after { top: 1.5px; height: 3px; }
 /* 浮层 / sheet 模式隐藏把柄并禁止拖拽 */
 .agent-content.is-overlay .insp-resizer,
 .agent-content.is-sheet .insp-resizer { display: none; }
 
 body.is-resizing { user-select: none; }
-body.is-dragging-panel { user-select: none; cursor: grabbing; }
 
-/* ---------- 面板拖动换位（拖标题栏在右侧 / 底部停靠间切换） ---------- */
-.insp-head { cursor: grab; }
-.insp-head:active { cursor: grabbing; }
-.insp-head button, .insp-head select, .insp-head input { cursor: pointer; }
-.inspector.is-dragging { opacity: .82; }
-.inspector.is-dragging .insp-head { cursor: grabbing; }
-/* 落点提示：底部停靠时面板底部高亮，右侧停靠时左侧边缘高亮 */
-.inspector.drop-bottom { box-shadow: inset 0 -3px 0 0 var(--accent-blue); }
-.inspector.drop-right { box-shadow: inset 3px 0 0 0 var(--accent-blue); }
 body.is-resizing.resizing-col, body.is-resizing.resizing-col * { cursor: col-resize !important; }
-body.is-resizing.resizing-row, body.is-resizing.resizing-row * { cursor: row-resize !important; }
+
+/* ============================================================
+   移动端 / 窄屏自适应（阈值与 inspector/breakpoints.ts 的
+   WIDE_MIN_WIDTH=960 / MEDIUM_MIN_WIDTH=640 对齐）
+   ============================================================ */
+
+/* medium（640–959）：右侧浮层收窄到 86%，给对话区留出可读宽度 */
+.agent-content.is-overlay .inspector { width: min(640px, 86%); }
+
+/* narrow（< 640）：全高 sheet 下的列表与详情 */
+.agent-content.is-sheet .insp-head-row { flex-wrap: wrap; row-gap: 4px; }
+.agent-content.is-sheet .insp-title { font-size: 11.5px; }
+.agent-content.is-sheet .insp-stats { flex: 1 1 100%; overflow-x: auto; }
+.agent-content.is-sheet .insp-list-head,
+.agent-content.is-sheet .insp-row {
+  grid-template-columns: 18px minmax(0, 1fr) 46px minmax(72px, 0.9fr);
+  gap: 6px; padding: 0 8px;
+}
+.agent-content.is-sheet .insp-list-head > span:nth-child(3),
+.agent-content.is-sheet .insp-list-head > span:nth-child(4),
+.agent-content.is-sheet .insp-row > .insp-size,
+.agent-content.is-sheet .insp-row > .insp-target { display: none; }
+.agent-content.is-sheet .insp-row { height: 36px; font-size: 11px; }
+.agent-content.is-sheet .insp-detail { height: 46%; min-height: 150px; }
+.agent-content.is-sheet .insp-dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.agent-content.is-sheet .insp-phase { grid-template-columns: 62px minmax(0, 1fr) 52px; gap: 6px; }
+.agent-content.is-sheet .insp-detail-body { padding: 8px 10px 10px; }
+
+/* 超窄屏（< 400）：再隐藏耗时列，只保留状态 / 名称 / 工作流 */
+@media (max-width: 400px) {
+  .agent-content.is-sheet .insp-list-head,
+  .agent-content.is-sheet .insp-row {
+    grid-template-columns: 16px minmax(0, 1fr) 40px;
+    gap: 5px; padding: 0 6px;
+  }
+  .agent-content.is-sheet .insp-list-head > span:nth-child(5),
+  .agent-content.is-sheet .insp-row > .insp-dur { display: none; }
+}

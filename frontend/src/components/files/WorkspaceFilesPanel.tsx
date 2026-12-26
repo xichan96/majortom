@@ -65,7 +65,9 @@ export interface WorkspaceFilesPanelProps {
   /** `.agent-content` 的尺寸（用于把柄 clamp）。 */
   contentWidth: number
   contentHeight: number
-  onClose: () => void
+  onClose?: () => void
+  /** 嵌入模式：只渲染内容，不渲染抽屉外壳 / 标题栏 / 把柄（由右侧面板的 tab 承载）。 */
+  embedded?: boolean
 }
 
 /** 把已加载的目录树拍平成带缩进的行。 */
@@ -88,6 +90,7 @@ export function WorkspaceFilesPanel({
   contentWidth,
   contentHeight,
   onClose,
+  embedded = false,
 }: WorkspaceFilesPanelProps) {
   // 尺寸变量写在面板自身，而不是 `.agent-content`：两者共用容器时互不干扰。
   const panelRef = useRef<HTMLElement>(null)
@@ -176,8 +179,8 @@ export function WorkspaceFilesPanel({
 
   const rows = useMemo(() => flatten(tree, ''), [tree])
 
-  const size = clampInspectorSize(width, contentWidth, 'right', contentHeight)
-  const canResize = resizerEnabled(layoutMode, 'right')
+  const size = clampInspectorSize(width, contentWidth)
+  const canResize = resizerEnabled(layoutMode)
 
   // 把当前宽度写到面板自身的 CSS 变量（拖拽期间由 Resizer 直接写，避免 React 重算）。
   useEffect(() => {
@@ -191,7 +194,7 @@ export function WorkspaceFilesPanel({
   }, [width, size])
 
   const onResize = useCallback((next: number, commit: boolean) => {
-    const clamped = clampInspectorSize(next, contentWidth, 'right', contentHeight)
+    const clamped = clampInspectorSize(next, contentWidth)
     if (commit) {
       setWidth(clamped)
       saveWidth(clamped)
@@ -199,7 +202,7 @@ export function WorkspaceFilesPanel({
     }
     // 拖拽中只更新本地状态，不持久化
     setWidth(clamped)
-  }, [contentWidth, contentHeight])
+  }, [contentWidth])
 
   const onResetWidth = useCallback(() => {
     const el = panelRef.current
@@ -208,11 +211,69 @@ export function WorkspaceFilesPanel({
     saveWidth(null)
   }, [])
 
+  const body = (
+    <div className="files-panel-body">
+      <div className="files-panel-list" role="tree" aria-label={t('文件列表')}>
+        {rows.length === 0 && <div className="field-hint">{t('（空目录）')}</div>}
+        {rows.map((row) => (
+          <button
+            key={row.entry.path}
+            type="button"
+            role="treeitem"
+            aria-selected={row.entry.path === active}
+            className={`skill-file-row${row.entry.path === active ? ' active' : ''}`}
+            style={{ paddingLeft: 6 + row.depth * 12 }}
+            title={row.entry.path}
+            onClick={() => (row.entry.is_dir ? toggleDir(row.entry) : void openFile(row.entry))}
+          >
+            {row.entry.is_dir ? (
+              <>
+                {tree.open.has(row.entry.path) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                <FolderIcon open={tree.open.has(row.entry.path)} size={13} />
+              </>
+            ) : (
+              <FileIcon path={row.entry.name} size={13} />
+            )}
+            <span className="skill-file-label">{row.entry.name}</span>
+            {!row.entry.is_dir && row.entry.size > 0 && (
+              <span className="skill-file-size">{formatSize(row.entry.size)}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <div className="files-panel-detail">
+        {error && <div className="md-body file-preview-error">{error}</div>}
+        {!error && loading && <div className="md-body">{t('加载中…')}</div>}
+        {!error && !loading && file && (
+          <>
+            <div className="files-detail-head">
+              <FileIcon path={file.name} size={13} />
+              <strong>{file.name}</strong>
+              <span>{formatSize(file.size)}</span>
+            </div>
+            <FilePreview
+              content={file.content}
+              name={file.name}
+              rawUrl={rawFileUrl(rootId, file.path)}
+              className="files-detail-body"
+            />
+          </>
+        )}
+        {!error && !loading && !file && (
+          <div className="md-body file-preview-empty">{t('从左侧选择一个文件查看详情')}</div>
+        )}
+      </div>
+    </div>
+  )
+
+  // 嵌入模式：由右侧面板（InspectorPanel）的 tab 提供外壳与标题栏。
+  if (embedded) return body
+
   return (
     <>
       {canResize && (
         <InspectorResizer
-          dock="right"
           size={size}
           contentWidth={contentWidth}
           contentHeight={contentHeight}
@@ -253,59 +314,7 @@ export function WorkspaceFilesPanel({
         </div>
       </div>
 
-      <div className="files-panel-body">
-        <div className="files-panel-list" role="tree" aria-label={t('文件列表')}>
-          {rows.length === 0 && <div className="field-hint">{t('（空目录）')}</div>}
-          {rows.map((row) => (
-            <button
-              key={row.entry.path}
-              type="button"
-              role="treeitem"
-              aria-selected={row.entry.path === active}
-              className={`skill-file-row${row.entry.path === active ? ' active' : ''}`}
-              style={{ paddingLeft: 6 + row.depth * 12 }}
-              title={row.entry.path}
-              onClick={() => (row.entry.is_dir ? toggleDir(row.entry) : void openFile(row.entry))}
-            >
-              {row.entry.is_dir ? (
-                <>
-                  {tree.open.has(row.entry.path) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                  <FolderIcon open={tree.open.has(row.entry.path)} size={13} />
-                </>
-              ) : (
-                <FileIcon path={row.entry.name} size={13} />
-              )}
-              <span className="skill-file-label">{row.entry.name}</span>
-              {!row.entry.is_dir && row.entry.size > 0 && (
-                <span className="skill-file-size">{formatSize(row.entry.size)}</span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        <div className="files-panel-detail">
-          {error && <div className="md-body file-preview-error">{error}</div>}
-          {!error && loading && <div className="md-body">{t('加载中…')}</div>}
-          {!error && !loading && file && (
-            <>
-              <div className="files-detail-head">
-                <FileIcon path={file.name} size={13} />
-                <strong>{file.name}</strong>
-                <span>{formatSize(file.size)}</span>
-              </div>
-              <FilePreview
-                content={file.content}
-                name={file.name}
-                rawUrl={rawFileUrl(rootId, file.path)}
-                className="files-detail-body"
-              />
-            </>
-          )}
-          {!error && !loading && !file && (
-            <div className="md-body file-preview-empty">{t('从左侧选择一个文件查看详情')}</div>
-          )}
-        </div>
-      </div>
+      {body}
     </aside>
     </>
   )

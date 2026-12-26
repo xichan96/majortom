@@ -1,45 +1,56 @@
 /**
  * Inspector 抽屉外壳（§2.2 / §5.4）。
  *
- * 标题栏（标题、当前回合 chip、实时状态 chip、停靠切换、关闭）、统计条（6 项）、
+ * 标题栏（标题、当前回合 chip、实时状态 chip、关闭）、统计条（6 项）、
  * 工具栏（筛选 + 搜索）、调用列表 / 详情。
  *
- * 布局由 `.agent-content` 上的 class 驱动（`layout-*` / `dock-*` / `is-overlay` /
- * `is-sheet` / `detail-sheet`）；这里只负责内容与状态。
+ * 布局由 `.agent-content` 上的 class 驱动（`layout-*` / `dock-right` / `is-overlay` /
+ * `is-sheet`）；这里只负责内容与状态。Inspector 只停靠在右侧（与工作区文件面板一致），
+ * 不再提供底部停靠与停靠切换按钮。
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   CircleAlert,
-  PanelBottom,
-  PanelRight,
+  FolderTree,
   Search,
   X,
 } from 'lucide-react'
 import { t } from '../i18n'
+import { WorkspaceFilesPanel } from '../components/files/WorkspaceFilesPanel'
 import { InspectorDetail, type DetailTab } from './InspectorDetail'
 import { InspectorList } from './InspectorList'
 import { FILTER_LABELS, filterCounts, filterInspectorRows } from './model'
 import { formatMs } from './format'
-import { bottomDetailMode, sheetMode, type LayoutMode } from './breakpoints'
-import type { Dock, InspectorModel, InspectorState, TurnMeta } from './types'
+import { sheetMode, type LayoutMode } from './breakpoints'
+import type { InspectorModel, InspectorState, TurnMeta } from './types'
 import type { InspectorFilter } from './model'
-import { usePanelDockDrag } from '../components/PanelDockDrag'
 
 export interface InspectorPanelProps {
   sessionId: string
   model: InspectorModel
   state: InspectorState
-  dock: Dock
   layout: LayoutMode
-  onDockChange: (dock: Dock) => void
   onClose: () => void
   onRetry: () => void
   /** 回合列表（最新在前）；保留以兼容旧调用。 */
   turns?: TurnMeta[]
   selectedTurnId?: string
   onSelectTurn?: (turnId: string) => void
+  /** 右侧面板的当前 tab（工作区文件 / Inspector）。 */
+  tab?: RightPanelTab
+  onTabChange?: (tab: RightPanelTab) => void
+  /** 文件 tab 的根 id，默认 `workspace`。 */
+  filesRootId?: string
 }
+
+/** 右侧面板的两个 tab。 */
+export type RightPanelTab = 'files' | 'inspector'
+
+const RIGHT_TABS: { id: RightPanelTab; label: string; icon: typeof Activity }[] = [
+  { id: 'files', label: '工作区文件', icon: FolderTree },
+  { id: 'inspector', label: 'Trace', icon: Activity },
+]
 
 const FILTERS: InspectorFilter[] = ['all', 'tool', 'failed', 'slow']
 
@@ -47,7 +58,7 @@ const FILTERS: InspectorFilter[] = ['all', 'tool', 'failed', 'slow']
 function statusChip(state: InspectorState, model: InspectorModel): { text: string; cls: string } {
   if (state.error) return { text: t('读取失败'), cls: 'chip chip-coral' }
   if (state.loading) return { text: t('加载中…'), cls: 'chip' }
-  if (model.rows.some((r) => r.status === 'running')) return { text: t('实时'), cls: 'chip chip-mint' }
+  if (model.rows.some((r) => r.status === 'running')) return { text: t('实时'), cls: 'chip' }
   if (!state.available) return { text: t('无数据'), cls: 'chip' }
   if (!state.captureEnabled) return { text: t('未开启采集'), cls: 'chip chip-amber' }
   return { text: t('历史'), cls: 'chip' }
@@ -68,23 +79,29 @@ function emptyStateText(state: InspectorState, model: InspectorModel, filtered: 
 export function InspectorPanel({
   model,
   state,
-  dock,
   layout,
-  onDockChange,
   onClose,
   onRetry,
+  tab: tabProp,
+  onTabChange,
+  filesRootId = 'workspace',
 }: InspectorPanelProps) {
+  const [innerTab, setInnerTab] = useState<RightPanelTab>('inspector')
+  const activeTab = tabProp ?? innerTab
+  const setActiveTab = (next: RightPanelTab) => {
+    if (tabProp === undefined) setInnerTab(next)
+    onTabChange?.(next)
+  }
   const [filter, setFilter] = useState<InspectorFilter>('all')
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tab, setTab] = useState<DetailTab>('overview')
   const [sheetDetailOpen, setSheetDetailOpen] = useState(false)
-  // 拖拽标题栏把整个面板在右侧 / 底部停靠之间换位（窄屏 sheet 不启用）。
-  const dockDrag = usePanelDockDrag({
-    dock,
-    enabled: !sheetMode(layout),
-    onDockChange,
-  })
+  // 文件 tab 首次打开时才挂载（避免每次打开面板都拉一次目录）。
+  const [filesMounted, setFilesMounted] = useState(activeTab === 'files')
+  useEffect(() => {
+    if (activeTab === 'files') setFilesMounted(true)
+  }, [activeTab])
 
   const counts = useMemo(() => filterCounts(model.rows), [model.rows])
   const rows = useMemo(
@@ -105,7 +122,7 @@ export function InspectorPanel({
   const selectRow = (id: string) => {
     setSelectedId(id)
     setTab('overview')
-    if (bottomDetailMode(layout) === 'sheet') setSheetDetailOpen(true)
+    if (sheetMode(layout)) setSheetDetailOpen(true)
   }
 
   const multiTurn = (model.turns?.length ?? 0) > 1
@@ -118,12 +135,9 @@ export function InspectorPanel({
   if (state.available && !state.captureEnabled) notices.push(t('当前未开启采集（历史数据）'))
   if (state.scanTruncated) notices.push(t('数据不完整（会话扫描已截断）'))
 
-  const sheet = bottomDetailMode(layout) === 'sheet'
+  // 窄屏全高 sheet：详情在 Inspector 内替换列表（带「返回列表」按钮）。
+  const sheet = sheetMode(layout)
   const showSheetDetail = sheet && sheetDetailOpen && selectedRow !== null
-  const compact = sheetMode(layout)
-  // 底部停靠（wide / medium）：列表在左，详情作为 .inspector 的直接子项放进右侧 grid 列；
-  // 右侧停靠时列表和详情仍在 .insp-content 内上下排列。
-  const sideBySide = dock === 'bottom' && !sheet
 
   const stats = [
     { label: t('总耗时'), value: formatMs(model.stats.totalMs), cls: '' },
@@ -155,66 +169,68 @@ export function InspectorPanel({
     />
   )
 
-  return (
-    <aside
-      className={`inspector${dockDrag.dragging ? ' is-dragging' : ''}${dockDrag.dropDock ? ` drop-${dockDrag.dropDock}` : ''}`}
-      aria-label={t('工具调用检查器')}
-    >
-      <div
-        className="insp-head"
-        title={t('拖拽面板可切换停靠位置')}
-        onPointerDown={dockDrag.onPointerDown}
-        onPointerMove={dockDrag.onPointerMove}
-        onPointerUp={dockDrag.onPointerUp}
-        onPointerCancel={dockDrag.onPointerCancel}
+  const tabBar = (
+    <div className="insp-head-row insp-head-row-tabs">
+      <div className="insp-tabs insp-panel-tabs" role="tablist" aria-label={t('右侧面板')}>
+        {RIGHT_TABS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`right-tab-${id}`}
+            aria-selected={activeTab === id}
+            aria-controls={`right-panel-${id}`}
+            className={activeTab === id ? 'on' : ''}
+            onClick={() => setActiveTab(id)}
+          >
+            <Icon aria-hidden="true" />
+            {t(label)}
+          </button>
+        ))}
+      </div>
+      <span className="spacer" />
+      <button
+        type="button"
+        className="icon-btn sm"
+        title={t('关闭 Trace')}
+        aria-label={t('关闭 Trace')}
+        onClick={onClose}
       >
+        <X />
+      </button>
+    </div>
+  )
+
+  const filesEl = (
+    <div className="insp-files" role="tabpanel" id="right-panel-files" aria-labelledby="right-tab-files">
+      {filesMounted && (
+        <WorkspaceFilesPanel
+          rootId={filesRootId}
+          layoutMode={layout}
+          contentWidth={0}
+          contentHeight={0}
+          embedded
+        />
+      )}
+    </div>
+  )
+
+  const inspectorEl = (
+    <div className="insp-pane" role="tabpanel" id="right-panel-inspector" aria-labelledby="right-tab-inspector">
+      <div className="insp-head">
         <div className="insp-head-row">
           <span className="insp-title">
             <Activity aria-hidden="true" />
-            Inspector
+            Trace
           </span>
           {multiTurn ? (
-            <span className="chip chip-mint">
+            <span className="chip">
               {t('{n} 个回合', { n: model.turns?.length ?? 0 })}
             </span>
           ) : (
-            state.turnMeta?.turn !== undefined && <span className="chip chip-mint">Turn {state.turnMeta.turn}</span>
+            state.turnMeta?.turn !== undefined && <span className="chip">Turn {state.turnMeta.turn}</span>
           )}
           <span className={statusChip(state, model).cls}>{statusChip(state, model).text}</span>
-          <span className="spacer" />
-          {!compact && (
-            <div className="insp-dock-seg" role="group" aria-label={t('停靠位置')}>
-              <button
-                type="button"
-                className={dock === 'right' ? 'on' : ''}
-                aria-pressed={dock === 'right'}
-                title={t('停靠到右侧')}
-                aria-label={t('停靠到右侧')}
-                onClick={() => onDockChange('right')}
-              >
-                <PanelRight />
-              </button>
-              <button
-                type="button"
-                className={dock === 'bottom' ? 'on' : ''}
-                aria-pressed={dock === 'bottom'}
-                title={t('停靠到底部')}
-                aria-label={t('停靠到底部')}
-                onClick={() => onDockChange('bottom')}
-              >
-                <PanelBottom />
-              </button>
-            </div>
-          )}
-          <button
-            type="button"
-            className="icon-btn sm"
-            title={t('关闭 Inspector')}
-            aria-label={t('关闭 Inspector')}
-            onClick={onClose}
-          >
-            <X />
-          </button>
         </div>
         <div className="insp-head-row insp-head-row-sub">
           <div className="insp-stats" role="group" aria-label={t('回合统计')}>
@@ -276,8 +292,6 @@ export function InspectorPanel({
             legacyHistory={Boolean(model.legacy)}
             trimmed={Boolean(model.truncated)}
           />
-        ) : sideBySide ? (
-          listEl
         ) : (
           <>
             {listEl}
@@ -285,7 +299,13 @@ export function InspectorPanel({
           </>
         )}
       </div>
-      {sideBySide && detailEl}
+    </div>
+  )
+
+  return (
+    <aside className="inspector" aria-label={t('工具调用检查器')}>
+      <div className="insp-head">{tabBar}</div>
+      {activeTab === 'files' ? filesEl : inspectorEl}
     </aside>
   )
 }

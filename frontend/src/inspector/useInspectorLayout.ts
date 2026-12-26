@@ -2,9 +2,9 @@
  * Inspector 布局状态（§2.4 / §5.4）。
  *
  * - `.agent-content` 的 `clientWidth` 由 `ResizeObserver` 读取（唯一判定来源），
- *   计算 `layoutMode` / `overlayMode` / `bottomDetailMode` 并应用 class。
- * - 停靠位置、尺寸、打开状态持久化到 localStorage；恢复时按容器实际尺寸重新 clamp。
- * - 容器宽度变化（侧边栏折叠等）时重新 clamp 已保存尺寸并切换布局模式。
+ *   计算 `layoutMode` / `overlayMode` 并应用 class。
+ * - Inspector 只停靠在右侧（与工作区文件面板一致），不再提供底部停靠 / 高度；
+ *   与工作区文件面板互斥（同一时刻右侧只显示一个面板，见 `App.tsx`）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { layoutClasses, layoutMode as computeLayoutMode, type LayoutMode } from './breakpoints'
@@ -17,7 +17,6 @@ import {
   withSize,
   type InspectorPrefs,
 } from './prefs'
-import type { Dock } from './types'
 
 export interface InspectorLayout {
   prefs: InspectorPrefs
@@ -31,10 +30,9 @@ export interface InspectorLayout {
   contentRef: React.RefObject<HTMLDivElement>
   setOpen: (open: boolean) => void
   toggleOpen: () => void
-  setDock: (dock: Dock) => void
-  /** 拖拽 / 键盘 / 双击产生的尺寸（已 clamp，commit=true 时持久化）。 */
+  /** 拖拽 / 键盘 / 双击产生的宽度（已 clamp，commit=true 时持久化）。 */
   setSize: (size: number, commit: boolean) => void
-  /** 双击复位该方向默认尺寸并清除持久化。 */
+  /** 双击复位默认宽度并清除持久化。 */
   resetSize: () => void
   /** 容器尺寸变化后重新 clamp（ResizeObserver 回调内部调用）。 */
   syncContainer: (width: number, height: number) => void
@@ -73,35 +71,26 @@ export function useInspectorLayout(): InspectorLayout {
     () => update((prev) => ({ ...prev, open: !prev.open }), true),
     [update],
   )
-  const setDock = useCallback(
-    (dock: Dock) => update((prev) => ({ ...prev, dock }), true),
-    [update],
-  )
   const setSize = useCallback(
     (size: number, commit: boolean) => {
-      const dock = prefsRef.current.dock
-      const clamped = clampInspectorSize(size, contentWidth, dock === 'bottom' ? 'bottom' : 'right', contentHeight)
-      update((prev) => withSize(prev, prev.dock, clamped), commit)
+      const clamped = clampInspectorSize(size, contentWidth)
+      update((prev) => withSize(prev, clamped), commit)
     },
-    [contentWidth, contentHeight, update],
+    [contentWidth, update],
   )
-  const resetSizeCb = useCallback(
-    () => update((prev) => resetSize(prev, prev.dock), true),
-    [update],
-  )
+  const resetSizeCb = useCallback(() => update((prev) => resetSize(prev), true), [update])
 
   /** ResizeObserver 回调里先按新宽度 clamp 已保存尺寸，再应用布局。 */
   const syncContainer = useCallback((width: number, height: number) => {
     setContentWidth(width)
     setContentHeight(height)
     const current = prefsRef.current
-    const axis = current.dock === 'bottom' ? 'bottom' : 'right'
-    const saved = sizeOf(current, current.dock)
+    const saved = sizeOf(current)
     if (saved !== null) {
-      const clamped = clampInspectorSize(saved, width, axis, height)
+      const clamped = clampInspectorSize(saved, width)
       if (clamped !== saved) {
         setPrefs((prev) => {
-          const next = withSize(prev, prev.dock, clamped)
+          const next = withSize(prev, clamped)
           savePrefs(next)
           return next
         })
@@ -136,25 +125,19 @@ export function useInspectorLayout(): InspectorLayout {
   }, [syncContainer])
 
   // 把当前尺寸写到 CSS 变量（拖拽期间由 Resizer 直接写，避免 React 重算）
-  const size = useMemo(() => {
-    const axis = prefs.dock === 'bottom' ? 'bottom' : 'right'
-    return clampInspectorSize(sizeOf(prefs, prefs.dock), contentWidth, axis, contentHeight)
-  }, [prefs, contentWidth, contentHeight])
+  const size = useMemo(() => clampInspectorSize(sizeOf(prefs), contentWidth), [prefs, contentWidth])
 
   useEffect(() => {
     const el = contentRef.current
     if (!el) return
-    if (sizeOf(prefs, prefs.dock) === null) {
+    if (sizeOf(prefs) === null) {
       el.style.removeProperty('--inspector-size')
       return
     }
     el.style.setProperty('--inspector-size', `${size}px`)
   }, [prefs, size])
 
-  const classes = useMemo(
-    () => layoutClasses(layoutMode, prefs.dock, prefs.open),
-    [layoutMode, prefs.dock, prefs.open],
-  )
+  const classes = useMemo(() => layoutClasses(layoutMode, prefs.open), [layoutMode, prefs.open])
 
   return {
     prefs,
@@ -166,7 +149,6 @@ export function useInspectorLayout(): InspectorLayout {
     contentRef,
     setOpen,
     toggleOpen,
-    setDock,
     setSize,
     resetSize: resetSizeCb,
     syncContainer,

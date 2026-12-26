@@ -1,11 +1,8 @@
 /**
  * Inspector 的停靠 / 尺寸 / 打开状态持久化 + clamp 纯函数（§2.3 / §5.4）。
  *
- * 持久化 key 固定为：
- * - `majortom_inspector_open`
- * - `majortom_inspector_dock` = `right | bottom`
- * - `majortom_inspector_right_width`
- * - `majortom_inspector_bottom_height`
+ * Inspector 只支持右侧停靠（与工作区文件面板一致），因此不再持久化 dock / 高度；
+ * 旧的 `majortom_inspector_dock` / `majortom_inspector_bottom_height` 键被忽略。
  *
  * 所有尺寸在恢复 / 容器尺寸变化时都按 `.agent-content` 的实际尺寸重新 clamp，
  * 保证对话区域不被挤没。
@@ -23,10 +20,6 @@ export const PREFS_KEYS = {
 export const RIGHT_WIDTH_DEFAULT = 620
 export const RIGHT_WIDTH_MIN = 360
 export const CHAT_MIN_WIDTH = 280
-/** 底部停靠：默认高度 / 最小高度 / 对话区最小高度。 */
-export const BOTTOM_HEIGHT_DEFAULT = 380
-export const BOTTOM_HEIGHT_MIN = 200
-export const CHAT_MIN_HEIGHT = 160
 /** 把柄厚度（px），clamp 时预留。 */
 export const RESIZER_SIZE = 6
 /** 键盘方向键步长（px）。 */
@@ -42,7 +35,7 @@ export interface InspectorPrefs {
 
 export const DEFAULT_PREFS: InspectorPrefs = {
   open: false,
-  dock: 'bottom',
+  dock: 'right',
   rightWidth: null,
   bottomHeight: null,
 }
@@ -54,30 +47,13 @@ export function rightWidthBounds(contentWidth: number): { min: number; max: numb
   return { min: Math.min(RIGHT_WIDTH_MIN, max), max }
 }
 
-/** 底部停靠高度的上下界。 */
-export function bottomHeightBounds(contentHeight: number): { min: number; max: number } {
-  const height =
-    Number.isFinite(contentHeight) && contentHeight > 0 ? contentHeight : BOTTOM_HEIGHT_DEFAULT
-  const max = Math.max(BOTTOM_HEIGHT_MIN, height - CHAT_MIN_HEIGHT - RESIZER_SIZE)
-  return { min: Math.min(BOTTOM_HEIGHT_MIN, max), max }
-}
-
 export function clampNumber(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min
   return Math.min(max, Math.max(min, value))
 }
 
 /** 把右侧宽度 clamp 到容器允许的范围。 */
-export function clampInspectorSize(
-  value: number | null | undefined,
-  contentWidth: number,
-  axis: 'right' | 'bottom' = 'right',
-  contentHeight = 0,
-): number {
-  if (axis === 'bottom') {
-    const { min, max } = bottomHeightBounds(contentHeight)
-    return Math.round(clampNumber(value ?? BOTTOM_HEIGHT_DEFAULT, min, max))
-  }
+export function clampInspectorSize(value: number | null | undefined, contentWidth: number): number {
   const { min, max } = rightWidthBounds(contentWidth)
   return Math.round(clampNumber(value ?? RIGHT_WIDTH_DEFAULT, min, max))
 }
@@ -90,10 +66,8 @@ export function parsePrefs(raw: {
   bottomHeight?: string | null
 }): InspectorPrefs {
   const open = raw.open === '1' || raw.open === 'true'
-  const dock: Dock = raw.dock === 'right' ? 'right' : 'bottom'
   const rightWidth = parseSize(raw.rightWidth)
-  const bottomHeight = parseSize(raw.bottomHeight)
-  return { open, dock, rightWidth, bottomHeight }
+  return { open, dock: 'right', rightWidth, bottomHeight: null }
 }
 
 function parseSize(value: string | null | undefined): number | null {
@@ -109,18 +83,14 @@ function parseSize(value: string | null | undefined): number | null {
 export function serializePrefs(prefs: InspectorPrefs): Record<string, string> {
   const out: Record<string, string> = {
     [PREFS_KEYS.open]: prefs.open ? '1' : '0',
-    [PREFS_KEYS.dock]: prefs.dock === 'right' ? 'right' : 'bottom',
+    [PREFS_KEYS.dock]: 'right',
   }
   if (prefs.rightWidth !== null && Number.isFinite(prefs.rightWidth)) {
     out[PREFS_KEYS.rightWidth] = String(Math.round(prefs.rightWidth))
   } else {
     out[PREFS_KEYS.rightWidth] = ''
   }
-  if (prefs.bottomHeight !== null && Number.isFinite(prefs.bottomHeight)) {
-    out[PREFS_KEYS.bottomHeight] = String(Math.round(prefs.bottomHeight))
-  } else {
-    out[PREFS_KEYS.bottomHeight] = ''
-  }
+  out[PREFS_KEYS.bottomHeight] = ''
   return out
 }
 
@@ -151,19 +121,19 @@ export function savePrefs(prefs: InspectorPrefs, storage?: Pick<Storage, 'setIte
   }
 }
 
-/** 双击复位：清除该方向的显式尺寸。 */
-export function resetSize(prefs: InspectorPrefs, dock: Dock): InspectorPrefs {
-  return dock === 'bottom' ? { ...prefs, bottomHeight: null } : { ...prefs, rightWidth: null }
+/** 双击复位：清除显式宽度。 */
+export function resetSize(prefs: InspectorPrefs): InspectorPrefs {
+  return { ...prefs, rightWidth: null }
 }
 
-/** 按方向设置显式尺寸（已 clamp 的值）。 */
-export function withSize(prefs: InspectorPrefs, dock: Dock, size: number): InspectorPrefs {
-  return dock === 'bottom' ? { ...prefs, bottomHeight: size } : { ...prefs, rightWidth: size }
+/** 设置显式宽度（已 clamp 的值）。 */
+export function withSize(prefs: InspectorPrefs, size: number): InspectorPrefs {
+  return { ...prefs, rightWidth: size }
 }
 
-/** 当前方向的显式尺寸（未设置时返回 null，交给 CSS 默认值）。 */
-export function sizeOf(prefs: InspectorPrefs, dock: Dock): number | null {
-  return dock === 'bottom' ? prefs.bottomHeight : prefs.rightWidth
+/** 当前显式宽度（未设置时返回 null，交给 CSS 默认值）。 */
+export function sizeOf(prefs: InspectorPrefs): number | null {
+  return prefs.rightWidth
 }
 
 function safeStorage(): Storage | null {

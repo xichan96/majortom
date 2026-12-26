@@ -18,7 +18,6 @@ import { InspectorResizer } from './InspectorResizer'
 import { PREFS_KEYS, clampInspectorSize, loadPrefs, savePrefs, type InspectorPrefs } from './prefs'
 import { layoutMode, resizerEnabled } from './breakpoints'
 import { useInspectorLayout } from './useInspectorLayout'
-import type { Dock } from './types'
 
 // ---- 集中 mock ----
 
@@ -192,13 +191,12 @@ describe('InspectorResizer: aria 值与键盘', () => {
     expect(el.getAttribute('aria-valuenow')).toBe('600')
   })
 
-  it('bottom dock is horizontal with its own bounds', () => {
-    const { el } = renderResizer({ dock: 'bottom', size: 320, contentHeight: 800 })
-    expect(el.getAttribute('aria-orientation')).toBe('horizontal')
-    expect(el.getAttribute('aria-label')).toContain('高度')
-    expect(el.getAttribute('aria-valuemin')).toBe('200')
-    expect(el.getAttribute('aria-valuemax')).toBe(String(800 - 160 - 6))
-    expect(el.getAttribute('aria-valuenow')).toBe('320')
+  it('is always vertical with width bounds', () => {
+    const { el } = renderResizer({ size: 320 })
+    expect(el.getAttribute('aria-orientation')).toBe('vertical')
+    expect(el.getAttribute('aria-label')).toContain('宽度')
+    expect(el.getAttribute('aria-valuemin')).toBe('360')
+    expect(el.getAttribute('aria-valuemax')).toBe(String(1400 - 280 - 6))
   })
 
   it('arrow keys resize by 16px and commit immediately', () => {
@@ -210,14 +208,6 @@ describe('InspectorResizer: aria 值与键盘', () => {
     // 不相关的键不触发
     act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })) })
     expect(onResize).toHaveBeenCalledTimes(2)
-  })
-
-  it('bottom dock uses up/down arrows', () => {
-    const { el, onResize } = renderResizer({ dock: 'bottom', size: 320, contentHeight: 800 })
-    act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })) })
-    expect(onResize).toHaveBeenLastCalledWith(336, true)
-    act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
-    expect(onResize).toHaveBeenLastCalledWith(304, true)
   })
 
   it('clamps keyboard resizes to the bounds', () => {
@@ -257,16 +247,6 @@ describe('InspectorResizer: pointer drag', () => {
     act(() => { el.dispatchEvent(pointer('pointerup', 460)) })
     expect(onResize).toHaveBeenLastCalledWith(640, true)
     expect(document.body.classList.contains('is-resizing')).toBe(false)
-  })
-
-  it('bottom dock drags vertically with row-resize cursor class', () => {
-    const { el, onResize, target } = renderResizer({ dock: 'bottom', size: 320, contentHeight: 800 })
-    act(() => { el.dispatchEvent(pointer('pointerdown', 0, 400)) })
-    expect(document.body.classList.contains('resizing-row')).toBe(true)
-    act(() => { el.dispatchEvent(pointer('pointermove', 0, 350)) })
-    expect(target.style.getPropertyValue('--inspector-size')).toBe('370px')
-    act(() => { el.dispatchEvent(pointer('pointerup', 0, 350)) })
-    expect(onResize).toHaveBeenLastCalledWith(370, true)
   })
 
   it('clamps the drag to the container bounds', () => {
@@ -319,7 +299,7 @@ function LayoutHarness() {
       <button type="button" onClick={layout.toggleOpen}>
         toggle
       </button>
-      <button type="button" onClick={() => layout.setDock(layout.prefs.dock === 'bottom' ? 'right' : 'bottom')}>
+      <button type="button" onClick={() => layout.setOpen(!layout.prefs.open)}>
         flip
       </button>
       <button type="button" onClick={() => layout.setSize(700, true)}>
@@ -354,21 +334,16 @@ describe('useInspectorLayout: ResizeObserver 与断点', () => {
     expect(el.className).toContain('is-sheet')
   })
 
-  it('defaults to bottom dock and switches to the overlay class for right dock on medium', () => {
+  it('defaults to right dock and switches to the overlay class on medium', () => {
     act(() => root.render(<LayoutHarness />))
     const el = content()
-    expect(el.className).toContain('dock-bottom')
+    expect(el.className).toContain('dock-right')
     setContainerSize(el, 800, 800)
     act(() => MockResizeObserver.instances.at(-1)!.trigger(800, 800))
-    expect(el.className).not.toContain('is-overlay')
-    act(() => (el.querySelectorAll('button')[1] as HTMLButtonElement).click())
     expect(el.className).toContain('is-overlay')
-    act(() => (el.querySelectorAll('button')[1] as HTMLButtonElement).click())
-    expect(el.className).toContain('dock-bottom')
-    expect(el.className).not.toContain('is-overlay')
   })
 
-  it('persists open / dock / size to localStorage', () => {
+  it('persists open / width to localStorage', () => {
     act(() => root.render(<LayoutHarness />))
     const el = content()
     setContainerSize(el, 1400, 900)
@@ -377,18 +352,12 @@ describe('useInspectorLayout: ResizeObserver 与断点', () => {
     act(() => (el.querySelectorAll('button')[0] as HTMLButtonElement).click())
     expect(ls().getItem(PREFS_KEYS.open)).toBe('1')
 
-    act(() => (el.querySelectorAll('button')[1] as HTMLButtonElement).click())
-    expect(ls().getItem(PREFS_KEYS.dock)).toBe('right')
-
     act(() => (el.querySelectorAll('button')[2] as HTMLButtonElement).click())
     expect(ls().getItem(PREFS_KEYS.rightWidth)).toBe('700')
     expect(el.style.getPropertyValue('--inspector-size')).toBe('700px')
 
-    act(() => (el.querySelectorAll('button')[1] as HTMLButtonElement).click())
-    expect(ls().getItem(PREFS_KEYS.dock)).toBe('bottom')
-
     act(() => (el.querySelectorAll('button')[3] as HTMLButtonElement).click())
-    expect(ls().getItem(PREFS_KEYS.bottomHeight)).toBe('')
+    expect(ls().getItem(PREFS_KEYS.rightWidth)).toBe('')
     expect(el.style.getPropertyValue('--inspector-size')).toBe('')
   })
 
@@ -407,35 +376,32 @@ describe('useInspectorLayout: ResizeObserver 与断点', () => {
     // 容器变窄：按新宽度 clamp 并持久化
     setContainerSize(contentEl, 700, 900)
     act(() => MockResizeObserver.instances.at(-1)!.trigger(700, 900))
-    const expected = clampInspectorSize(900, 700, 'right', 900)
+    const expected = clampInspectorSize(900, 700)
     expect(contentEl.dataset.size).toBe(String(expected))
     expect(loadPrefs(ls()).rightWidth).toBe(expected)
     expect(contentEl.dataset.layout).toBe('medium')
   })
 
   it('restores persisted prefs on mount', () => {
-    savePrefs({ open: true, dock: 'bottom', rightWidth: null, bottomHeight: 340 } as InspectorPrefs, ls())
+    savePrefs({ open: true, dock: 'right', rightWidth: 620, bottomHeight: null } as InspectorPrefs, ls())
     act(() => root.render(<LayoutHarness />))
     const el = content()
     setContainerSize(el, 1200, 900)
     act(() => MockResizeObserver.instances.at(-1)!.trigger(1200, 900))
-    expect(el.className).toContain('dock-bottom')
-    // 首次 clamp 发生在容器宽度未知时（happy-dom 无布局），这里只断言 dock 已恢复
+    expect(el.className).toContain('dock-right')
     expect(Number(el.dataset.size)).toBeGreaterThan(0)
   })
 })
 
 describe('breakpoints + resizer gating', () => {
   it('hides the resizer in overlay / sheet modes', () => {
-    expect(resizerEnabled(layoutMode(1200), 'right')).toBe(true)
-    expect(resizerEnabled(layoutMode(800), 'right')).toBe(false)
-    expect(resizerEnabled(layoutMode(800), 'bottom')).toBe(true)
-    expect(resizerEnabled(layoutMode(500), 'bottom')).toBe(false)
+    expect(resizerEnabled(layoutMode(1200))).toBe(true)
+    expect(resizerEnabled(layoutMode(800))).toBe(false)
+    expect(resizerEnabled(layoutMode(500))).toBe(false)
   })
 
-  it('maps dock to the right resizer orientation', () => {
-    const dock: Dock = 'bottom'
-    const { el } = renderResizer({ dock })
-    expect(el.getAttribute('aria-orientation')).toBe('horizontal')
+  it('always renders a vertical resizer', () => {
+    const { el } = renderResizer()
+    expect(el.getAttribute('aria-orientation')).toBe('vertical')
   })
 })
