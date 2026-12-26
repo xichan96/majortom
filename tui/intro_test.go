@@ -78,6 +78,7 @@ func TestRenderWelcomeIntroFitsWidth(t *testing.T) {
 }
 
 func TestLocalWelcomeIntroFlow(t *testing.T) {
+	t.Setenv("MAJORTOM_HOME", t.TempDir())
 	rt := newSteerTestRuntime(t, "http://127.0.0.1:1")
 	m := newModel(context.Background(), rt, make(chan approvalReq), false)
 
@@ -110,6 +111,7 @@ func TestLocalWelcomeIntroFlow(t *testing.T) {
 }
 
 func TestLocalWelcomeIntroSkippedByKey(t *testing.T) {
+	t.Setenv("MAJORTOM_HOME", t.TempDir())
 	rt := newSteerTestRuntime(t, "http://127.0.0.1:1")
 	m := newModel(context.Background(), rt, make(chan approvalReq), false)
 	m.Init()
@@ -126,6 +128,7 @@ func TestLocalWelcomeIntroSkippedByKey(t *testing.T) {
 }
 
 func TestRemoteWelcomeIntroFlow(t *testing.T) {
+	t.Setenv("MAJORTOM_HOME", t.TempDir())
 	m := newRemoteModel("http://127.0.0.1:1", "s1")
 	m.width, m.height = 100, 30
 	m.sized, m.ready = true, true
@@ -155,6 +158,7 @@ func TestRemoteWelcomeIntroFlow(t *testing.T) {
 }
 
 func TestRemoteWelcomeIntroSkipAndClear(t *testing.T) {
+	t.Setenv("MAJORTOM_HOME", t.TempDir())
 	m := newRemoteModel("http://127.0.0.1:1", "s1")
 	m.width, m.height = 100, 30
 	m.sized, m.ready = true, true
@@ -174,5 +178,44 @@ func TestRemoteWelcomeIntroSkipAndClear(t *testing.T) {
 	}
 	if !m.welcomed {
 		t.Fatal("welcome should be printed after clear+ready")
+	}
+}
+
+// 第二次启动（标记文件已存在）不再播启动动效，直接打印欢迎框。
+func TestWelcomeIntroOnlyOnFirstLaunch(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MAJORTOM_HOME", home)
+
+	first := newRemoteModel("http://127.0.0.1:1", "s1")
+	first.width, first.height = 100, 30
+	first.sized, first.ready = true, true
+	if cmd := first.welcomeCmd(); cmd == nil {
+		t.Fatal("first launch should start the intro")
+	}
+	if !first.intro.active || !first.intro.played {
+		t.Fatalf("first launch should play the intro: %+v", first.intro)
+	}
+	if !welcomeIntroSeen() {
+		t.Fatal("marker file should be written after the intro starts")
+	}
+
+	second := newRemoteModel("http://127.0.0.1:1", "s1")
+	second.width, second.height = 100, 30
+	second.sized, second.ready = true, true
+	if cmd := second.welcomeCmd(); cmd == nil {
+		t.Fatal("second launch should print the welcome banner")
+	}
+	if second.intro.active {
+		t.Fatalf("second launch must not replay the intro: %+v", second.intro)
+	}
+	if !second.welcomed {
+		t.Fatal("second launch should print the welcome banner")
+	}
+
+	rt := newSteerTestRuntime(t, "http://127.0.0.1:1")
+	local := newModel(context.Background(), rt, make(chan approvalReq), false)
+	local.Init()
+	if local.intro.active {
+		t.Fatalf("local TUI must not replay the intro: %+v", local.intro)
 	}
 }

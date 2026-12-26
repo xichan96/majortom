@@ -278,13 +278,16 @@ func (m *model) Init() tea.Cmd {
 	}
 	if !m.intro.played {
 		m.intro.played = true
-		m.intro.active = true
-		m.intro.started = time.Now()
-		if m.pendingClear {
-			m.pendingClear = false
-			cmds = append(cmds, introWithClear())
-		} else {
-			cmds = append(cmds, introTick())
+		if !welcomeIntroSeen() {
+			m.intro.active = true
+			m.intro.started = time.Now()
+			markWelcomeIntroSeen()
+			if m.pendingClear {
+				m.pendingClear = false
+				cmds = append(cmds, introWithClear())
+			} else {
+				cmds = append(cmds, introTick())
+			}
 		}
 	}
 	return tea.Batch(cmds...)

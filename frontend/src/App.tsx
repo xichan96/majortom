@@ -28,10 +28,18 @@ let seq = 0
 const uid = () => `m${Date.now()}_${++seq}`
 
 // isSteerableChat mirrors the server rule: plain chat can be injected into a
-// running turn; "!", "/" commands and "@role" need a turn boundary.
+// running turn; "!", "/" commands and "@role" need a turn boundary. Absolute
+// paths such as /Users/me/a.txt are plain chat, not commands.
+const looksLikeSlashCommand = (text: string) => {
+  if (!text.startsWith('/')) return false
+  const head = text.split(/[ \t\n]/)[0]
+  const body = head.slice(1)
+  return body !== '' && !body.includes('/')
+}
+
 const isSteerableChat = (text: string) => {
   if (text.startsWith('@') || text.startsWith('!')) return false
-  return !text.startsWith('/') || text.startsWith('/dev')
+  return !text.startsWith('/') || text.startsWith('/dev') || !looksLikeSlashCommand(text)
 }
 
 /** 计划步骤状态图标：全部走 Lucide 线性描边，颜色跟随所在步骤状态。 */
@@ -41,18 +49,6 @@ function PlanStepIcon({ status }: { status?: string }) {
   if (status === 'blocked') return <CircleAlert />
   return <Circle />
 }
-
-const STARTERS = [
-  '检查当前仓库结构并总结关键模块',
-  '/init',
-  '/skills',
-  '/roles',
-  '/config',
-  '查看当前磁盘和进程状态',
-]
-
-/** 起始建议按当前语言取词（中文原文即词条 key，命令原样保留）。 */
-const localizedStarters = () => STARTERS.map((s) => (s.startsWith('/') ? s : t(s)))
 
 export default function App() {
   const [sessions, setSessions] = useState<SessionMeta[]>([])
@@ -64,6 +60,7 @@ export default function App() {
   })
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 860px)').matches : false))
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<'llm' | 'roles' | 'skills' | 'perm' | 'ctx' | 'ext' | 'rules' | 'general' | 'about'>('llm')
   const [filesOpen, setFilesOpen] = useState(false)
   // 界面语言（config.toml 的 language）：启动时拉一次设置快照，保存后由设置弹窗回调更新。
   const [, setLangTick] = useState(0)
@@ -153,7 +150,7 @@ export default function App() {
     setStreamingBoth(true)
     if (text.startsWith('!')) {
       ws.send(JSON.stringify({ type: 'shell', text: text.slice(1).trim(), in_context: true }))
-    } else if (text.startsWith('/')) {
+    } else if (text.startsWith('/') && looksLikeSlashCommand(text)) {
       ws.send(JSON.stringify({ type: 'command', text }))
     } else {
       ws.send(JSON.stringify({ type: 'chat', text, attachments: attachments.length ? attachments : undefined }))
@@ -575,7 +572,7 @@ export default function App() {
             <div className="eyebrow"><span className="logo-dot" /> majortom {t('智能体')}</div>
             <h1>{curTitle}</h1>
             <div className="agent-sub">
-              {ready ? `${ready.provider} / ${ready.model} · @${ready.role} · ${ready.branch || ''} ${ready.cwd || ''}` : t('连接中…')}
+              {ready ? `${ready.provider} / ${ready.model}${ready.role ? ` · @${ready.role}` : ''} · ${ready.branch || ''} ${ready.cwd || ''}` : t('连接中…')}
             </div>
           </div>
           <span className={`conn-chip ${conn}`}><i className="dot" /><span>{conn === 'open' ? t('已连接') : conn === 'reconnecting' ? t('重连中…') : t('连接中…')}</span></span>
@@ -622,14 +619,13 @@ export default function App() {
               }}
             >
               {timeline.length === 0 && (
-                <div className="agent-empty">
-                  <strong>{t('欢迎使用 majortom 智能体')}</strong>
-                  <p>{t('输入任务开始对话；支持 / 斜杠命令与技能、@ 角色切换、! 直接执行本地 shell，以及图片附件。')}</p>
-                  <div className="starters">
-                    {localizedStarters().map((s) => (
-                      <button type="button" key={s} className="starter" onClick={() => handleSend(s, [])}>{s}</button>
-                    ))}
-                  </div>
+                <div className="agent-empty welcome-a">
+                  <pre className="ascii-logo" aria-hidden="true">
+                    <span className="row r1">  ▗█▖</span>
+                    <span className="row r2"> ▐███▌</span>
+                    <span className="row r3">▄▀░█░▀▄</span>
+                  </pre>
+                  <h2 className="welcome-a-title">Major Tom</h2>
                 </div>
               )}
               {nodes.map((node) => {
@@ -705,6 +701,12 @@ export default function App() {
               onStop={stop}
               onCommand={handleCommand}
               onRemoveQueued={(id) => { queueRef.current = queueRef.current.filter((q) => q.id !== id); setQueue(queueRef.current) }}
+              onSetMode={(mode) => {
+                const ws = wsRef.current
+                if (!ws || ws.readyState !== WebSocket.OPEN) { toast(t('连接未就绪，无法切换审批模式'), true); return }
+                ws.send(JSON.stringify({ type: 'set_mode', mode }))
+              }}
+              onOpenRoles={() => { setSettingsSection('roles'); setSettingsOpen(true) }}
             />
           </div>
           {inspectorLayout.prefs.open && (
@@ -748,6 +750,7 @@ export default function App() {
 
       <SettingsModal
         open={settingsOpen}
+        section={settingsSection}
         onClose={() => setSettingsOpen(false)}
         onCommand={(text) => { void handleCommand(text) }}
         onSaved={(snap) => { setLang(snap.settings.language); setLangTick((n) => n + 1) }}

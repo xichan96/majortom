@@ -1,25 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { renderToString } from 'react-dom/server'
-import { ApprovalModePopover, normalizeApprovalMode } from './Composer'
+import { ApprovalModeSwitch, normalizeApprovalMode } from './Composer'
 
 /** renderToString 会在相邻文本节点间插 <!-- -->，断言前先去掉。 */
 const plain = (html: string) => html.replace(/<!--.*?-->/g, '')
 
-describe('审批模式弹层', () => {
-  it('列出 manual / auto 两个选项', () => {
-    const text = plain(renderToString(<ApprovalModePopover current="manual" onPick={() => undefined} />))
-    expect(text).toContain('审批模式')
-    expect(text).toContain('manual')
-    expect(text).toContain('auto')
-  })
-
-  it('当前模式打勾', () => {
-    const activeKey = (html: string, label: string) =>
-      html.slice(html.indexOf('<span class="pop-key">'), html.indexOf(`<span class="pop-label">${label}</span>`))
-    const auto = plain(renderToString(<ApprovalModePopover current="auto" onPick={() => undefined} />))
-    expect(activeKey(auto, 'auto')).toContain('lucide-check')
-    const manual = plain(renderToString(<ApprovalModePopover current="manual" onPick={() => undefined} />))
-    expect(activeKey(manual, 'manual')).toContain('lucide-check')
+describe('审批模式开关', () => {
+  it('渲染成 role=switch 的开关并显示当前模式', () => {
+    const manual = plain(renderToString(<ApprovalModeSwitch current="manual" onPick={() => undefined} />))
+    expect(manual).toContain('role="switch"')
+    expect(manual).toContain('aria-checked="false"')
+    expect(manual).toContain('manual')
+    const auto = plain(renderToString(<ApprovalModeSwitch current="auto" onPick={() => undefined} />))
+    expect(auto).toContain('aria-checked="true"')
+    expect(auto).toContain('auto')
+    expect(auto).toContain('switch on')
   })
 
   it('空值 / 未知值按 manual 处理', () => {

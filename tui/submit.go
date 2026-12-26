@@ -184,7 +184,8 @@ func (m *model) submitText(text string) tea.Cmd { //nolint:gocognit,gocyclo,funl
 		if expanded, skillName, ok := m.rt.ExpandSlash(text); ok {
 			promptText = expanded
 			m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Skill loaded: /%s", skillName)})
-		} else {
+		} else if looksLikeSlashCommand(text) {
+			// 只有形如 /name 的输入才当作命令；/Users/me/a.txt 这类绝对路径按普通消息发送。
 			cmdName, _ := agent.SplitSlashCommand(text)
 			msg := fmt.Sprintf("Unknown command %q (/help for help, /skills for skills)", "/"+cmdName)
 			if strings.EqualFold(cmdName, "skill") {

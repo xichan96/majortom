@@ -155,10 +155,10 @@ export function ToolGroup({ tools, live = false }: { tools: ToolItem[]; live?: b
       className="agent-tools-head"
       onClick={() => setGroupOpen(!open)}
       aria-expanded={open}
-      title={open ? t('收起工作轨迹') : t('展开工作轨迹')}
+      title={open ? t('收起步骤详情') : t('展开步骤详情')}
     >
       {active ? spinner : chevron}
-      <span className="agent-tools-title">{t('工作轨迹')}</span>
+      {!active && <span className="agent-tools-title">{t('工作轨迹')}</span>}
       {active ? (
         <span
           className={`agent-tools-sub is-live${runningTool ? '' : ' is-waiting'}`}

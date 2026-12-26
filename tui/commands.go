@@ -12,6 +12,24 @@ import (
 	"github.com/xichan96/majortom/tui/styles"
 )
 
+// isLocalCommand reports whether text names a built-in slash command handled by
+// handleLocalCommand. Inputs that merely start with "/" (absolute paths such as
+// /Users/me/project, or /dev/null) are not commands and stay plain chat text.
+func isLocalCommand(text string) bool {
+	name, ok := slashCommandName(text)
+	if !ok {
+		return false
+	}
+	switch strings.ToLower(name) {
+	case "exit", "quit", "help", "init", "clear", "attach", "image", "detach", "unattach",
+		"trace", "notes", "skills", "tools", "rules", "trust", "permission", "reasoning",
+		"compact", "policy", "mouse", "plan", "agents", "subagents", "theme", "cd", "cwd",
+		"mode", "roles", "role", "config", "usage", "copy", "resume", "model", "provider":
+		return true
+	}
+	return false
+}
+
 func (m *model) handleLocalCommand(text string) (bool, tea.Cmd) { //nolint:gocognit,gocyclo,funlen // moved verbatim from model.go; pre-existing complexity
 	cmdName, rest := agent.SplitSlashCommand(text)
 	switch strings.ToLower(cmdName) {

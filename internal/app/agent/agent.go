@@ -144,6 +144,7 @@ var (
 	ExpandSkillPrompt        = skills.ExpandSkillPrompt
 	ReadSkillFile            = skills.ReadSkillFile
 	SplitSlashCommand        = skills.SplitSlashCommand
+	LooksLikeSlashCommand    = skills.LooksLikeSlashCommand
 	RoleSearchDirs           = role.RoleSearchDirs
 	DefaultRolesDir          = role.DefaultRolesDir
 	DiscoverRoles            = role.DiscoverRoles

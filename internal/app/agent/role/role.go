@@ -226,7 +226,12 @@ func parseRole(text, fallbackName string) (Role, bool) {
 					principle = val
 				}
 				if key == "skills" || key == "allow_tools" || key == "deny_tools" || key == "memory_namespace" {
-					extra[key] = val
+					// 同名 key 可以重复出现（一行一项），按逗号/换行累积而不是覆盖。
+					if prev := extra[key]; prev != "" {
+						extra[key] = prev + "," + val
+					} else {
+						extra[key] = val
+					}
 				}
 			}
 		}

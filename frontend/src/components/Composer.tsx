@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, Check, CornerDownLeft, Loader2, Paperclip, Square, X } from 'lucide-react'
+import { ArrowUp, Check, CornerDownLeft, Loader2, Paperclip, Settings, Square, X } from 'lucide-react'
 import { fetchDirList } from '../api'
 import { MAX_IMAGES_PER_MESSAGE, compressImageFile, splitDataUrl } from '../imageInput'
 import { t } from '../i18n'
@@ -33,6 +33,14 @@ function localizedCommands(): ComposerCommand[] {
   return COMMANDS.map((c) => ({ ...c, label: t(c.label), hint: t(c.hint || '') }))
 }
 
+/** looksLikeSlashCommand 镜像服务端规则：/name 才是命令，/Users/me/a.txt 这类绝对路径是普通文本。 */
+function looksLikeSlashCommand(text: string): boolean {
+  if (!text.startsWith('/')) return false
+  const head = text.split(/[ \t\n]/)[0]
+  const body = head.slice(1)
+  return body !== '' && !body.includes('/')
+}
+
 interface Props {
   disabled: boolean
   streaming: boolean
@@ -42,6 +50,10 @@ interface Props {
   onStop: () => void
   onCommand: (text: string) => void
   onRemoveQueued: (id: string) => void
+  /** 直接切换审批模式（走 set_mode，不进对话记录）。 */
+  onSetMode?: (mode: ApprovalMode) => void
+  /** 打开设置弹窗并定位到角色分区（没有角色时从 @角色 弹层直达）。 */
+  onOpenRoles?: () => void
 }
 
 const RECENT_DIRS_KEY = 'majortom_recent_dirs'
@@ -199,35 +211,33 @@ export function normalizeApprovalMode(current?: string): ApprovalMode {
   return current === 'auto' ? 'auto' : 'manual'
 }
 
-const APPROVAL_MODES: { mode: ApprovalMode; hint: string }[] = [
-  { mode: 'manual', hint: 'prompt / forbidden 需人工确认' },
-  { mode: 'auto', hint: 'allow / prompt 自动执行，forbidden 拒绝' },
-]
-
-// ApprovalModePopover 与模型 / 角色选择一致的弹层交互：点开菜单选 manual 或 auto，
-// 而不是直接把一条 /mode 命令发进对话。
-export function ApprovalModePopover({ current, onPick }: { current?: string; onPick: (mode: ApprovalMode) => void }) {
+/** 审批模式开关：manual ↔ auto 直接切，不发 /mode 命令、不在对话里留消息。 */
+export function ApprovalModeSwitch({ current, onPick }: { current?: string; onPick: (mode: ApprovalMode) => void }) {
   const active = normalizeApprovalMode(current)
+  const next: ApprovalMode = active === 'auto' ? 'manual' : 'auto'
   return (
-    <div className="popover">
-      <div className="pop-group">{t('审批模式')}</div>
-      {APPROVAL_MODES.map((m) => (
-        <button type="button" key={m.mode} className="pop-item" onClick={() => onPick(m.mode)}>
-          <span className="pop-key">{active === m.mode ? <Check /> : null}</span>
-          <span className="pop-label">{m.mode}</span>
-          <span className="pop-hint">{t(m.hint)}</span>
-        </button>
-      ))}
-    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={active === 'auto'}
+      className={`pill-btn subtle mode-switch${active === 'auto' ? ' on' : ''}`}
+      title={active === 'auto'
+        ? t('审批模式：auto（allow / prompt 自动执行，forbidden 拒绝）· 点击切回 manual')
+        : t('审批模式：manual（prompt / forbidden 需人工确认）· 点击切到 auto')}
+      onClick={() => onPick(next)}
+    >
+      <span className={`switch${active === 'auto' ? ' on' : ''}`} aria-hidden="true" />
+      <span>{active}</span>
+    </button>
   )
 }
 
-export function Composer({ disabled, streaming, ready, queue, onSend, onStop, onCommand, onRemoveQueued }: Props) {
+export function Composer({ disabled, streaming, ready, queue, onSend, onStop, onCommand, onRemoveQueued, onSetMode, onOpenRoles }: Props) {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [menuIdx, setMenuIdx] = useState(0)
   const [dismissed, setDismissed] = useState<string | null>(null)
-  const [pop, setPop] = useState<'model' | 'role' | 'mode' | 'cwd' | null>(null)
+  const [pop, setPop] = useState<'model' | 'role' | 'cwd' | null>(null)
   const [recents, setRecents] = useState<string[]>(() => loadRecentDirs())
   const [attaching, setAttaching] = useState(false)
   const areaRef = useRef<HTMLTextAreaElement>(null)
@@ -260,7 +270,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
   const suggestions = useMemo(() => {
     const raw = text
     if (!raw || /\s/.test(raw)) return [] as ComposerCommand[]
-    if (raw.startsWith('/')) {
+    if (raw.startsWith('/') && looksLikeSlashCommand(raw)) {
       const q = raw.toLowerCase()
       const out: ComposerCommand[] = []
       for (const s of ready?.skills || []) out.push({ key: '/' + s.name, label: s.description || t('技能'), hint: t('技能'), insert: '/' + s.name + ' ' })
@@ -293,7 +303,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
     }
     if (value === '/exit') return
     if (value.startsWith('!')) onCommand('!' + value.slice(1).trim())
-    else if (value.startsWith('/')) onCommand(value)
+    else if (value.startsWith('/') && looksLikeSlashCommand(value)) onCommand(value)
     else onSend(value, attachments)
     setText(''); setAttachments([])
   }
@@ -378,8 +388,11 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
       <div className="composer-bar">
         <div className="composer-left">
           <button type="button" className="pill-btn" title={t('切换模型')} onClick={() => setPop((p) => (p === 'model' ? null : 'model'))}>{ready?.model || t('模型')}</button>
-          <button type="button" className="pill-btn" title={t('切换角色')} onClick={() => setPop((p) => (p === 'role' ? null : 'role'))}>@{ready?.role || 'ops'}</button>
-          <button type="button" className="pill-btn subtle" title={t('切换审批模式（manual / auto）')} onClick={() => setPop((p) => (p === 'mode' ? null : 'mode'))}>{ready?.approval_mode || 'manual'}</button>
+          <button type="button" className="pill-btn" title={t('切换角色')} onClick={() => setPop((p) => (p === 'role' ? null : 'role'))}>@{ready?.role || t('未选择角色')}</button>
+          <ApprovalModeSwitch
+            current={ready?.approval_mode}
+            onPick={(m) => { setPop(null); onSetMode?.(m) }}
+          />
           <button
             type="button"
             className="pill-btn cwd-pill"
@@ -434,6 +447,9 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
       )}
       {pop === 'role' && (
         <div className="popover">
+          {(ready?.roles || []).length === 0 && (
+            <div className="pop-group">{t('还没有角色，点击去设置里新建')}</div>
+          )}
           {(ready?.roles || []).map((r) => (
             <button type="button" key={r.name} className="pop-item" onClick={() => { setPop(null); onCommand(`/role ${r.name}`) }}>
               <span className="pop-key">@{r.name}</span>
@@ -441,13 +457,13 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
               {ready?.role === r.name && <span className="pop-hint">{t('当前')}</span>}
             </button>
           ))}
+          {onOpenRoles && (
+            <button type="button" className="pop-item" onClick={() => { setPop(null); onOpenRoles() }}>
+              <span className="pop-key"><Settings /></span>
+              <span className="pop-label">{t('在设置里管理角色…')}</span>
+            </button>
+          )}
         </div>
-      )}
-      {pop === 'mode' && (
-        <ApprovalModePopover
-          current={ready?.approval_mode}
-          onPick={(m) => { setPop(null); onCommand(`/mode ${m}`) }}
-        />
       )}
       {pop === 'cwd' && <CwdPopover current={cwd} recents={recents} onPick={pickCwd} />}
     </div>

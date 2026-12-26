@@ -15,7 +15,7 @@ func (m *model) submitWhileRunning(text string) tea.Cmd {
 	m.clearInput()
 	if m.pending == nil && m.pendingQ == nil && !m.shellRunning &&
 		!strings.HasPrefix(text, "@") &&
-		(!strings.HasPrefix(text, "/") || strings.HasPrefix(text, "/dev")) {
+		(!strings.HasPrefix(text, "/") || (!strings.HasPrefix(text, "/dev") && !isLocalCommand(text))) {
 		atts := m.pendingImages
 		if err := m.rt.Agent.Steer(text, atts); err == nil {
 			m.pendingImages = nil

@@ -251,6 +251,7 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 			Attachments []agent.Attachment `json:"attachments"`
 			TaskID      string             `json:"task_id"`
 			InContext   bool               `json:"in_context"`
+			Mode        string             `json:"mode"`
 		}
 		if json.Unmarshal(raw, &msg) != nil {
 			continue
@@ -272,6 +273,14 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 			h.goSession(slot, func() { h.processInput(slot, c, msg.Text, nil) })
 		case "interrupt":
 			h.goSession(slot, slot.interrupt)
+		case "set_mode":
+			// 网页控制台的审批模式开关：直接改会话策略并回一帧 ready，不进对话记录。
+			h.goSession(slot, func() {
+				if _, err := slot.rt.SetApprovalMode(msg.Mode); err != nil {
+					c.send(map[string]any{"type": "message", "role": "error", "content": err.Error()})
+				}
+				c.send(readyMsg(slot.rt, sessionID))
+			})
 		case "agents_list":
 			h.goSession(slot, func() { sendAgents(slot.rt, c) })
 		case "agents_cancel":
@@ -361,6 +370,20 @@ func (h *Handler) processInput(slot *sessionSlot, c *wsClient, text string, atts
 	runTurn(rt, slot, c, runText, atts)
 }
 
+// looksLikeSlashCommand reports whether text starts with a slash command name (/help,
+// /attach /tmp/a.png) rather than an absolute path (/Users/me/project, /dev/null).
+func looksLikeSlashCommand(text string) bool {
+	if !strings.HasPrefix(text, "/") {
+		return false
+	}
+	head := text
+	if i := strings.IndexAny(head, " \t\n"); i >= 0 {
+		head = head[:i]
+	}
+	rest := strings.TrimPrefix(head, "/")
+	return rest != "" && !strings.Contains(rest, "/")
+}
+
 // isSteerableChat reports whether text can be injected into a running turn:
 // plain chat text only. Slash commands (/dev prompts excepted) and @role
 // switches need a turn boundary.
@@ -368,7 +391,7 @@ func isSteerableChat(text string) bool {
 	if strings.HasPrefix(text, "@") || strings.HasPrefix(text, "!") {
 		return false
 	}
-	return !strings.HasPrefix(text, "/") || strings.HasPrefix(text, "/dev")
+	return !strings.HasPrefix(text, "/") || strings.HasPrefix(text, "/dev") || !looksLikeSlashCommand(text)
 }
 
 // resolveInput turns the raw input into the prompt text of the turn: a leading "/" is resolved as
@@ -376,7 +399,7 @@ func isSteerableChat(text string) bool {
 // means the input was fully answered already and no turn must run.
 func resolveInput(rt *agent.Runtime, sessionID string, c *wsClient, text string) (string, bool) {
 	runText := text
-	if strings.HasPrefix(text, "/") && !strings.HasPrefix(text, "/dev") {
+	if strings.HasPrefix(text, "/") && !strings.HasPrefix(text, "/dev") && looksLikeSlashCommand(text) {
 		expanded, ok := expandSlash(rt, sessionID, c, text)
 		if !ok {
 			return "", false

@@ -319,7 +319,7 @@ func Main(opts Options) error {
 				input = rest
 			}
 		}
-		if strings.HasPrefix(input, "/") && !strings.HasPrefix(input, "/dev") {
+			if strings.HasPrefix(input, "/") && !strings.HasPrefix(input, "/dev") && agent.LooksLikeSlashCommand(input) {
 			cmdName, rest := agent.SplitSlashCommand(input)
 			handled := true
 			switch strings.ToLower(cmdName) {

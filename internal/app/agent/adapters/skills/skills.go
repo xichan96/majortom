@@ -249,8 +249,7 @@ func ExpandSkillPrompt(sk Skill, args string) string {
 }
 
 // SplitSlashCommand splits "/name rest..." into name and rest.
-func SplitSlashCommand(input string) (name, rest string) {
-	input = strings.TrimSpace(input)
+func SplitSlashCommand(input string) (name, rest string) {	input = strings.TrimSpace(input)
 	if !strings.HasPrefix(input, "/") {
 		return "", input
 	}
@@ -259,6 +258,21 @@ func SplitSlashCommand(input string) (name, rest string) {
 		return body[:idx], strings.TrimSpace(body[idx+1:])
 	}
 	return body, ""
+}
+
+// LooksLikeSlashCommand reports whether input starts with a slash command name such as
+// "/help" or "/attach /tmp/a.png", as opposed to an absolute path like "/Users/me/a.txt".
+func LooksLikeSlashCommand(input string) bool {
+	input = strings.TrimSpace(input)
+	if !strings.HasPrefix(input, "/") {
+		return false
+	}
+	head := input
+	if i := strings.IndexAny(head, " \t\n"); i >= 0 {
+		head = head[:i]
+	}
+	body := strings.TrimPrefix(head, "/")
+	return body != "" && !strings.Contains(body, "/")
 }
 
 // ReadSkillFile reads a resource file inside a directory-based skill (confined to the skill directory).

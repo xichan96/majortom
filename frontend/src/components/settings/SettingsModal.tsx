@@ -15,6 +15,8 @@ interface Props {
   onClose: () => void
   onCommand: (text: string) => void
   onSaved?: (snapshot: SettingsSnapshot) => void
+  /** 打开时定位到的分区（如输入框 @角色 弹层直达「角色」）。 */
+  section?: SectionKey
 }
 
 type SectionKey = 'llm' | 'roles' | 'skills' | 'perm' | 'ctx' | 'ext' | 'rules' | 'general' | 'about'
@@ -70,8 +72,8 @@ export function cloneSettings(s: SettingsPayload): SettingsPayload {
   return JSON.parse(JSON.stringify(s)) as SettingsPayload
 }
 
-export function SettingsModal({ open, onClose, onCommand, onSaved }: Props) {
-  const [section, setSection] = useState<SectionKey>('llm')
+export function SettingsModal({ open, onClose, onCommand, onSaved, section: initialSection }: Props) {
+  const [section, setSection] = useState<SectionKey>(initialSection || 'llm')
   const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null)
   const [saved, setSaved] = useState<SettingsPayload | null>(null)
   const [draft, setDraft] = useState<SettingsPayload | null>(null)
@@ -130,11 +132,12 @@ export function SettingsModal({ open, onClose, onCommand, onSaved }: Props) {
     }
   }, [applySnapshot])
 
-  // 每次打开都重新拉取，保证看到的是服务端最新状态。
+  // 每次打开都重新拉取，保证看到的是服务端最新状态；同时定位到调用方指定的分区。
   useEffect(() => {
     if (!open) return
+    if (initialSection) setSection(initialSection)
     void reload()
-  }, [open, reload])
+  }, [open, initialSection, reload])
 
   // Esc 关闭；打开时锁住页面滚动。
   useEffect(() => {

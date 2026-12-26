@@ -9,7 +9,7 @@ PKGS = $(shell $(GO) list ./... | grep -v '/internal/pkg/charmbracelet')
 
 all: fmt vet build test
 
-build:
+build: frontend
 	$(GO) build ./...
 
 fmt:

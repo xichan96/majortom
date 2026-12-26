@@ -2,6 +2,8 @@ package tui
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -227,11 +229,51 @@ func clipIntroLine(line string, width int) string {
 	return line
 }
 
+// welcomeIntroMarker 记录启动动效是否已经播放过：只有首次打开 TUI 才播。
+const welcomeIntroMarker = "welcome-intro-seen"
+
+// welcomeIntroSeenPath 返回动效标记文件路径（位于 majortom 主目录）。
+func welcomeIntroSeenPath() string {
+	home := strings.TrimSpace(os.Getenv("MAJORTOM_HOME"))
+	if home == "" {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		home = filepath.Join(user, ".majortom")
+	}
+	return filepath.Join(home, welcomeIntroMarker)
+}
+
+// welcomeIntroSeen 报告启动动效是否已经播放过。读取失败时按“已播放”处理，
+// 避免每次启动都播一遍。
+func welcomeIntroSeen() bool {
+	p := welcomeIntroSeenPath()
+	if p == "" {
+		return false
+	}
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// markWelcomeIntroSeen 写入标记文件，之后启动不再播放动效。
+func markWelcomeIntroSeen() {
+	p := welcomeIntroSeenPath()
+	if p == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return
+	}
+	_ = os.WriteFile(p, []byte("1\n"), 0o600)
+}
+
 // startIntro begins the startup animation once per process.
 func (m *remoteModel) startIntro() tea.Cmd {
 	m.intro.played = true
 	m.intro.active = true
 	m.intro.started = time.Now()
+	markWelcomeIntroSeen()
 	if m.needsClear {
 		m.needsClear = false
 		return introWithClear()

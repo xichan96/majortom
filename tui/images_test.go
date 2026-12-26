@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"image"
 	"image/color"
@@ -72,6 +73,50 @@ func TestLooksLikeSlashCommand(t *testing.T) {
 	}
 	if looksLikeSlashCommand("hello /attach") {
 		t.Fatal("plain text should not be treated as slash command")
+	}
+}
+
+// TestSubmitAbsolutePathIsPlainChat verifies that an input starting with "/" but shaped like an
+// absolute path (/Users/me/a.txt) is sent as a normal user message instead of being rejected as
+// an unknown command.
+func TestSubmitAbsolutePathIsPlainChat(t *testing.T) {
+	rt := newSteerTestRuntime(t, "http://127.0.0.1:1/v1")
+	m := newModel(context.Background(), rt, make(chan approvalReq), false)
+	m.send = func(tea.Msg) {}
+	m.input.SetValue("/Users/me/project/notes.txt")
+
+	// A turn starts in the background (the cmd batches the spinner/blink ticks), so ignore the cmd
+	// and only assert the transcript: the path must appear as a user message, not as a command error.
+	_ = m.submit()
+	if len(m.messages) == 0 {
+		t.Fatal("expected the input to be sent as a user message")
+	}
+	last := m.messages[len(m.messages)-1]
+	if last.Role != "user" || last.Content != "/Users/me/project/notes.txt" {
+		t.Fatalf("absolute path should be sent as a user message, got %+v", m.messages)
+	}
+	for _, msg := range m.messages {
+		if msg.Role == "system" && strings.Contains(msg.Content, "Unknown command") {
+			t.Fatalf("absolute path must not be reported as an unknown command: %+v", m.messages)
+		}
+	}
+}
+
+// TestSubmitUnknownCommandStaysSystemNotice keeps the unknown-command notice for "/name" inputs.
+func TestSubmitUnknownCommandStaysSystemNotice(t *testing.T) {
+	rt := newSteerTestRuntime(t, "http://127.0.0.1:1/v1")
+	m := newModel(context.Background(), rt, make(chan approvalReq), false)
+	m.input.SetValue("/nosuchcmd")
+
+	if cmd := m.submit(); cmd != nil {
+		t.Fatalf("unexpected cmd: %v", cmd)
+	}
+	if len(m.messages) == 0 {
+		t.Fatal("expected unknown-command notice")
+	}
+	last := m.messages[len(m.messages)-1]
+	if last.Role != "system" || !strings.Contains(last.Content, "Unknown command") {
+		t.Fatalf("expected unknown-command notice, got %+v", m.messages)
 	}
 }
 

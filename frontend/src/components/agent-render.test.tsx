@@ -44,6 +44,8 @@ describe('ToolGroup 渲染冒烟', () => {
       />,
     )
     const text = plain(html)
+    // 工作中不显示「工作轨迹」字样，只报当前状态
+    expect(text).not.toContain('工作轨迹')
     expect(text).toContain('正在 Bash · go test ./...')
     expect(text).toContain('已完成 1 步')
     expect(text).toContain('执行中')
@@ -67,6 +69,7 @@ describe('ToolGroup 渲染冒烟', () => {
     )
     const text = plain(html)
     // 没有 running 步骤 = 工具间隙，头部报「模型思考中…」
+    expect(text).not.toContain('工作轨迹')
     expect(text).toContain('模型思考中…')
     expect(text).toContain('已完成 2 步')
     expect(html).toContain('agent-tools-body is-live')

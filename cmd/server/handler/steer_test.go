@@ -10,6 +10,7 @@ func TestIsSteerableChat(t *testing.T) {
 		{"continue with the tests", true},
 		{"also check the logs", true},
 		{"/dev/some prompt text", true},
+		{"/Users/me/project", true},
 		{"/help", false},
 		{"/compact", false},
 		{"@reviewer please look", false},

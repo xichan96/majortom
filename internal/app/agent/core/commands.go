@@ -10,6 +10,7 @@ import (
 
 	"github.com/xichan96/majortom/internal/app/agent/adapters/instructions"
 	"github.com/xichan96/majortom/internal/app/agent/adapters/skills"
+	agentpolicy "github.com/xichan96/majortom/internal/app/agent/policy"
 	"github.com/xichan96/majortom/internal/app/agent/role"
 )
 
@@ -168,6 +169,9 @@ func (rt *Runtime) RefreshRoles() []role.Role {
 		if r, ok := role.FindRole(discovered, rt.ActiveRole); ok {
 			rt.ActiveRole = r.Name
 			active, matched = r.Name, true
+		} else {
+			// 角色文件已不存在（被删除/改名）：清掉悬空的当前角色，避免界面继续显示 @旧角色。
+			rt.ActiveRole = ""
 		}
 	}
 	rt.mu.Unlock()
@@ -177,6 +181,8 @@ func (rt *Runtime) RefreshRoles() []role.Role {
 			rt.Toolbox.AuditRole = active
 		}
 		rt.RefreshSkills()
+	} else if rt.Toolbox != nil {
+		rt.Toolbox.AuditRole = ""
 	}
 	return discovered
 }
@@ -186,6 +192,9 @@ func (rt *Runtime) SetRole(name string) error {
 	name = strings.TrimPrefix(strings.TrimSpace(name), "@")
 	if name == "" {
 		return errors.New("role name must not be empty")
+	}
+	if rt == nil {
+		return errors.New("runtime not initialized")
 	}
 	rt.mu.Lock()
 	roles := rt.Roles
@@ -263,6 +272,24 @@ func (rt *Runtime) ActiveRoleInfo() (role.Role, bool) {
 		rt.mu.Unlock()
 	}
 	return role.FindRole(roles, active)
+}
+
+// SetApprovalMode switches the session's approval mode (manual / auto) without going through
+// the chat stream: the web console toggles it directly over the socket. Returns the mode that
+// is actually in effect afterwards.
+func (rt *Runtime) SetApprovalMode(mode string) (string, error) {
+	if rt == nil || rt.Policy == nil {
+		return "", errors.New("approval policy is disabled")
+	}
+	m := string(agentpolicy.NormalizeApprovalMode(mode))
+	if !strings.EqualFold(strings.TrimSpace(mode), m) {
+		return "", fmt.Errorf("unknown approval mode: %s", mode)
+	}
+	rt.Policy.SetMode(m)
+	rt.mu.Lock()
+	rt.Config.ApprovalMode = m
+	rt.mu.Unlock()
+	return m, nil
 }
 
 // ConfigSummary returns the current config with secrets masked.

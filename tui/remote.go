@@ -528,9 +528,10 @@ func (m *remoteModel) welcomeCmd() tea.Cmd {
 	if !m.ready || !m.sized || m.welcomed || m.intro.active {
 		return nil
 	}
-	if !m.intro.played {
+	if !m.intro.played && !welcomeIntroSeen() {
 		return m.startIntro()
 	}
+	m.intro.played = true
 	cmd := m.printWelcome()
 	if cmd == nil {
 		return nil
@@ -841,7 +842,7 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.writeJSON(map[string]any{"type": "shell", "text": cmd, "in_context": inContext})
 			return m, m.emit(chatMessage{Role: "shell", Content: cmd})
 		}
-		if strings.HasPrefix(t, "/") && !strings.HasPrefix(t, "/dev") {
+		if strings.HasPrefix(t, "/") && !strings.HasPrefix(t, "/dev") && looksLikeSlashCommand(t) {
 			lower := strings.ToLower(t)
 			if strings.EqualFold(t, "/theme") || strings.HasPrefix(lower, "/theme ") {
 				return m, m.handleThemeCommand(t)

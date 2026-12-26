@@ -460,16 +460,26 @@ func (m *model) tryAutoAttachInputPath() bool {
 	return true
 }
 
-// looksLikeSlashCommand reports whether the input starts with a slash command (such as /attach),
+// slashCommandName reports whether the input starts with a slash command (such as /attach),
 // to distinguish "/attach /path/a.png" from a dragged absolute path "/Users/me/a.png".
-func looksLikeSlashCommand(text string) bool {
+// It returns the bare command name (without the leading slash) and whether the input is a command.
+func slashCommandName(text string) (string, bool) {
 	if !strings.HasPrefix(text, "/") {
-		return false
+		return "", false
 	}
 	head := text
 	if i := strings.IndexAny(head, " \t\n"); i >= 0 {
 		head = head[:i]
 	}
 	rest := strings.TrimPrefix(head, "/")
-	return rest != "" && !strings.Contains(rest, "/")
+	if rest == "" || strings.Contains(rest, "/") {
+		return "", false
+	}
+	return rest, true
+}
+
+// looksLikeSlashCommand reports whether the input starts with a slash command (such as /attach).
+func looksLikeSlashCommand(text string) bool {
+	_, ok := slashCommandName(text)
+	return ok
 }

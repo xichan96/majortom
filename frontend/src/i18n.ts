@@ -218,6 +218,14 @@ export const EN: Record<string, string> = {
   '移除': 'Remove',
   '输入消息；/ 命令与技能；@ 角色；! 执行 shell…': 'Type a message; / commands & skills; @ roles; ! shell…',
   '切换角色': 'Switch role',
+  '审批模式：auto（allow / prompt 自动执行，forbidden 拒绝）· 点击切回 manual':
+    'Approval mode: auto (allow / prompt run automatically, forbidden denied) · click to switch back to manual',
+  '审批模式：manual（prompt / forbidden 需人工确认）· 点击切到 auto':
+    'Approval mode: manual (prompt / forbidden need confirmation) · click to switch to auto',
+  '连接未就绪，无法切换审批模式': 'Connection not ready — cannot switch approval mode',
+  '未选择角色': 'No role',
+  '还没有角色，点击去设置里新建': 'No roles yet — click to create one in settings',
+  '在设置里管理角色…': 'Manage roles in settings…',
   '切换审批模式（manual / auto）': 'Switch approval mode (manual / auto)',
   '当前工作目录：{dir}（点击切换）': 'Working directory: {dir} (click to change)',
   '切换工作目录': 'Change working directory',
