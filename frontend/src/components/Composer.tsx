@@ -248,10 +248,6 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
   const fileRef = useRef<HTMLInputElement>(null)
 
   const cwd = ready?.cwd || ''
-  // 上下文占用百分比：从标题栏挪到输入框右上角，随 ready 更新。
-  const contextText = ready?.context_window
-    ? `ctx ${Math.round(((ready.context_tokens || 0) / ready.context_window) * 100)}%`
-    : ''
   // Remember every directory the session has been in so the popover offers quick jumps back.
   useEffect(() => {
     if (!cwd) return
@@ -348,7 +344,6 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
 
   return (
     <div className="agent-composer" id="composer">
-      {contextText && <span className="composer-ctx chip chip-usage" title={ready?.usage || ''}>{contextText}</span>}
       <div className="composer-queue">
         {queue.map((q) => (
           <span className="queue-chip" key={q.id}>
