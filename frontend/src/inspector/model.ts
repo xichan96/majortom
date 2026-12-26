@@ -438,7 +438,25 @@ export function computeStats(
   let peak = summary?.tool_max_concurrent ?? 0
   if (!(peak > 0)) peak = peakConcurrency(spans)
 
-  return { totalMs, llmMs, toolMs, approvalMs, failed, peakConcurrency: peak }
+  // token 汇总：summary 优先，缺失时累加 llm span 的 in/out tokens。
+  let promptTokens = summary?.prompt_tokens ?? 0
+  let completionTokens = summary?.completion_tokens ?? 0
+  if (!(promptTokens > 0 && completionTokens > 0)) {
+    let p = 0
+    let c = 0
+    for (const s of spans) {
+      if (s.kind !== 'llm') continue
+      p += s.in_tokens ?? attrNumber(s, 'prompt_tokens', 'in_tokens') ?? 0
+      c += s.out_tokens ?? attrNumber(s, 'completion_tokens', 'out_tokens') ?? 0
+    }
+    if (!(promptTokens > 0)) promptTokens = p
+    if (!(completionTokens > 0)) completionTokens = c
+  }
+
+  return {
+    totalMs, llmMs, toolMs, approvalMs, failed, peakConcurrency: peak,
+    tokens: promptTokens + completionTokens, promptTokens, completionTokens,
+  }
 }
 
 /** 进行中回合的时间轴总长：`max(spanEnd, now) - t0`。 */
@@ -475,7 +493,7 @@ export function buildInspectorModel(input: BuildModelInput): InspectorModel {
   if (list.length === 0) {
     return {
       rows: [],
-      stats: { totalMs: 0, llmMs: 0, toolMs: 0, approvalMs: 0, failed: 0, peakConcurrency: 0 },
+      stats: { totalMs: 0, llmMs: 0, toolMs: 0, approvalMs: 0, failed: 0, peakConcurrency: 0, tokens: 0, promptTokens: 0, completionTokens: 0 },
       timelineTotalMs: 0,
       truncated: false,
       legacy: false,
@@ -493,6 +511,9 @@ export function buildInspectorModel(input: BuildModelInput): InspectorModel {
     approvalMs: 0,
     failed: 0,
     peakConcurrency: 0,
+    tokens: 0,
+    promptTokens: 0,
+    completionTokens: 0,
   }
   const allSpans: InspectorSpan[] = []
   let singleTimelineMs = 0
@@ -521,6 +542,9 @@ export function buildInspectorModel(input: BuildModelInput): InspectorModel {
     stats.approvalMs += s.approvalMs
     stats.failed += s.failed
     stats.peakConcurrency = Math.max(stats.peakConcurrency, s.peakConcurrency)
+    stats.tokens += s.tokens
+    stats.promptTokens += s.promptTokens
+    stats.completionTokens += s.completionTokens
     truncated = truncated || Boolean(turn.truncated)
     legacy = legacy || Boolean(turn.legacy)
     allRows.push(...rows)

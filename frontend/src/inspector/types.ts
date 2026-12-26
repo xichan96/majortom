@@ -145,6 +145,10 @@ export interface InspectorStats {
   approvalMs: number
   failed: number
   peakConcurrency: number
+  /** 所有回合累计 token（prompt + completion）；缺失时为 0，界面不显示。 */
+  tokens: number
+  promptTokens: number
+  completionTokens: number
 }
 
 export interface InspectorModel {

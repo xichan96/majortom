@@ -75,7 +75,7 @@ const state = (over: Partial<InspectorState> = {}): InspectorState => ({
 
 const model = (over: Partial<InspectorModel> = {}): InspectorModel => ({
   rows: [row(), row({ id: `${TURN_ID}:llm:1`, kind: 'llm', name: 'LLM #1', target: '', callId: undefined, args: undefined, content: undefined, phases: [] })],
-  stats: { totalMs: 30_700, llmMs: 17_000, toolMs: 4750, approvalMs: 1400, failed: 0, peakConcurrency: 2 },
+  stats: { totalMs: 30_700, llmMs: 17_000, toolMs: 4750, approvalMs: 1400, failed: 0, peakConcurrency: 2, tokens: 0, promptTokens: 0, completionTokens: 0 },
   timelineTotalMs: 30_700,
   truncated: false,
   legacy: false,

@@ -22,6 +22,7 @@ import { InspectorDetail, type DetailTab } from './InspectorDetail'
 import { InspectorList } from './InspectorList'
 import { FILTER_LABELS, filterCounts, filterInspectorRows } from './model'
 import { formatMs } from './format'
+import { formatTokens } from '../usageFormat'
 import { sheetMode, type LayoutMode } from './breakpoints'
 import type { InspectorModel, InspectorState, TurnMeta } from './types'
 import type { InspectorFilter } from './model'
@@ -231,6 +232,14 @@ export function InspectorPanel({
             state.turnMeta?.turn !== undefined && <span className="chip">Turn {state.turnMeta.turn}</span>
           )}
           <span className={statusChip(state, model).cls}>{statusChip(state, model).text}</span>
+          {model.stats.tokens > 0 && (
+            <span
+              className="insp-tokens"
+              title={`${t('Token 用量：')}${t('输入')} ${formatTokens(model.stats.promptTokens)} · ${t('输出')} ${formatTokens(model.stats.completionTokens)}`}
+            >
+              #{formatTokens(model.stats.tokens)} tokens
+            </span>
+          )}
         </div>
         <div className="insp-head-row insp-head-row-sub">
           <div className="insp-stats" role="group" aria-label={t('回合统计')}>
