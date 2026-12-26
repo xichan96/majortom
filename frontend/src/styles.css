@@ -241,6 +241,20 @@ body {
 .bubble.error { border-color: var(--coral); background: var(--coral-soft); color: var(--coral); }
 .msg-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .msg-attachments img { max-width: 180px; max-height: 140px; border-radius: 8px; border: 1px solid var(--line); }
+/* 悬浮复制：按钮常驻 DOM（保留占位，避免出现时整段消息跳动），默认不可见，
+   鼠标移入消息行或键盘聚焦时淡入。触屏没有 hover，用 @media (hover: none) 常显。 */
+.msg-copy {
+  display: grid; place-items: center; align-self: flex-start; margin-top: 2px; width: 22px; height: 22px; padding: 0;
+  border: 1px solid transparent; border-radius: 7px; background: none; color: var(--muted-2);
+  cursor: pointer; opacity: 0; transition: opacity 120ms ease, background 120ms, color 120ms;
+}
+.agent-row-user .msg-copy { align-self: flex-end; }
+.msg-copy svg { width: 12px; height: 12px; }
+.msg-copy:hover { background: var(--surface-3); color: var(--text); border-color: var(--line); }
+.msg-copy:focus-visible { opacity: 1; outline: none; border-color: var(--line-strong); }
+.msg-copy.is-copied { color: var(--mint-strong); }
+.agent-row:hover .msg-copy, .agent-row:focus-within .msg-copy { opacity: 1; }
+@media (hover: none) { .msg-copy { opacity: 1; } }
 .notice { align-self: center; color: var(--muted-2); font-size: 10.5px; padding: 2px 10px; text-align: center; }
 .notice.error { color: var(--danger-text); }
 .agent-empty { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 30px 16px; }

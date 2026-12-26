@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderToString } from 'react-dom/server'
 import { ToolGroup } from './ToolGroup'
+import { CopyMessageButton } from './CopyMessageButton'
 import { QuestionCard } from './QuestionCard'
 import type { ToolItem } from '../types'
 import { UsageBadge } from './UsageBadge'
@@ -141,6 +142,15 @@ describe('QuestionCard 渲染冒烟', () => {
     expect(html).toContain('提交回答')
     expect(html).toContain('跳过')
     expect(html).toContain('拒绝回答')
+  })
+})
+
+describe('CopyMessageButton 渲染冒烟', () => {
+  it('渲染带无障碍标签的复制按钮', () => {
+    const html = plain(renderToString(<CopyMessageButton text="hello" />))
+    expect(html).toContain('msg-copy')
+    expect(html).toContain('复制')
+    expect(html).toContain('aria-label')
   })
 })
 

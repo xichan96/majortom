@@ -80,6 +80,7 @@ export const EN: Record<string, string> = {
   '复制': 'Copy',
   '已复制': 'Copied',
   '复制{what}': 'Copy {what}',
+  '复制这条消息': 'Copy this message',
   '加载中…': 'Loading…',
   '失败': 'Failed',
   '成功': 'Success',

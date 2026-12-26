@@ -3,6 +3,7 @@ import { Check, Circle, CircleAlert, LoaderCircle, Moon, PanelLeftClose, PanelLe
 import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, renameSession } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
+import { CopyMessageButton } from './components/CopyMessageButton'
 import { Markdown } from './components/Markdown'
 import { QuestionCard } from './components/QuestionCard'
 import { SessionItem, sessionTitle } from './components/SessionItem'
@@ -639,6 +640,7 @@ export default function App() {
                           </div>
                         )}
                       </div>
+                      <CopyMessageButton text={it.content} />
                     </div>
                   )
                 }
@@ -647,6 +649,7 @@ export default function App() {
                     <div className="agent-row agent-row-agent" key={it.id}>
                       <span className="agent-row-label">{t('智能体')}</span>
                       <div className={`bubble${it.streaming ? ' streaming' : ''}`}><Markdown content={it.content} /></div>
+                      {!it.streaming && it.content.trim() !== '' && <CopyMessageButton text={it.content} />}
                     </div>
                   )
                 }
