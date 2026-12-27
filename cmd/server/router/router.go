@@ -28,6 +28,7 @@ func New(rt *agent.Runtime) *gin.Engine {
 // RegisterAPIRouter registers all HTTP / WebSocket routes.
 func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 	h := handler.New(rt)
+	h.SetScheduler(newSchedulerEngine(rt))
 
 	r.GET("/healthz", handler.HealthAPI)
 
@@ -61,6 +62,18 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			files.GET("/list", h.ListFilesAPI)
 			files.GET("/read", h.ReadFileAPI)
 			files.GET("/raw", h.RawFileAPI)
+		}
+
+		// 定时任务（docs/adr/0004-scheduled-tasks.md）。
+		tasks := api.Group("/scheduled-tasks", middleware.BodyLimit(maxJSONBodyBytes))
+		{
+			tasks.GET("", h.ListScheduledTasksAPI)
+			tasks.POST("", h.CreateScheduledTaskAPI)
+			tasks.GET("/:id", h.GetScheduledTaskAPI)
+			tasks.PUT("/:id", h.UpdateScheduledTaskAPI)
+			tasks.DELETE("/:id", h.DeleteScheduledTaskAPI)
+			tasks.POST("/:id/run", h.RunScheduledTaskAPI)
+			tasks.GET("/:id/runs", h.ScheduledTaskRunsAPI)
 		}
 	}
 	// Keep the legacy WS path working.

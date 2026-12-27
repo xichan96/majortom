@@ -133,6 +133,43 @@ func (rt *Runtime) CompactNow(ctx context.Context, focus string) bool {
 	return res.Compacted > 0
 }
 
+// SummaryNow returns the compaction summary currently injected into the context
+// ("" when none). It creates the cortex session on demand, like CompactNow, so
+// persisted summaries are visible right after a restart/resume.
+func (rt *Runtime) SummaryNow(ctx context.Context) (string, bool) {
+	if rt == nil {
+		return "", false
+	}
+	sess, err := rt.ensureSession()
+	if err != nil {
+		return "", false
+	}
+	if id := rt.ActiveSessionID(); id != "" {
+		ctx = store.WithSessionID(ctx, id)
+	}
+	sum, err := sess.Summary(ctx)
+	if err != nil {
+		return "", false
+	}
+	return sum, true
+}
+
+// ClearSummaryNow drops the compaction summary while keeping the stored message
+// history. Use it to recover when a polluted summary keeps being injected.
+func (rt *Runtime) ClearSummaryNow(ctx context.Context) bool {
+	if rt == nil {
+		return false
+	}
+	sess, err := rt.ensureSession()
+	if err != nil {
+		return false
+	}
+	if id := rt.ActiveSessionID(); id != "" {
+		ctx = store.WithSessionID(ctx, id)
+	}
+	return sess.ClearSummary(ctx) == nil
+}
+
 // CompactNow triggers compaction on the Agent (kept for legacy callers).
 func (a *Agent) CompactNow(ctx context.Context, focus string) bool {
 	if a == nil || a.rt == nil {

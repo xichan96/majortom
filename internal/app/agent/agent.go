@@ -70,6 +70,7 @@ var (
 	FallbackAPIKey       = core.FallbackAPIKey
 	NormalizeProviderURL = core.NormalizeProviderURL
 	NewEmptySession      = core.NewEmptySession
+	TouchSession         = core.TouchSession
 	ListSessions         = core.ListSessions
 	LoadSession          = core.LoadSession
 	DeleteSession        = core.DeleteSession

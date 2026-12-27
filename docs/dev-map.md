@@ -14,6 +14,7 @@ mirror is `.github/CODEOWNERS`.
 | Host management (file browser) | `internal/app/files/` | @xichan96 | 待指定 |
 | Skill package install (upload) | `internal/app/skills/` | @xichan96 | 待指定 |
 | Telemetry / tracing | `internal/app/agent/telemetry/` | @xichan96 | 待指定 |
+| Scheduled tasks | `internal/app/agent/scheduler/` | @xichan96 | 待指定 |
 | Prompt, roles, tools | `internal/app/agent/{prompt,role,tools,usage}/` | @xichan96 | 待指定 |
 | HTTP / WS service | `cmd/server/{router,handler,middleware}/`, `cmd/server/run/server.go` | @xichan96 | 待指定 |
 | Desktop shell | `cmd/desktop/` | @xichan96 | 待指定 |
@@ -52,6 +53,7 @@ too), and per-module repo cruft
 | an HTTP route | `cmd/server/router/router.go`, the handler in `cmd/server/handler/`, `README.md` route list, and a test in `cmd/server/router/router_test.go` |
 | a desktop-only capability (tray, menu, updater) | `cmd/desktop/main.go` and an ADR under `docs/adr/` when it changes the release/packaging story |
 | a file-browser capability | the package `internal/app/files/` (`Manager` for the API surface, `List`/`Read`/`Roots`/`Raw` underneath), the DTO in `internal/appdto/files.go`, and the shared UI component `frontend/src/components/files/FileBrowser.tsx` (preview dispatch lives in `frontend/src/components/files/FilePreview.tsx` + `frontend/src/files/preview.ts`) |
+| a scheduled-task field or task type | `internal/app/agent/scheduler/{types,runner,registry}.go` (the `Task`/`Run` JSON contract), `frontend/src/scheduler/types.ts` (same contract on the TS side), the panel `frontend/src/scheduler/ScheduledTasksPanel.tsx`, and the routes in `cmd/server/router/router.go` |
 | a WS message type | `cmd/server/handler/agent_ws.go`, `frontend/src/types.ts`, the handler in `frontend/src/App.tsx`, and `tui/remote.go` |
 | a trace / Inspector message (`trace`, `turn_started`, `trace_subscribed`) | `frontend/src/inspector/types.ts`, `frontend/src/inspector/useInspector.ts`, the handler in `frontend/src/App.tsx`, and the contract in `docs/internals/inspector.md` §4.3 |
 | the `event` payload (`tool_call` args, …) | `internal/app/agent/core/types.go` (`Event`), `cmd/server/handler/agent_ws.go`, `frontend/src/types.ts`, `tui/remote.go` |

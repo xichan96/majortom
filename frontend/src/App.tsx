@@ -84,6 +84,8 @@ export default function App() {
    *  但连接级订阅跨回合持续，只需在每个新连接上订阅一次，避免每回合重建 epoch。 */
   const subscribedSocketRef = useRef<WebSocket | null>(null)
   const sidRef = useRef('')
+  const sessionsRef = useRef<SessionMeta[]>([])
+  sessionsRef.current = sessions
   const streamingRef = useRef(false)
   const queueRef = useRef<QueueItem[]>([])
   const retryRef = useRef(0)
@@ -142,7 +144,7 @@ export default function App() {
   }
 
   const setStreamingBoth = (v: boolean) => { streamingRef.current = v; setStreaming(v) }
-
+  // 会话列表刷新后同步当前会话：新会话发完第一条消息才会进列表，这里让标题栏与列表立刻一致。
   const refreshSessions = useCallback(async () => {
     try { setSessions(await fetchSessions()) } catch { /* ignore */ }
   }, [])
@@ -221,6 +223,8 @@ export default function App() {
       const kind = String(m.kind || '')
       const content = String(m.content || '')
       if (kind === 'assistant_delta') {
+        // 新会话的第一条消息：服务端已把会话标记为更新，这里立刻刷新列表让它出现在侧边栏。
+        if (!sessionsRef.current.some((s) => s.ID === sidRef.current)) void refreshSessions()
         setTimeline((prev) => {
           const last = prev[prev.length - 1]
           if (last && last.kind === 'assistant' && last.streaming) {
@@ -581,8 +585,8 @@ export default function App() {
           <button
             type="button"
             className="icon-btn insp-toggle"
-            title={t('工作区文件 / Trace')}
-            aria-label={t('工作区文件 / Trace')}
+            title={t('工作区文件 / Trace / 定时任务')}
+            aria-label={t('工作区文件 / Trace / 定时任务')}
             aria-pressed={rightPanelOpen}
             onClick={() => {
               if (rightPanelOpen) {

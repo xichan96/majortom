@@ -356,6 +356,18 @@ export function summarizeToolArgs(toolName: string, raw: string): ToolArgSummary
       return build(['goal', 'status', 'steps', 'constraints', 'risks', 'verification', 'budget_steps'], summary)
     }
 
+    case 'schedule_task': {
+      const action = pickString(args, ['action']) ?? 'create'
+      const summary: ToolArgSummary = { primary: { label: t('操作'), value: action }, items: [] }
+      const name = pickString(args, ['name'])
+      if (name !== undefined) summary.items.push({ label: t('名称'), value: name })
+      const type = pickString(args, ['type'])
+      if (type !== undefined) summary.items.push({ label: t('类型'), value: type })
+      const schedule = pickString(args, ['schedule'])
+      if (schedule !== undefined) summary.items.push({ label: t('调度'), value: schedule })
+      return build(['action', 'name', 'type', 'schedule', 'enabled', 'timeout_seconds', 'config'], summary)
+    }
+
     case 'memory': {
       const action = pickString(args, ['action']) ?? 'search'
       const summary: ToolArgSummary = { primary: { label: t('操作'), value: action }, items: [] }
