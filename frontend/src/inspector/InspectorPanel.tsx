@@ -12,12 +12,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   CircleAlert,
+  Clock,
   FolderTree,
   Search,
   X,
 } from 'lucide-react'
 import { t } from '../i18n'
 import { WorkspaceFilesPanel } from '../components/files/WorkspaceFilesPanel'
+import { ScheduledTasksPanel } from '../scheduler/ScheduledTasksPanel'
 import { InspectorDetail, type DetailTab } from './InspectorDetail'
 import { InspectorList } from './InspectorList'
 import { InspectorResizer } from './InspectorResizer'
@@ -47,12 +49,13 @@ export interface InspectorPanelProps {
   filesRootId?: string
 }
 
-/** 右侧面板的两个 tab。 */
-export type RightPanelTab = 'files' | 'inspector'
+/** 右侧面板的三个 tab。 */
+export type RightPanelTab = 'files' | 'inspector' | 'tasks'
 
 const RIGHT_TABS: { id: RightPanelTab; label: string; icon: typeof Activity }[] = [
-  { id: 'files', label: '工作区文件', icon: FolderTree },
   { id: 'inspector', label: 'Trace', icon: Activity },
+  { id: 'files', label: '工作区文件', icon: FolderTree },
+  { id: 'tasks', label: '定时任务', icon: Clock },
 ]
 
 const FILTERS: InspectorFilter[] = ['all', 'tool', 'failed', 'slow']
@@ -108,6 +111,11 @@ export function InspectorPanel({
   const [filesMounted, setFilesMounted] = useState(activeTab === 'files')
   useEffect(() => {
     if (activeTab === 'files') setFilesMounted(true)
+  }, [activeTab])
+  // 定时任务 tab 同理：首次打开才挂载，避免每次打开面板都拉一次任务列表。
+  const [tasksMounted, setTasksMounted] = useState(activeTab === 'tasks')
+  useEffect(() => {
+    if (activeTab === 'tasks') setTasksMounted(true)
   }, [activeTab])
 
   const counts = useMemo(() => filterCounts(model.rows), [model.rows])
@@ -275,8 +283,13 @@ export function InspectorPanel({
     </div>
   )
 
-  const inspectorEl = (
-    <div className="insp-pane" role="tabpanel" id="right-panel-inspector" aria-labelledby="right-tab-inspector">
+  const tasksEl = (
+    <div className="insp-files" role="tabpanel" id="right-panel-tasks" aria-labelledby="right-tab-tasks">
+      {tasksMounted && <ScheduledTasksPanel />}
+    </div>
+  )
+
+  const inspectorEl = (    <div className="insp-pane" role="tabpanel" id="right-panel-inspector" aria-labelledby="right-tab-inspector">
       <div className="insp-head">
         <div className="insp-head-row">
           <span className="insp-title">
@@ -373,7 +386,7 @@ export function InspectorPanel({
   return (
     <aside className="inspector" aria-label={t('工具调用检查器')}>
       <div className="insp-head">{tabBar}</div>
-      {activeTab === 'files' ? filesEl : inspectorEl}
+      {activeTab === 'files' ? filesEl : activeTab === 'tasks' ? tasksEl : inspectorEl}
     </aside>
   )
 }

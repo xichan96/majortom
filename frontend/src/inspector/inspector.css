@@ -453,3 +453,31 @@ body.is-resizing.resizing-row, body.is-resizing.resizing-row * { cursor: row-res
   .agent-content.is-sheet .insp-list-head > span:nth-child(5),
   .agent-content.is-sheet .insp-row > .insp-dur { display: none; }
 }
+
+/* ---------- 定时任务面板（右侧第三个 tab） ---------- */
+/* 面板整体固定高度：标题栏与错误条钉住，只有任务列表区滚动。 */
+.insp-task-pane { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.insp-task-pane > .insp-content { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.insp-empty { padding: 24px; text-align: center; color: var(--muted-2); font-size: 11px; }
+.insp-task-form { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); overflow: auto; max-height: 60%; }
+.insp-task-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+.insp-task-form input[type="text"],
+.insp-task-form input[type="number"],
+.insp-task-form select,
+.insp-task-form textarea {
+  font: inherit; font-size: 12px; color: var(--text); background: var(--card);
+  border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;
+}
+.insp-task-form textarea { font-family: var(--font-mono); resize: vertical; }
+.insp-task-check { flex-direction: row !important; align-items: center; gap: 6px !important; }
+.insp-task-actions { display: flex; align-items: center; gap: 6px; }
+.insp-task-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.insp-task-main { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.insp-task-name { font-weight: 600; }
+.insp-task-cron { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.insp-task-runs { padding: 8px 12px; border-top: 1px solid var(--line); }
+.insp-task-runs-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 12px; }
+.insp-run-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 11px; }
+.insp-run-time, .insp-run-dur { color: var(--muted); font-family: var(--font-mono); }
+.insp-run-err { color: var(--coral); }
+.insp-run-out { flex: 1 1 100%; margin: 4px 0 0; max-height: 120px; overflow: auto; font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap; }

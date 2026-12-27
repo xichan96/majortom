@@ -117,17 +117,17 @@ describe('InspectorPanel 右侧停靠布局', () => {
   it('switches between the workspace files and inspector tabs', () => {
     renderPanel('wide')
     const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-    expect(Array.from(tabs).map((b) => b.textContent)).toEqual(['工作区文件', 'Trace'])
+    expect(Array.from(tabs).map((b) => b.textContent)).toEqual(['Trace', '工作区文件', '定时任务'])
     // 默认 Inspector tab
     expect(container.querySelector('.insp-content')).not.toBeNull()
     expect(container.querySelector('.insp-files')).toBeNull()
 
-    act(() => tabs[0].click())
+    act(() => tabs[1].click())
     expect(container.querySelector('.insp-files')).not.toBeNull()
     expect(container.querySelector('.insp-content')).toBeNull()
-    expect(tabs[0].getAttribute('aria-selected')).toBe('true')
+    expect(tabs[1].getAttribute('aria-selected')).toBe('true')
 
-    act(() => tabs[1].click())
+    act(() => tabs[0].click())
     expect(container.querySelector('.insp-content')).not.toBeNull()
     expect(container.querySelector('.insp-files')).toBeNull()
   })

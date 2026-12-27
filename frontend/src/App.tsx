@@ -581,8 +581,8 @@ export default function App() {
           <button
             type="button"
             className="icon-btn insp-toggle"
-            title={t('工作区文件 / Trace')}
-            aria-label={t('工作区文件 / Trace')}
+            title={t('工作区文件 / Trace / 定时任务')}
+            aria-label={t('工作区文件 / Trace / 定时任务')}
             aria-pressed={rightPanelOpen}
             onClick={() => {
               if (rightPanelOpen) {

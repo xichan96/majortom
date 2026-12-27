@@ -42,7 +42,7 @@ var (
 		"todo", "skill", "mcp_client",
 	}
 	hostToolNames = []string{
-		"memory", "update_plan", "get_time", "delegate_to_agent",
+		"memory", "update_plan", "get_time", "delegate_to_agent", "schedule_task",
 	}
 )
 

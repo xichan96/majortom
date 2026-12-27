@@ -574,6 +574,25 @@ func (rt *Runtime) logAudit(e audit.AuditEntry) {
 
 // ---------- permission profile ----------
 
+// SetApprover replaces the approver of this runtime. It is meant for unattended callers
+// (scheduled tasks) and must never be called on the host runtime: interactive approvals
+// would silently stop prompting.
+//
+// The approver lives in two places — rt.approver and rt.Toolbox.Approver — and the approval
+// bridge reads the Toolbox copy (buildBridge: Host.Approver returns rt.Toolbox.Approver), so
+// both must be updated or the replacement has no effect.
+func (rt *Runtime) SetApprover(a policy.Approver) {
+	if rt == nil {
+		return
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.approver = a
+	if rt.Toolbox != nil {
+		rt.Toolbox.Approver = a
+	}
+}
+
 func normalizePermissionProfile(p string) string {
 	switch strings.ToLower(strings.TrimSpace(p)) {
 	case "readonly", "ask", "auto", "full":

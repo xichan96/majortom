@@ -96,6 +96,9 @@ func (rt *Runtime) sessionTools(sessionID string) []types.Tool {
 		out = append(out, &planTool{rt: rt})
 	}
 	out = append(out, newGetTimeTool())
+	if rt.Scheduler() != nil {
+		out = append(out, &scheduleTaskTool{rt: rt})
+	}
 	if rt.mcp != nil {
 		out = append(out, rt.mcp.Tools()...)
 	}

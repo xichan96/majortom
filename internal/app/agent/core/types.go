@@ -94,6 +94,17 @@ type PlanManager interface {
 	UpdatePlan(args UpdatePlanArgs) (*GoalState, error)
 }
 
+// ScheduleManager is the narrow interface of the scheduled-task engine
+// (internal/app/agent/scheduler). The scheduler package imports this package, so core
+// cannot name its concrete types; the router injects the engine through this interface.
+// A nil manager (TUI / plain REPL hosts, tests) means the schedule_task tool is not offered.
+type ScheduleManager interface {
+	// CreateTask validates and persists a new task; task is a scheduler.Task value.
+	CreateTask(task any) (any, error)
+	// ListTasks returns every task; the result is a []scheduler.Task.
+	ListTasks() []any
+}
+
 // Toolbox keeps the original host wiring surface (the TUI / web / CLI use it to inject the approver, questioner, and view state).
 type Toolbox struct {
 	Store             *store.Store
@@ -108,6 +119,17 @@ type Toolbox struct {
 	PermissionProfile string
 	Goal              PlanManager
 	PlanMode          bool
+	Scheduler         ScheduleManager
 	MCP               *tools.MCPManager
 	Out               io.Writer
+}
+
+// Scheduler returns the scheduled-task manager wired into the toolbox, or nil when the host
+// did not provide one (TUI / plain REPL, tests). It reads the Toolbox so the router can inject
+// the engine after NewRuntime without touching the runtime's private fields.
+func (rt *Runtime) Scheduler() ScheduleManager {
+	if rt == nil || rt.Toolbox == nil {
+		return nil
+	}
+	return rt.Toolbox.Scheduler
 }

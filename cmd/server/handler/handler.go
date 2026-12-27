@@ -10,6 +10,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/xichan96/majortom/internal/app/agent"
+	"github.com/xichan96/majortom/internal/app/agent/scheduler"
 )
 
 // Handler holds the host runtime (shared services: store, policy, audit, hooks, MCP) and one
@@ -17,8 +18,9 @@ import (
 // Each slot owns a dedicated agent.Runtime, so different sessions run turns in parallel; turns
 // inside one session are still serialized.
 type Handler struct {
-	rt *agent.Runtime
-	up websocket.Upgrader
+	rt    *agent.Runtime
+	up    websocket.Upgrader
+	sched *scheduler.Engine
 
 	mu       sync.Mutex
 	sessions map[string]*sessionSlot
@@ -80,6 +82,15 @@ func New(rt *agent.Runtime) *Handler {
 		up:       websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }},
 		sessions: map[string]*sessionSlot{},
 	}
+}
+
+// SetScheduler attaches the scheduled-task engine to the handler. The engine is started by
+// the caller (cmd/server/run) so its lifecycle matches the service, not the handler.
+func (h *Handler) SetScheduler(eng *scheduler.Engine) {
+	if h == nil {
+		return
+	}
+	h.sched = eng
 }
 
 // hold returns the slot bound to sessionID, creating its runtime on first use, and increments the
