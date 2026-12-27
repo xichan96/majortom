@@ -459,7 +459,8 @@ body.is-resizing.resizing-row, body.is-resizing.resizing-row * { cursor: row-res
 .insp-task-pane { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .insp-task-pane > .insp-content { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .insp-empty { padding: 24px; text-align: center; color: var(--muted-2); font-size: 11px; }
-.insp-task-form { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); overflow: auto; max-height: 60%; }
+/* 表单按内容自适应高度，只有超出面板可用空间时才在内部滚动 */
+.insp-task-form { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); overflow: auto; flex: 0 1 auto; min-height: 0; }
 .insp-task-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
 .insp-task-form input[type="text"],
 .insp-task-form input[type="number"],
@@ -468,7 +469,7 @@ body.is-resizing.resizing-row, body.is-resizing.resizing-row * { cursor: row-res
   font: inherit; font-size: 12px; color: var(--text); background: var(--card);
   border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;
 }
-.insp-task-form textarea { font-family: var(--font-mono); resize: vertical; }
+.insp-task-form textarea { font-family: var(--font-mono); resize: vertical; min-height: 64px; }
 .insp-task-check { flex-direction: row !important; align-items: center; gap: 6px !important; }
 .insp-task-actions { display: flex; align-items: center; gap: 6px; }
 .insp-task-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }

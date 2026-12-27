@@ -232,7 +232,7 @@ export function ScheduledTasksPanel() {
               <label>
                 {t('脚本')}
                 <textarea
-                  rows={6}
+                  rows={4}
                   value={draft.config.script ?? ''}
                   onChange={(e) => patchConfig({ script: e.target.value })}
                   placeholder={'#!/usr/bin/env bash\necho hello'}
@@ -254,7 +254,7 @@ export function ScheduledTasksPanel() {
               <label>
                 {t('指令')}
                 <textarea
-                  rows={6}
+                  rows={4}
                   value={draft.config.instruction ?? ''}
                   onChange={(e) => patchConfig({ instruction: e.target.value })}
                   placeholder={t('给智能体的任务描述')}
