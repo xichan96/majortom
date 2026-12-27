@@ -1,0 +1,36 @@
+services:
+  majortom:
+    build:
+      context: ../
+      dockerfile: build/Dockerfile
+      args:
+        # 小内存机器在 build/.env 里设 NODE_MAX_OLD_SPACE=1280，避免构建时打爆内存
+        NODE_MAX_OLD_SPACE: ${NODE_MAX_OLD_SPACE:-4096}
+    image: majortom:latest
+    container_name: majortom
+    restart: always
+    ports:
+      # 默认仅回环：控制台能改配置、跑命令，不对外暴露。
+      # 需要外部访问时改成 "8787:8787" 并自行加防火墙/反代鉴权。
+      - "127.0.0.1:8787:8787"
+    environment:
+      # LLM 接入：也可在 Web 控制台「设置」里配置（会写进 /data/config.toml）。
+      # 实际值放同目录 .env（不入库），未设置时回落到 config.toml。
+      MAJORTOM_PROVIDER: ${MAJORTOM_PROVIDER:-openai}
+      MAJORTOM_BASE_URL: ${MAJORTOM_BASE_URL:-}
+      MAJORTOM_API_KEY: ${MAJORTOM_API_KEY:-}
+      MAJORTOM_MODEL: ${MAJORTOM_MODEL:-}
+      # 首次启动没有 config.toml 时用的默认权限画像：readonly / ask / auto / full。
+      MAJORTOM_APPROVAL_MODE: ${MAJORTOM_APPROVAL_MODE:-manual}
+      # 让容器内工作区（/workspace）的项目规则生效；不信任时项目规则不会被加载。
+      MAJORTOM_TRUST_PROJECT: ${MAJORTOM_TRUST_PROJECT:-1}
+      TZ: Asia/Shanghai
+    volumes:
+      # 会话、笔记、trace、skills、AGENTS.md 都在 /data（MAJORTOM_HOME）。
+      - majortom-data:/data
+      # agent 要读写的代码仓库：容器内固定 /workspace。
+      - ${MAJORTOM_WORKSPACE:-./workspace}:/workspace
+    working_dir: /workspace
+
+volumes:
+  majortom-data:

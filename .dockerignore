@@ -1,0 +1,11 @@
+.git
+.claude
+.codegraph
+.mjt
+bin
+coverage.out
+frontend/node_modules
+# frontend/dist 是仓库里提交的嵌入产物；镜像里由 frontend 阶段重新构建，
+# 不带进构建上下文，避免本地旧产物盖掉新构建。
+frontend/dist
+**/.DS_Store
