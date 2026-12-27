@@ -9,6 +9,15 @@ import (
 	"github.com/xichan96/majortom/internal/app/agent"
 )
 
+func TestFirstRunNotice(t *testing.T) {
+	notice := firstRunNotice("/tmp/x/config.toml")
+	for _, want := range []string{"LLM 尚未配置", "/tmp/x/config.toml", "MAJORTOM_API_KEY", "majortom init"} {
+		if !strings.Contains(notice, want) {
+			t.Errorf("firstRunNotice missing %q:\n%s", want, notice)
+		}
+	}
+}
+
 func TestParseFlagsAndConfig(t *testing.T) {
 	f, err := parseFlags([]string{"--model", "m1", "--yes", "check", "web-01"})
 	if err != nil {

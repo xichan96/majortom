@@ -229,8 +229,13 @@ func Main(opts Options) error {
 	}
 	applyFlagOverrides(&cfg, f)
 
-	if cfg.APIKey == "" && (strings.Contains(cfg.BaseURL, "api.openai.com") || strings.Contains(cfg.BaseURL, "api.anthropic.com")) {
-		fmt.Fprintln(opts.Stderr, "hint: no API key configured (set MAJORTOM_API_KEY or OPENAI_API_KEY / ANTHROPIC_API_KEY, or write it to config.toml)")
+	if cfg.APIKey == "" {
+		if _, statErr := os.Stat(configPath); errors.Is(statErr, os.ErrNotExist) {
+			// 首次安装（还没有 config.toml）：引导用户先配置 LLM，再进入会话。
+			fmt.Fprintf(opts.Stderr, "%s\n", firstRunNotice(configPath))
+		} else if strings.Contains(cfg.BaseURL, "api.openai.com") || strings.Contains(cfg.BaseURL, "api.anthropic.com") {
+			fmt.Fprintln(opts.Stderr, "hint: no API key configured (set MAJORTOM_API_KEY or OPENAI_API_KEY / ANTHROPIC_API_KEY, or write it to config.toml)")
+		}
 	}
 
 	reader := bufio.NewReader(opts.Stdin)
@@ -540,9 +545,18 @@ func cmdInit(configPath string, f flags, opts Options) error {
 	if err := os.MkdirAll(rolesDir, 0o700); err != nil {
 		return err
 	}
-	fmt.Fprintf(opts.Stdout, "wrote the sample config: %s\ndata directory: %s\nskills directory: %s (one subdirectory per skill, containing SKILL.md)\nroles directory: %s (custom roles are <name>.md)\n\nNext steps:\n  1. edit %s and set provider / base_url / model / api_key (or use environment variables)\n  2. run majortom to enter interactive mode, or majortom \"check disk usage\"\n",
-		configPath, dataDir, skillsDir, rolesDir, configPath)
+	fmt.Fprintf(opts.Stdout, "wrote the sample config: %s\ndata directory: %s\nskills directory: %s (one subdirectory per skill, containing SKILL.md)\nroles directory: %s (custom roles are <name>.md)\n\nNext steps:\n  1. edit %s and set provider / base_url / model / api_key (or use environment variables)\n  2. run majortom to enter interactive mode, or majortom \"check disk usage\"\n\n%s\n",
+		configPath, dataDir, skillsDir, rolesDir, configPath, firstRunNotice(configPath))
 	return nil
+}
+
+// firstRunNotice 是首次安装（尚未配置 LLM）时给用户的引导文案。
+func firstRunNotice(configPath string) string {
+	return fmt.Sprintf(`LLM 尚未配置，请先完成以下任一步骤再开始使用：
+  1. 编辑 %s，填写 provider / base_url / model / api_key
+  2. 或设置环境变量：export MAJORTOM_API_KEY=...（可选 MAJORTOM_PROVIDER / MAJORTOM_BASE_URL / MAJORTOM_MODEL）
+  3. 或运行 majortom init 生成示例配置，再按上面的方式填写
+  4. 也可以在 majortom serve 的 Web 控制台「设置」里配置`, configPath)
 }
 
 func dirName(path string) string {
