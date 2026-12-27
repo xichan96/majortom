@@ -1,0 +1,31 @@
+majortom
+Copyright 2026 XiChan
+
+This product is licensed under the Apache License, Version 2.0.
+The full license text is available in the LICENSE file in this repository
+and at http://www.apache.org/licenses/LICENSE-2.0
+
+Additional attribution requirement for commercial use
+-----------------------------------------------------
+
+The Apache License, Version 2.0 requires that you retain the copyright,
+patent, trademark, and attribution notices of the Work (Section 4(c)).
+In addition, and as a condition of the licenses granted to you under
+Sections 2 and 3 of the License, if you use the Work or any Derivative Work
+thereof for a commercial purpose, including but not limited to:
+
+  - selling the Work or a Derivative Work, or charging for access to it;
+  - offering the Work or a Derivative Work as a hosted or managed service;
+  - distributing the Work or a Derivative Work as part of a commercial
+    product or service;
+
+you must give clear and prominent credit to this project, stating its name
+("majortom"), its origin (https://github.com/xichan96/majortom) and that
+your product is based on it. The credit must appear in the documentation
+shipped with the product and, where the product has a user-facing "About",
+"Credits", or equivalent screen, in that screen as well.
+
+This attribution requirement is an additional condition attached to the
+license grant, not a restriction on the rights granted by the Apache
+License, Version 2.0 itself. Where this NOTICE file conflicts with the
+LICENSE file, the LICENSE file governs.

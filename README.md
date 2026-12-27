@@ -84,7 +84,8 @@ Generic built-in tools (provided by cortex): `Bash`, `Read`/`Write`/`Edit`/`Glob
 `WebSearch`/`WebFetch`, `skill`, `todo`, `question`, `job_output`/`job_kill`.
 
 majortom adds: `memory` (local experience/preferences), `update_plan` (goals and plans), `get_time`,
-`delegate_to_agent` (read-only subagent), and `mcp__*` (stdio MCP servers).
+`delegate_to_agent` (read-only subagent), `schedule_task` (create cron tasks from a turn; only when the
+web service's scheduler is running), and `mcp__*` (stdio MCP servers).
 
 MCP servers come from `[[mcp_servers]]` in `~/.majortom/config.toml` plus the project-level
 `.mjt/.mcp.json` (`{"mcpServers": {"<name>": {"type": "stdio", "command": "...", "args": [...]}}}`).
@@ -205,6 +206,13 @@ HTTP routes:
 | `GET` | `/api/files/list?root=&dir=` | list one directory |
 | `GET` | `/api/files/read?root=&path=` | read one file (truncated past 512 KB) |
 | `GET` | `/api/files/raw?root=&path=` | raw bytes of one file (images / binary previews) |
+| `GET` | `/api/scheduled-tasks` | list scheduled tasks (with the latest run summary) |
+| `POST` | `/api/scheduled-tasks` | create a scheduled task |
+| `GET` | `/api/scheduled-tasks/{id}` | one scheduled task |
+| `PUT` | `/api/scheduled-tasks/{id}` | update a scheduled task (reloads cron) |
+| `DELETE` | `/api/scheduled-tasks/{id}` | delete a scheduled task and its run history |
+| `POST` | `/api/scheduled-tasks/{id}/run` | trigger one run now |
+| `GET` | `/api/scheduled-tasks/{id}/runs` | run history (newest 200 kept) |
 | `GET` | `/api/v1/ws?session_id=` | session WebSocket (legacy alias: `/ws`) |
 
 WebSocket messages — the client sends `chat`, `command`, `shell`, `interrupt`, `approval_response`,
@@ -297,3 +305,8 @@ Commits) are documented in [CONTRIBUTING.md](CONTRIBUTING.md). Architecture deci
 [docs/adr/](docs/adr/README.md); area ownership and the "if you add X you also touch Y" map are in
 [docs/dev-map.md](docs/dev-map.md); the coverage baseline is in
 [docs/internals/testing.md](docs/internals/testing.md).
+
+## License
+
+[Apache License 2.0](LICENSE). Commercial use, including derivative works, must credit the
+project — see [NOTICE](NOTICE).
