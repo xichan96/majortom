@@ -247,6 +247,26 @@ func cachedSaveSession(root string, data SessionData) error {
 	return nil
 }
 
+// cachedTouchSession refreshes the Updated stamp of one session and flushes it, so the session
+// list (which reads the cache) reflects a just-started turn immediately.
+func cachedTouchSession(root, id string) error {
+	entry, err := cacheEntryFor(root, id)
+	if err != nil {
+		return err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		return err
+	}
+	entry.markDirtyLocked()
+	if err := writeSessionFile(entry.path, entry.data); err != nil {
+		return err
+	}
+	entry.dirty = false
+	return nil
+}
+
 func cachedSaveSessionGoal(root, id string, goal *appdto.GoalState) error {
 	entry, err := cacheEntryFor(root, id)
 	if err != nil {

@@ -367,6 +367,9 @@ func (h *Handler) processInput(slot *sessionSlot, c *wsClient, text string, atts
 	if !ok {
 		return
 	}
+	// A turn's messages land in the session cache before they are flushed to disk, so mark the
+	// session updated now: the session list then shows this session while the turn is running.
+	_ = agent.TouchSession(rt.Store, slot.id)
 	runTurn(rt, slot, c, runText, atts)
 }
 

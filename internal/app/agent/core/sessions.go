@@ -195,6 +195,15 @@ func SaveSessionGoal(root, id string, goal *GoalState) error {
 	return store.SaveSessionGoal(root, id, goal)
 }
 
+// TouchSession marks the session as updated now and makes its current in-memory state visible to
+// ListSessions, so a session whose turn just started shows up in the list right away.
+func TouchSession(st *store.Store, id string) error {
+	if st == nil || strings.TrimSpace(id) == "" {
+		return nil
+	}
+	return store.TouchSession(st.Dir, id)
+}
+
 // ListSessions lists recent sessions.
 func ListSessions(st *store.Store, limit int) []SessionMeta {
 	if st == nil {

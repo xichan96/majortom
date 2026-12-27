@@ -119,6 +119,13 @@ func SaveSessionGoal(root, id string, goal *appdto.GoalState) error {
 	return cachedSaveSessionGoal(root, id, goal)
 }
 
+// TouchSession marks the session as updated now and makes its current in-memory state visible to
+// ListSessions. A turn's messages reach the cache before they reach disk, so a freshly started
+// session would otherwise be missing from the list until the turn ends.
+func TouchSession(root, id string) error {
+	return cachedTouchSession(root, id)
+}
+
 // SaveSessionWorkspace updates only the Workspace field of the session, keeping the message history.
 func SaveSessionWorkspace(root, id, workspace string) error {
 	return cachedSaveSessionWorkspace(root, id, workspace)
