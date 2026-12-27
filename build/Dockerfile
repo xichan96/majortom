@@ -35,7 +35,9 @@ ENV GOPROXY=https://goproxy.cn,direct \
     GOTOOLCHAIN=local
 # 新打 tag 的模块 goproxy.cn 可能一段时间内 404，回退 direct（GitHub HTTPS）；
 # golang:alpine 不带 git，缺了会直接构建失败。
-RUN apk add --no-cache git
+# 构建机如果直连 cdn.alpinelinux.org 不通（国内常见），先换到阿里云镜像源。
+RUN sed -i 's#dl-cdn.alpinelinux.org#mirrors.aliyun.com#g; s#cdn.alpinelinux.org#mirrors.aliyun.com#g' /etc/apk/repositories \
+    && apk add --no-cache git
 RUN go mod download
 
 COPY . ./
