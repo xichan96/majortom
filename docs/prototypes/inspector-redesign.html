@@ -1,0 +1,1207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>对话窗「工作轨迹」重设计 · 3 方案</title>
+<style>
+:root{
+  --page-base:#eef0f3; --surface:#ffffff; --surface-2:#f5f6f8; --surface-3:#eef0f2; --card:#ffffff;
+  --text:#24272d; --text-soft:#454a53; --muted:#71777f; --muted-2:#9aa1ab;
+  --line:#e8eaee; --line-strong:#d9dce1;
+  --mint:#cfe6dc; --mint-strong:#3f8a6d; --mint-soft:#eff7f3;
+  --coral:#b45a63; --coral-soft:#fbf0f1;
+  --amber:#a9762f; --amber-soft:#faf4e9;
+  --accent-blue:#4b63c0; --violet:#8b6bd8;
+  --solid-bg:#1b1e24; --solid-fg:#ffffff;
+  --code-bg:#f4f5f8; --code-text:#343a4e;
+  --warn-text:#a9781f; --danger-text:#b94f59; --hover-bg:#fafbfc;
+  --shadow-card:0 8px 20px rgba(17,20,26,.05);
+  --radius-card:16px; --radius-inner:12px;
+  --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Noto Sans SC","Segoe UI",sans-serif;
+  --font-mono:"SFMono-Regular","SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+:root[data-theme="dark"]{
+  --page-base:#0f1217; --surface:#1d2129; --surface-2:#181b21; --surface-3:#262b34; --card:#1f232b;
+  --text:#e7eaf0; --text-soft:#c2c8d3; --muted:#8d95a3; --muted-2:#6d7684;
+  --line:#262b34; --line-strong:#343a46;
+  --mint:#2f4d42; --mint-strong:#67c7a4; --mint-soft:#17251f;
+  --coral:#e08d95; --coral-soft:#2b1a1d;
+  --amber:#d8a75f; --amber-soft:#2a2114;
+  --accent-blue:#8aa0f1; --violet:#a991f0;
+  --solid-bg:#dfe4ec; --solid-fg:#14171c;
+  --code-bg:#101318; --code-text:#c8cee6;
+  --warn-text:#d8a75f; --danger-text:#e08d95; --hover-bg:rgba(255,255,255,.035);
+  --shadow-card:0 8px 20px rgba(0,0,0,.2);
+}
+*{box-sizing:border-box}
+body{margin:0; padding:0 0 80px; background:var(--page-base); color:var(--text); font:13px/1.6 var(--font-ui); -webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px; margin:0 auto; padding:0 24px}
+h1{font-size:22px; letter-spacing:-.01em; margin:34px 0 6px}
+h2{font-size:15px; margin:0 0 4px; letter-spacing:-.01em}
+p.lead{color:var(--muted); margin:0 0 18px; font-size:13px}
+code{font-family:var(--font-mono); font-size:11.5px; background:var(--surface-3); padding:1px 5px; border-radius:5px; color:var(--code-text)}
+
+.topbar{position:sticky; top:0; z-index:50; display:flex; align-items:center; gap:12px; padding:10px 24px;
+  background:color-mix(in srgb,var(--surface) 88%,transparent); backdrop-filter:blur(12px); border-bottom:1px solid var(--line)}
+.topbar .brand{font-weight:700; font-size:13px}
+.topbar .spacer{flex:1}
+.seg{display:inline-flex; padding:2px; border:1px solid var(--line); border-radius:8px; background:var(--surface-2); gap:2px}
+.seg button{border:0; background:none; padding:4px 11px; border-radius:6px; color:var(--muted); font:inherit; font-size:11.5px; cursor:pointer}
+.seg button.on{background:var(--surface); color:var(--text); font-weight:650; box-shadow:var(--shadow-card)}
+
+.diag{display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:10px; margin-bottom:26px}
+.diag div{background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-inner); padding:11px 13px; font-size:12px; color:var(--text-soft)}
+.diag b{display:block; font-size:11px; color:var(--danger-text); margin-bottom:3px; letter-spacing:.02em}
+
+.plan{background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-card); padding:20px; margin-bottom:26px; box-shadow:var(--shadow-card)}
+.plan-head{display:flex; align-items:flex-start; gap:12px; margin-bottom:14px}
+.plan-tag{flex:0 0 auto; width:26px; height:26px; border-radius:9px; display:grid; place-items:center; font:700 12px var(--font-mono); background:var(--surface-3); color:var(--muted)}
+.plan.a .plan-tag{background:color-mix(in srgb,var(--accent-blue) 14%,transparent); color:var(--accent-blue)}
+.plan.b .plan-tag{background:var(--mint-soft); color:var(--mint-strong)}
+.plan.c .plan-tag{background:var(--amber-soft); color:var(--warn-text)}
+.plan-head p{margin:2px 0 0; color:var(--muted); font-size:12px}
+.plan-meta{display:flex; gap:6px; flex-wrap:wrap; margin:0 0 14px}
+.pill{font-size:10.5px; padding:2px 9px; border-radius:999px; border:1px solid var(--line); color:var(--muted); background:var(--surface-2)}
+.pill.good{color:var(--mint-strong); border-color:color-mix(in srgb,var(--mint-strong) 35%,var(--line)); background:var(--mint-soft)}
+.pill.warn{color:var(--warn-text); border-color:color-mix(in srgb,var(--amber) 35%,var(--line)); background:var(--amber-soft)}
+
+/* ---------- 对话窗模拟 ---------- */
+.chatwin{background:var(--surface); border:1px solid var(--line-strong); border-radius:var(--radius-inner); overflow:hidden}
+.chatwin-bar{display:flex; align-items:center; gap:8px; padding:8px 14px; border-bottom:1px solid var(--line); background:var(--surface-2); font-size:11px; color:var(--muted)}
+.chatwin-bar b{color:var(--text-soft); font-weight:650}
+.chatwin-body{padding:16px 18px; display:flex; flex-direction:column; gap:12px; background:var(--surface)}
+.msg{max-width:min(780px,92%); font-size:13px; line-height:1.65; color:var(--text-soft)}
+.msg.me{align-self:flex-end; background:var(--solid-bg); color:var(--solid-fg); padding:8px 13px; border-radius:14px}
+.msg.assistant{color:var(--text)}
+
+/* 共用小件 */
+.ico{width:13px; height:13px; flex:0 0 13px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.spin{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.dot{width:7px; height:7px; border-radius:50%; flex:0 0 7px; background:var(--mint-strong)}
+.dot.run{background:var(--warn-text); animation:pulse 1.1s ease-in-out infinite}
+.dot.fail{background:var(--coral)}
+.pillchip{display:inline-flex; align-items:center; height:18px; padding:0 7px; border-radius:999px; background:var(--surface-3); color:var(--muted); font:600 9px var(--font-mono); white-space:nowrap}
+.pillchip.run{background:var(--amber-soft); color:var(--warn-text); font-family:var(--font-ui)}
+.pillchip.fail{background:var(--coral-soft); color:var(--danger-text); font-family:var(--font-ui)}
+.dur{flex:0 0 auto; color:var(--muted-2); font:9.5px var(--font-mono)}
+.dur.live{color:var(--warn-text)}
+.tname{flex:0 0 auto; font-family:var(--font-mono); font-size:10.5px; font-weight:600; color:var(--text); white-space:nowrap}
+.ttarget{display:inline-flex; align-items:center; gap:4px; flex:0 1 auto; min-width:0; max-width:44%; font-family:var(--font-mono); font-size:10.5px; color:var(--text-soft)}
+.ttarget span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tmeta{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--font-mono); font-size:9.5px; color:var(--muted-2)}
+.sp{flex:1 1 auto}
+.skeleton{display:flex; flex-direction:column; gap:6px}
+.skeleton i{display:block; height:10px; border-radius:4px; background:linear-gradient(90deg,var(--surface-3) 25%,var(--line-strong) 37%,var(--surface-3) 63%); background-size:400% 100%; animation:shimmer 1.4s linear infinite}
+.skeleton i:last-child{width:58%}
+@keyframes shimmer{0%{background-position:100% 0}100%{background-position:0 0}}
+.detail{border:1px solid var(--line); border-radius:8px; background:var(--card); padding:8px 10px; display:flex; flex-direction:column; gap:8px}
+.dlabel{color:var(--muted-2); font-size:9px; font-weight:700; letter-spacing:.05em; text-transform:uppercase}
+.dpre{background:var(--code-bg); color:var(--code-text); border-radius:6px; padding:7px 9px; font:10.5px/1.6 var(--font-mono); white-space:pre-wrap; overflow:auto; max-height:110px}
+
+/* ============ 现状（对照） ============ */
+.now{width:min(780px,92%); border:1px solid var(--line); border-radius:10px; background:var(--card); overflow:hidden}
+.now-head{display:flex; align-items:center; gap:8px; width:100%; padding:7px 10px; color:var(--text-soft); font-size:11.5px}
+.now-title{font-size:11.5px; font-weight:650; color:var(--text)}
+.now-sub{color:var(--muted-2); font-size:10px}
+.now-body{border-top:1px solid var(--line); padding:8px 10px 10px 26px; background:var(--surface-2); position:relative}
+.now-rail{position:relative; margin:0; padding:0; list-style:none}
+.now-rail::before{content:""; position:absolute; left:-11px; top:14px; bottom:14px; width:1px; background:var(--line-strong)}
+.now-step{position:relative}
+.now-step .dot2{position:absolute; left:-15px; top:11px; width:7px; height:7px; border-radius:50%; background:var(--mint-strong); box-shadow:0 0 0 2px var(--surface-2)}
+.now-step.fail .dot2{background:var(--coral)}
+.now-step.run .dot2{background:var(--warn-text); animation:pulse 1.1s ease-in-out infinite}
+.now-step-head{display:flex; align-items:center; gap:8px; width:100%; padding:5px 8px; border-radius:8px; color:var(--text-soft)}
+.now-step-head:hover{background:var(--surface-3)}
+
+/* ============ 方案 A：轨道 + 状态色 ============ */
+.pa{width:min(780px,92%); border:1px solid var(--line); border-radius:var(--radius-inner); background:var(--card); overflow:hidden; box-shadow:var(--shadow-card)}
+.pa.is-running{border-color:color-mix(in srgb,var(--warn-text) 34%,var(--line)); background:color-mix(in srgb,var(--warn-text) 5%,var(--surface))}
+.pa.is-failed{border-color:color-mix(in srgb,var(--coral) 30%,var(--line))}
+.pa-head{display:flex; align-items:center; gap:9px; width:100%; padding:9px 12px; border:0; background:none; font:inherit; font-size:12.5px; text-align:left; cursor:pointer; color:var(--text-soft)}
+.pa-head:hover{background:var(--hover-bg)}
+.pa-chev{width:14px; height:14px; flex:0 0 14px; color:var(--muted-2); transition:transform 140ms ease}
+.pa-chev.open{transform:rotate(90deg)}
+.pa-title{font-size:12.5px; font-weight:650; color:var(--text); white-space:nowrap}
+.pa-sub{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted-2); font-size:11px}
+.pa-sub.live{color:var(--warn-text); font-weight:600}
+.pa-chips{display:inline-flex; gap:5px; min-width:0; overflow:hidden}
+.pa-body{border-top:1px solid var(--line); padding:10px 12px 12px 12px; background:var(--surface-2)}
+.pa-rail{position:relative; margin:0; padding:0; list-style:none}
+.pa-rail::before{content:""; position:absolute; left:6px; top:12px; bottom:12px; width:1.5px; background:var(--line-strong); border-radius:1px}
+.pa-step{position:relative; padding-left:24px}
+.pa-step + .pa-step{margin-top:2px}
+.pa-node{position:absolute; left:0; top:9px; width:14px; height:14px; border-radius:50%; display:grid; place-items:center; background:var(--surface-2); border:1.5px solid var(--mint-strong); color:var(--mint-strong)}
+.pa-node svg{width:8px; height:8px}
+.pa-step.fail .pa-node{border-color:var(--coral); color:var(--coral); background:var(--coral-soft)}
+.pa-step.run .pa-node{border-color:var(--warn-text); color:var(--warn-text); background:var(--amber-soft)}
+.pa-step-head{display:flex; align-items:center; gap:8px; width:100%; padding:6px 8px; border:0; border-radius:8px; background:none; font:inherit; text-align:left; cursor:pointer; color:var(--text-soft)}
+.pa-step-head:hover{background:var(--surface-3)}
+.pa-step-head:disabled{cursor:default}
+.pa-step-head:disabled:hover{background:none}
+.pa-live{display:inline-flex; align-items:center; gap:5px; flex:0 0 auto; color:var(--warn-text); font-size:10px; font-weight:650; white-space:nowrap}
+.pa-live i{width:5px; height:5px; border-radius:50%; background:currentColor; animation:pulse 1.1s ease-in-out infinite}
+.pa-step-chev{width:12px; height:12px; flex:0 0 12px; color:var(--muted-2); transition:transform 140ms ease}
+.pa-step.open .pa-step-chev{transform:rotate(90deg)}
+.pa-detail{margin:2px 0 8px; padding:9px 10px; border:1px solid var(--line); border-radius:10px; background:var(--card); display:flex; flex-direction:column; gap:8px}
+.pa-solo{padding:0}
+
+/* ============ 方案 B：卡片流 ============ */
+.pb{width:min(780px,92%); display:flex; flex-direction:column; gap:6px}
+.pb-head{display:flex; align-items:center; gap:9px; padding:8px 12px; border:1px solid var(--line); border-radius:var(--radius-inner); background:var(--card); font-size:12.5px; cursor:pointer; box-shadow:var(--shadow-card)}
+.pb-head:hover{background:var(--hover-bg)}
+.pb.is-running .pb-head{border-color:color-mix(in srgb,var(--warn-text) 34%,var(--line)); background:color-mix(in srgb,var(--warn-text) 5%,var(--surface))}
+.pb.is-failed .pb-head{border-color:color-mix(in srgb,var(--coral) 30%,var(--line))}
+.pb-card{border:1px solid var(--line); border-radius:var(--radius-inner); background:var(--card); overflow:hidden}
+.pb-card.run{border-color:color-mix(in srgb,var(--warn-text) 34%,var(--line)); background:color-mix(in srgb,var(--warn-text) 4%,var(--surface))}
+.pb-card.fail{border-color:color-mix(in srgb,var(--coral) 30%,var(--line))}
+.pb-card-head{display:flex; align-items:center; gap:8px; padding:8px 11px; border:0; width:100%; background:none; font:inherit; text-align:left; cursor:pointer; color:var(--text-soft)}
+.pb-card-head:hover{background:var(--hover-bg)}
+.pb-card-body{border-top:1px solid var(--line); padding:9px 11px; display:flex; flex-direction:column; gap:8px}
+.pb-kv{display:grid; grid-template-columns:56px minmax(0,1fr); gap:4px 10px; align-items:center}
+.pb-kv .k{color:var(--muted-2); font-size:9px; font-weight:700; letter-spacing:.04em; text-transform:uppercase}
+.pb-kv .v{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--font-mono); font-size:10.5px; color:var(--text-soft)}
+
+/* ============ 方案 C：摘要 + 紧凑轨道 ============ */
+.pc{width:min(780px,92%); border:1px solid var(--line); border-radius:var(--radius-inner); background:var(--card); overflow:hidden; box-shadow:var(--shadow-card)}
+.pc.is-running{border-color:color-mix(in srgb,var(--warn-text) 34%,var(--line))}
+.pc.is-failed{border-color:color-mix(in srgb,var(--coral) 30%,var(--line))}
+.pc-head{display:flex; align-items:center; gap:9px; padding:9px 12px; border:0; width:100%; background:none; font:inherit; text-align:left; cursor:pointer; color:var(--text-soft)}
+.pc-head:hover{background:var(--hover-bg)}
+.pc-summary{display:flex; align-items:center; gap:9px; padding:0 12px 10px}
+.pc-bar{display:flex; height:6px; border-radius:3px; overflow:hidden; background:var(--surface-3); flex:1 1 auto; min-width:0}
+.pc-bar i{display:block; height:100%}
+.pc-legend{display:inline-flex; gap:10px; flex:0 0 auto; font-size:9.5px; color:var(--muted-2)}
+.pc-legend b{font:650 9.5px var(--font-mono); color:var(--text-soft)}
+.pc-body{border-top:1px solid var(--line); padding:8px 12px 10px; background:var(--surface-2)}
+.pc-fold{display:flex; align-items:center; gap:8px; padding:6px 0; font-size:11px; color:var(--text-soft); cursor:pointer; border-bottom:1px solid var(--line)}
+.pc-fold:last-of-type{border-bottom:0}
+.pc-fold .caret{width:12px; height:12px; color:var(--muted-2); transition:transform 140ms ease}
+.pc-fold.open .caret{transform:rotate(90deg)}
+.pc-fold .cnt{margin-left:auto; font:9.5px var(--font-mono); color:var(--muted-2)}
+.pc-fold-body{display:none; padding:4px 0 8px; border-bottom:1px solid var(--line)}
+.pc-fold.open + .pc-fold-body{display:block}
+.pc-row{display:flex; align-items:center; gap:8px; padding:5px 6px 5px 18px; border-radius:7px; color:var(--text-soft)}
+.pc-row:hover{background:var(--surface-3)}
+.pc-row .st{width:12px; height:12px; flex:0 0 12px; display:grid; place-items:center; color:var(--mint-strong)}
+.pc-row.fail .st{color:var(--coral)}
+.pc-row.run .st{color:var(--warn-text)}
+.pc-row .st svg{width:11px; height:11px}
+.pc-row-detail{padding:2px 6px 6px 36px}
+.pc-row-detail .detail{margin-top:0}
+
+.note{margin-top:14px; font-size:11.5px; color:var(--muted); display:flex; gap:10px; flex-wrap: wrap}
+.note b{color:var(--text-soft); font-weight:650}
+
+/* ============ 提问面板（QuestionCard）============ */
+.q-now{width:min(780px,92%); border:1px solid color-mix(in srgb,var(--accent-blue) 35%,var(--line));
+  background:color-mix(in srgb,var(--accent-blue) 6%,var(--surface)); border-radius:12px; padding:12px 14px;
+  display:flex; flex-direction:column; gap:10px}
+.q-head{display:flex; align-items:center; gap:8px; font-size:13px; font-weight:660}
+.q-head svg{width:16px; height:16px; color:var(--accent-blue); flex:none}
+.q-item{display:flex; flex-direction:column; gap:8px}
+.q-item-head{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap}
+.q-tag{flex:none; display:inline-flex; align-items:center; height:18px; padding:0 7px; border-radius:6px;
+  background:var(--amber-soft); color:var(--warn-text); font-size:9.5px; font-weight:650; white-space:nowrap}
+.q-text{font-size:12.5px; line-height:1.5; color:var(--text)}
+.q-opts{display:flex; flex-direction:column; gap:6px}
+.q-opt{display:flex; align-items:flex-start; gap:8px; padding:8px 10px; border:1px solid var(--line);
+  border-radius:9px; background:var(--surface); text-align:left; cursor:pointer; color:inherit; font:inherit}
+.q-opt:hover{border-color:color-mix(in srgb,var(--accent-blue) 45%,var(--line))}
+.q-opt.sel{border-color:var(--accent-blue); background:color-mix(in srgb,var(--accent-blue) 10%,var(--surface))}
+.q-check{width:14px; height:14px; margin-top:2px; border:1.5px solid var(--line); border-radius:50%; flex:none}
+.q-check.multi{border-radius:4px}
+.q-opt.sel .q-check{border-color:var(--accent-blue); background:var(--accent-blue); box-shadow:inset 0 0 0 3px var(--surface)}
+.q-opt-body{display:flex; flex-direction:column; gap:2px; min-width:0}
+.q-opt-label{font-size:12.5px; font-weight:600}
+.q-opt-desc{font-size:11.5px; color:var(--text-soft); line-height:1.45}
+.q-other{display:flex; flex-direction:column; gap:4px; font-size:11.5px; color:var(--text-soft)}
+.q-other input{width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:8px;
+  background:var(--surface); color:var(--text); font:inherit; font-size:12px}
+.q-other input::placeholder{color:var(--muted-2)}
+.q-actions{display:flex; flex-wrap:wrap; align-items:center; gap:8px; justify-content:flex-end}
+.q-btn{display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 11px; border-radius:8px;
+  border:1px solid var(--line); background:var(--surface); color:var(--text-soft); font:inherit; font-size:12px; cursor:pointer}
+.q-btn:hover{background:var(--surface-3); color:var(--text)}
+.q-btn.solid{background:var(--solid-bg); border-color:transparent; color:var(--solid-fg); font-weight:650}
+.q-btn.solid:hover{background:var(--solid-bg-hover)}
+.q-btn.danger{color:var(--coral); border-color:color-mix(in srgb,var(--coral) 30%,var(--line))}
+.q-btn svg{width:12px; height:12px}
+.q-err{margin:0; font-size:11.5px; color:var(--warn-text)}
+
+/* A：结构升级 */
+.qa{width:min(780px,92%); border:1px solid color-mix(in srgb,var(--accent-blue) 32%,var(--line));
+  background:var(--surface); border-radius:var(--radius-inner); box-shadow:var(--shadow-card); overflow:hidden}
+.qa-head{display:flex; align-items:center; gap:9px; padding:11px 14px;
+  background:color-mix(in srgb,var(--accent-blue) 7%,var(--surface)); border-bottom:1px solid var(--line)}
+.qa-head .qt{font-size:13px; font-weight:660; color:var(--text)}
+.qa-head .qs{margin-left:auto; font-size:10.5px; color:var(--muted-2); font-family:var(--font-mono)}
+.qa-body{padding:12px 14px; display:flex; flex-direction:column; gap:12px}
+.qa-item{border:1px solid var(--line); border-radius:10px; background:var(--card); padding:10px 11px;
+  display:flex; flex-direction:column; gap:8px}
+.qa-item-head{display:flex; align-items:center; gap:8px}
+.qa-num{width:18px; height:18px; flex:0 0 18px; border-radius:50%; display:grid; place-items:center;
+  background:color-mix(in srgb,var(--accent-blue) 12%,transparent); color:var(--accent-blue);
+  font:700 9.5px var(--font-mono)}
+.qa-foot{display:flex; align-items:center; gap:8px; padding:10px 14px; border-top:1px solid var(--line);
+  background:var(--surface-2)}
+.qa-foot .hint{font-size:10.5px; color:var(--muted-2)}
+.qa-foot .q-actions{margin-left:auto}
+
+/* B：选项卡片化 + 单选胶囊 */
+.qb{width:min(780px,92%); border:1px solid color-mix(in srgb,var(--accent-blue) 32%,var(--line));
+  background:var(--surface); border-radius:var(--radius-card); box-shadow:var(--shadow-card);
+  padding:14px 16px; display:flex; flex-direction:column; gap:12px}
+.qb .q-opts{flex-direction:row; flex-wrap:wrap; gap:8px}
+.qb .q-opt{flex:1 1 210px; border-radius:var(--radius-inner); padding:10px 12px; align-items:center}
+.qb .q-opt-label{font-size:13px}
+.qb .q-opt-desc{font-size:11px}
+
+/* C：分步 + 进度 */
+.qc{width:min(780px,92%); border:1px solid color-mix(in srgb,var(--accent-blue) 32%,var(--line));
+  background:var(--surface); border-radius:var(--radius-inner); box-shadow:var(--shadow-card); overflow:hidden}
+.qc-head{display:flex; align-items:center; gap:9px; padding:11px 14px; border-bottom:1px solid var(--line);
+  background:color-mix(in srgb,var(--accent-blue) 7%,var(--surface))}
+.qc-steps{display:flex; gap:4px; margin-left:auto}
+.qc-steps i{width:16px; height:3px; border-radius:2px; background:var(--line-strong)}
+.qc-steps i.on{background:var(--accent-blue)}
+.qc-steps i.done{background:var(--mint-strong)}
+.qc-body{padding:12px 14px; display:flex; flex-direction:column; gap:10px}
+.qc-opt{display:flex; align-items:center; gap:9px; padding:10px 12px; border:1px solid var(--line);
+  border-radius:10px; background:var(--card); cursor:pointer; font:inherit; color:inherit; text-align:left}
+.qc-opt:hover{border-color:color-mix(in srgb,var(--accent-blue) 45%,var(--line))}
+.qc-opt.sel{border-color:var(--accent-blue); background:color-mix(in srgb,var(--accent-blue) 9%,var(--surface))}
+.qc-opt .q-check{margin-top:0}
+.qc-opt .q-opt-body{flex:1}
+.qc-opt .go{width:14px; height:14px; color:var(--muted-2)}
+
+/* ============ 执行中状态（重点）============ */
+/* 现状：整卡黄底 + 头部挤压 + 小黄点 */
+.run-now{width:min(780px,92%); border:1px solid color-mix(in srgb,var(--warn-text) 34%,var(--line));
+  background:color-mix(in srgb,var(--warn-text) 5%,var(--surface)); border-radius:10px; overflow:hidden}
+.run-now-head{display:flex; align-items:center; gap:8px; padding:7px 10px; font-size:11.5px; color:var(--text-soft)}
+.run-now-head .t{font-size:11.5px; font-weight:650; color:var(--text)}
+.run-now-head .s{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  color:var(--warn-text); font-weight:600; font-size:10px}
+.run-now-body{border-top:1px solid var(--line); padding:8px 10px 10px 26px; background:var(--surface-2);
+  max-height:150px; overflow:auto; position:relative}
+.run-now-body::before{content:""; position:absolute; left:11px; top:14px; bottom:14px; width:1px; background:var(--line-strong)}
+.rn-step{position:relative; padding:5px 8px; display:flex; align-items:center; gap:8px; font-size:11px; color:var(--text-soft)}
+.rn-dot{position:absolute; left:-15px; top:11px; width:7px; height:7px; border-radius:50%; background:var(--mint-strong)}
+.rn-step.run .rn-dot{background:var(--warn-text); animation:pulse 1.1s ease-in-out infinite}
+.rn-step .nm{font-family:var(--font-mono); font-size:10.5px; font-weight:600; color:var(--text)}
+.rn-step .tg{font-family:var(--font-mono); font-size:10.5px; color:var(--text-soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rn-step .dv{font-size:9.5px; color:var(--muted-2); font-family:var(--font-mono)}
+
+/* 方案 A：状态色收敛 */
+.ra{width:min(780px,92%); border:1px solid color-mix(in srgb,var(--warn-text) 34%,var(--line));
+  background:var(--card); border-radius:var(--radius-inner); box-shadow:var(--shadow-card); overflow:hidden}
+.ra-head{display:flex; align-items:center; gap:9px; padding:9px 12px; border:0; width:100%; background:none;
+  font:inherit; text-align:left; cursor:pointer; color:var(--text-soft)}
+.ra-head:hover{background:var(--hover-bg)}
+.ra-title{font-size:12.5px; font-weight:650; color:var(--text); white-space:nowrap}
+.ra-live{display:inline-flex; align-items:center; gap:6px; height:20px; padding:0 8px; border-radius:999px;
+  background:var(--amber-soft); color:var(--warn-text); font-size:10.5px; font-weight:650; white-space:nowrap}
+.ra-live i{width:5px; height:5px; border-radius:50%; background:currentColor; animation:pulse 1.1s ease-in-out infinite}
+.ra-sub{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size:11px; color:var(--muted-2)}
+.ra-body{border-top:1px solid var(--line); background:var(--surface-2); padding:8px 12px 10px}
+.ra-rail{position:relative; margin:0; padding:0; list-style:none}
+.ra-rail::before{content:""; position:absolute; left:6px; top:12px; bottom:12px; width:1.5px; background:var(--line-strong)}
+.ra-step{position:relative; padding-left:24px}
+.ra-node{position:absolute; left:0; top:8px; width:14px; height:14px; border-radius:50%; display:grid; place-items:center;
+  background:var(--surface-2); border:1.5px solid var(--mint-strong); color:var(--mint-strong)}
+.ra-node svg{width:8px; height:8px}
+.ra-step.run .ra-node{border-color:var(--warn-text); color:var(--warn-text); background:var(--amber-soft);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--warn-text) 14%,transparent)}
+.ra-step.run .ra-node svg{animation:spin .9s linear infinite}
+.ra-step-head{display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; font-size:11px; color:var(--text-soft)}
+.ra-step.run .ra-step-head{background:color-mix(in srgb,var(--warn-text) 6%,transparent)}
+.ra-step-head .nm{font-family:var(--font-mono); font-size:10.5px; font-weight:600; color:var(--text)}
+.ra-step-head .tg{font-family:var(--font-mono); font-size:10.5px; color:var(--text-soft);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ra-step-head .dv{font-size:9.5px; color:var(--muted-2); font-family:var(--font-mono)}
+.ra-detail{margin:2px 0 8px; padding:9px 10px; border:1px solid var(--line); border-radius:10px; background:var(--card);
+  display:flex; flex-direction:column; gap:8px}
+.ra-skeleton{display:flex; flex-direction:column; gap:6px}
+.ra-skeleton i{display:block; height:10px; border-radius:4px;
+  background:linear-gradient(90deg,var(--surface-3) 25%,var(--line-strong) 37%,var(--surface-3) 63%);
+  background-size:400% 100%; animation:shimmer 1.4s linear infinite}
+.ra-skeleton i:last-child{width:58%}
+.ra-skeleton-label{display:flex; align-items:center; gap:6px; font-size:9px; font-weight:700;
+  letter-spacing:.05em; text-transform:uppercase; color:var(--muted-2)}
+
+/* 方案 B：进度条 + 步骤计数 */
+.rb{width:min(780px,92%); border:1px solid color-mix(in srgb,var(--warn-text) 34%,var(--line));
+  background:var(--card); border-radius:var(--radius-inner); box-shadow:var(--shadow-card); overflow:hidden}
+.rb-head{display:flex; align-items:center; gap:9px; padding:9px 12px; border:0; width:100%; background:none;
+  font:inherit; text-align:left; cursor:pointer; color:var(--text-soft)}
+.rb-head:hover{background:var(--hover-bg)}
+.rb-progress{display:flex; align-items:center; gap:9px; padding:0 12px 9px}
+.rb-bar{display:flex; height:5px; border-radius:3px; overflow:hidden; background:var(--surface-3); flex:1 1 auto; min-width:0}
+.rb-bar i{display:block; height:100%}
+.rb-count{flex:0 0 auto; font:650 10px var(--font-mono); color:var(--muted)}
+.rb-body{border-top:1px solid var(--line); background:var(--surface-2); padding:8px 12px 10px}
+.rb-row{display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; font-size:11px; color:var(--text-soft)}
+.rb-row.run{background:color-mix(in srgb,var(--warn-text) 6%,transparent); position:relative; overflow:hidden}
+.rb-row.run::after{content:""; position:absolute; left:0; bottom:0; height:2px; width:40%;
+  background:linear-gradient(90deg,transparent,var(--warn-text),transparent); animation:flow 1.3s linear infinite}
+@keyframes flow{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}
+.rb-row .st{width:13px; height:13px; flex:0 0 13px; display:grid; place-items:center; color:var(--mint-strong)}
+.rb-row.run .st{color:var(--warn-text)}
+.rb-row .st svg{width:11px; height:11px}
+.rb-row.run .st svg{animation:spin .9s linear infinite}
+.rb-row .nm{font-family:var(--font-mono); font-size:10.5px; font-weight:600; color:var(--text)}
+.rb-row .tg{font-family:var(--font-mono); font-size:10.5px; color:var(--text-soft);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rb-row .dv{font-size:9.5px; color:var(--muted-2); font-family:var(--font-mono)}
+
+/* 方案 C：实时流式面板 */
+.rc{width:min(780px,92%); border:1px solid color-mix(in srgb,var(--warn-text) 34%,var(--line));
+  background:var(--card); border-radius:var(--radius-inner); box-shadow:var(--shadow-card); overflow:hidden}
+.rc-head{display:flex; align-items:center; gap:9px; padding:9px 12px; border-bottom:1px solid var(--line)}
+.rc-head .t{font-size:12.5px; font-weight:650; color:var(--text)}
+.rc-head .cnt{margin-left:auto; font:650 10px var(--font-mono); color:var(--muted)}
+.rc-cancel{display:inline-flex; align-items:center; gap:5px; height:22px; padding:0 9px; border-radius:7px;
+  border:1px solid var(--line); background:var(--surface); color:var(--muted); font:inherit; font-size:10.5px; cursor:pointer}
+.rc-cancel:hover{color:var(--danger-text); border-color:color-mix(in srgb,var(--coral) 34%,var(--line))}
+.rc-stream{background:var(--surface-2); padding:10px 12px; display:flex; flex-direction:column; gap:6px;
+  max-height:190px; overflow:auto}
+.rc-line{display:flex; align-items:center; gap:8px; font-size:11px; color:var(--text-soft);
+  padding:5px 8px; border-radius:7px; background:var(--card); border:1px solid var(--line)}
+.rc-line.dim{opacity:.55}
+.rc-line.run{border-color:color-mix(in srgb,var(--warn-text) 40%,var(--line));
+  background:color-mix(in srgb,var(--warn-text) 6%,var(--card))}
+.rc-line .st{width:13px; height:13px; flex:0 0 13px; display:grid; place-items:center; color:var(--mint-strong)}
+.rc-line.run .st{color:var(--warn-text)}
+.rc-line .st svg{width:11px; height:11px}
+.rc-line.run .st svg{animation:spin .9s linear infinite}
+.rc-line .nm{font-family:var(--font-mono); font-size:10.5px; font-weight:600; color:var(--text)}
+.rc-line .tg{font-family:var(--font-mono); font-size:10.5px; color:var(--text-soft);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rc-line .dv{font-size:9.5px; color:var(--muted-2); font-family:var(--font-mono)}
+.rc-now{border-top:1px solid var(--line); padding:9px 12px; display:flex; flex-direction:column; gap:8px}
+
+
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <span class="brand">对话窗 · 工作轨迹重设计</span>
+  <span class="spacer"></span>
+  <div class="seg" id="themeSeg">
+    <button class="on" data-theme="light">浅色</button>
+    <button data-theme="dark">深色</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <h1>对话窗「工作轨迹」三套重设计方案</h1>
+  <p class="lead">
+    对象是 <code>components/ToolGroup.tsx</code> 渲染的 <code>.agent-tools</code> 折叠块（对话流里的工作轨迹），
+    不是右侧 Inspector 抽屉。全部复用 <code>styles.css</code> 现有 token，不引入新色板。
+  </p>
+
+  <div class="diag">
+    <div><b>整体字号偏小</b>标题 11.5px、步骤名 10.5px、chip 9px、时长 9.5px，而对话正文是 13px，轨迹块看起来像缩小版 UI。</div>
+    <div><b>圆角/阴影与卡片体系不符</b>外层 10px 圆角 + 无阴影，而 <code>.plan-card</code> 等主界面卡片是 12/16px + <code>--shadow-card</code>。</div>
+    <div><b>轨道与节点太细</b>1px 竖线 + 7px 圆点，在 13px 正文旁边存在感很弱，看不出「轨迹」的连贯感。</div>
+    <div><b>头部信息挤在一行</b>标题 + 步数 + 4 个 chip + 耗时 + 展开提示全塞进 780px，窄屏时 chip 被截断。</div>
+  </div>
+
+  <!-- ============ 现状对照 ============ -->
+  <section class="plan">
+    <div class="plan-head">
+      <div class="plan-tag" style="background:var(--surface-3)">0</div>
+      <div>
+        <h2>现状（对照）</h2>
+        <p>当前 <code>.agent-tools</code> 的实际渲染效果，供对比。</p>
+      </div>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>当前实现</span></div>
+      <div class="chatwin-body">
+        <div class="msg me">帮我看下这个仓库为什么构建失败</div>
+        <div class="now">
+          <div class="now-head">
+            <svg class="ico" viewBox="0 0 24 24" style="color:var(--muted-2)"><path d="m9 18 6-6-6-6"/></svg>
+            <span class="now-title">工作轨迹</span>
+            <span class="now-sub">3 步</span>
+            <span class="pa-chips">
+              <span class="pillchip">read_file ×1</span>
+              <span class="pillchip">grep ×1</span>
+              <span class="pillchip">run_shell ×1</span>
+            </span>
+            <span class="sp"></span>
+            <span class="dur">4.3s</span>
+            <span class="dur">展开</span>
+          </div>
+          <div class="now-body">
+            <ol class="now-rail">
+              <li class="now-step">
+                <span class="dot2"></span>
+                <div class="now-step-head">
+                  <span class="tname">read_file</span>
+                  <span class="ttarget"><span>Makefile</span></span>
+                  <span class="sp"></span>
+                  <span class="dur">0.50s</span>
+                </div>
+              </li>
+              <li class="now-step">
+                <span class="dot2"></span>
+                <div class="now-step-head">
+                  <span class="tname">grep</span>
+                  <span class="ttarget"><span>"go build"</span></span>
+                  <span class="tmeta">3 处命中</span>
+                  <span class="sp"></span>
+                  <span class="dur">0.60s</span>
+                </div>
+              </li>
+              <li class="now-step fail">
+                <span class="dot2"></span>
+                <div class="now-step-head">
+                  <span class="tname">run_shell</span>
+                  <span class="ttarget"><span>go build ./...</span></span>
+                  <span class="sp"></span>
+                  <span class="dur">3.20s</span>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+        <div class="msg assistant">构建失败了，原因是 <code>internal/config/loader.go:42</code> 里 <code>resolveHome</code> 未定义。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 方案 A ============ -->
+  <section class="plan a">
+    <div class="plan-head">
+      <div class="plan-tag">A</div>
+      <div>
+        <h2>轨道升级（Rail Polish）</h2>
+        <p>保留现有结构与交互，只把视觉对齐主界面：圆角 12px + 卡片阴影、字号整体 +1px、轨道加粗到 1.5px、节点改成带边框的状态圆（成功/失败/运行三态），头部 chip 收进可折叠区。</p>
+      </div>
+    </div>
+    <div class="plan-meta">
+      <span class="pill good">改动最小，只动 CSS</span>
+      <span class="pill good">保留全部现有交互与折叠逻辑</span>
+      <span class="pill">ToolGroup.tsx 几乎不用改</span>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>方案 A</span></div>
+      <div class="chatwin-body">
+        <div class="msg me">帮我看下这个仓库为什么构建失败</div>
+        <div class="pa is-failed">
+          <button class="pa-head">
+            <svg class="ico pa-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+            <span class="pa-title">工作轨迹</span>
+            <span class="pa-sub">3 步 · 1 步失败</span>
+            <span class="pa-chips">
+              <span class="pillchip">read_file ×1</span>
+              <span class="pillchip">grep ×1</span>
+              <span class="pillchip fail">run_shell ×1</span>
+            </span>
+            <span class="sp"></span>
+            <span class="dur">4.3s</span>
+          </button>
+          <div class="pa-body">
+            <ol class="pa-rail">
+              <li class="pa-step">
+                <span class="pa-node"><svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+                <button class="pa-step-head">
+                  <span class="tname">read_file</span>
+                  <span class="ttarget"><span>Makefile</span></span>
+                  <span class="sp"></span>
+                  <span class="dur">0.50s</span>
+                  <svg class="ico pa-step-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              </li>
+              <li class="pa-step">
+                <span class="pa-node"><svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+                <button class="pa-step-head">
+                  <span class="tname">grep</span>
+                  <span class="ttarget"><span>"go build"</span></span>
+                  <span class="tmeta">3 处命中</span>
+                  <span class="sp"></span>
+                  <span class="dur">0.60s</span>
+                  <svg class="ico pa-step-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              </li>
+              <li class="pa-step fail open">
+                <span class="pa-node"><svg class="ico" viewBox="0 0 24 24"><path d="M12 8v5M12 17h.01"/></svg></span>
+                <button class="pa-step-head">
+                  <span class="tname">run_shell</span>
+                  <span class="ttarget"><span>go build ./...</span></span>
+                  <span class="sp"></span>
+                  <span class="dur">3.20s</span>
+                  <svg class="ico pa-step-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+                <div class="pa-detail">
+                  <span class="dlabel">参数</span>
+                  <pre class="dpre">go build ./...</pre>
+                  <span class="dlabel">结果</span>
+                  <pre class="dpre">internal/config/loader.go:42:9: undefined: resolveHome</pre>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+        <div class="msg assistant">构建失败了，原因是 <code>internal/config/loader.go:42</code> 里 <code>resolveHome</code> 未定义。</div>
+      </div>
+    </div>
+    <div class="note">
+      <span><b>改动</b>：<code>.agent-tools</code> 圆角 10→12px + <code>--shadow-card</code>；字号 11.5→12.5px；<code>.agent-tools-rail::before</code> 1→1.5px；<code>.agent-tools-dot</code> 7px 实心 → 14px 描边状态圆。</span>
+    </div>
+  </section>
+
+  <!-- ============ 方案 B ============ -->
+  <section class="plan b">
+    <div class="plan-head">
+      <div class="plan-tag">B</div>
+      <div>
+        <h2>每步一张卡片（Step Cards）</h2>
+        <p>取消竖轨，每一步是一个独立圆角卡片，卡片头一行（工具名 + 目标 + 耗时），点开卡片内是参数/结果。步骤之间用 6px 间距分隔，视觉上对齐 <code>.plan-card</code>。</p>
+      </div>
+    </div>
+    <div class="plan-meta">
+      <span class="pill good">与主界面卡片完全统一</span>
+      <span class="pill good">每步可独立展开，互不影响</span>
+      <span class="pill warn">步骤多时纵向占用变大</span>
+      <span class="pill">失去「一条轨迹」的连贯感</span>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>方案 B</span></div>
+      <div class="chatwin-body">
+        <div class="msg me">帮我看下这个仓库为什么构建失败</div>
+        <div class="pb is-failed">
+          <div class="pb-head">
+            <svg class="ico" viewBox="0 0 24 24" style="color:var(--muted-2)"><path d="m9 18 6-6-6-6"/></svg>
+            <span class="pa-title">工作轨迹</span>
+            <span class="pa-sub">3 步 · 1 步失败</span>
+            <span class="sp"></span>
+            <span class="dur">4.3s</span>
+          </div>
+          <div class="pb-card">
+            <button class="pb-card-head">
+              <span class="dot"></span>
+              <span class="tname">read_file</span>
+              <span class="ttarget"><span>Makefile</span></span>
+              <span class="sp"></span>
+              <span class="dur">0.50s</span>
+              <svg class="ico pa-step-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          </div>
+          <div class="pb-card">
+            <button class="pb-card-head">
+              <span class="dot"></span>
+              <span class="tname">grep</span>
+              <span class="ttarget"><span>"go build"</span></span>
+              <span class="tmeta">3 处命中</span>
+              <span class="sp"></span>
+              <span class="dur">0.60s</span>
+              <svg class="ico pa-step-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          </div>
+          <div class="pb-card fail">
+            <button class="pb-card-head">
+              <span class="dot fail"></span>
+              <span class="tname">run_shell</span>
+              <span class="ttarget"><span>go build ./...</span></span>
+              <span class="sp"></span>
+              <span class="pillchip fail">失败</span>
+              <span class="dur">3.20s</span>
+              <svg class="ico pa-step-chev" viewBox="0 0 24 24" style="transform:rotate(90deg)"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+            <div class="pb-card-body">
+              <div class="pb-kv">
+                <span class="k">参数</span>
+                <span class="v">go build ./...</span>
+                <span class="k">结果</span>
+                <span class="v" style="color:var(--danger-text)">internal/config/loader.go:42:9: undefined: resolveHome</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="msg assistant">构建失败了，原因是 <code>internal/config/loader.go:42</code> 里 <code>resolveHome</code> 未定义。</div>
+      </div>
+    </div>
+    <div class="note">
+      <span><b>改动</b>：<code>ToolGroup.tsx</code> 的 <code>&lt;ol class="agent-tools-rail"&gt;</code> 改为卡片列表；删除 <code>.agent-tools-rail::before</code> 竖线与 <code>.agent-tools-dot</code> 绝对定位节点。</span>
+    </div>
+  </section>
+
+  <!-- ============ 方案 C ============ -->
+  <section class="plan c">
+    <div class="plan-head">
+      <div class="plan-tag">C</div>
+      <div>
+        <h2>摘要条 + 折叠轨道（Summary + Compact Rail）</h2>
+        <p>头部下方加一条按工具类型着色的耗时比例条（读/写/命令/失败），折叠区里按状态分组：成功的步骤折叠成一行摘要，失败与运行中的步骤自动展开。长轨迹不炸屏。</p>
+      </div>
+    </div>
+    <div class="plan-meta">
+      <span class="pill good">长轨迹可读性最好</span>
+      <span class="pill good">失败/运行中自动浮到眼前</span>
+      <span class="pill warn">需要折叠状态机（按状态分组）</span>
+      <span class="pill warn">结构改动最大</span>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>方案 C</span></div>
+      <div class="chatwin-body">
+        <div class="msg me">帮我看下这个仓库为什么构建失败</div>
+        <div class="pc is-failed">
+          <button class="pc-head">
+            <svg class="ico pa-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+            <span class="pa-title">工作轨迹</span>
+            <span class="pa-sub">3 步 · 1 步失败</span>
+            <span class="sp"></span>
+            <span class="dur">4.3s</span>
+          </button>
+          <div class="pc-summary">
+            <div class="pc-bar">
+              <i style="width:12%;background:var(--mint-strong)"></i>
+              <i style="width:14%;background:var(--accent-blue)"></i>
+              <i style="width:74%;background:var(--coral)"></i>
+            </div>
+            <div class="pc-legend">
+              <span>读 <b>0.5s</b></span>
+              <span>搜 <b>0.6s</b></span>
+              <span style="color:var(--danger-text)">命令 <b>3.2s</b></span>
+            </div>
+          </div>
+          <div class="pc-body">
+            <div class="pc-fold">
+              <svg class="ico caret" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+              <span>已完成 2 步</span>
+              <span class="cnt">1.1s</span>
+            </div>
+            <div class="pc-fold-body">
+              <div class="pc-row">
+                <span class="st"><svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+                <span class="tname">read_file</span>
+                <span class="ttarget"><span>Makefile</span></span>
+                <span class="sp"></span>
+                <span class="dur">0.50s</span>
+              </div>
+              <div class="pc-row">
+                <span class="st"><svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+                <span class="tname">grep</span>
+                <span class="ttarget"><span>"go build"</span></span>
+                <span class="tmeta">3 处命中</span>
+                <span class="sp"></span>
+                <span class="dur">0.60s</span>
+              </div>
+            </div>
+            <div class="pc-fold open">
+              <svg class="ico caret" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+              <span style="color:var(--danger-text)">失败 1 步</span>
+              <span class="cnt">3.2s</span>
+            </div>
+            <div class="pc-fold-body" style="display:block">
+              <div class="pc-row fail">
+                <span class="st"><svg class="ico" viewBox="0 0 24 24"><path d="M12 8v5M12 17h.01"/></svg></span>
+                <span class="tname">run_shell</span>
+                <span class="ttarget"><span>go build ./...</span></span>
+                <span class="sp"></span>
+                <span class="dur">3.20s</span>
+              </div>
+              <div class="pc-row-detail">
+                <div class="detail">
+                  <span class="dlabel">参数</span>
+                  <pre class="dpre">go build ./...</pre>
+                  <span class="dlabel">结果</span>
+                  <pre class="dpre">internal/config/loader.go:42:9: undefined: resolveHome</pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="msg assistant">构建失败了，原因是 <code>internal/config/loader.go:42</code> 里 <code>resolveHome</code> 未定义。</div>
+      </div>
+    </div>
+    <div class="note">
+      <span><b>改动</b>：<code>ToolGroup.tsx</code> 增加按状态分组的折叠状态（成功组默认折叠，失败/运行组默认展开）+ 顶部比例条。</span>
+    </div>
+  </section>
+
+  <h1 style="font-size:16px">选型建议</h1>
+  <p class="lead" style="margin-bottom:30px">
+    如果目标是「最小改动、立刻协调」→ <b>A</b>；如果目标是「与主界面卡片体系彻底统一」→ <b>B</b>；
+    如果目标是「长轨迹不炸屏」→ <b>C</b>。A 是纯 CSS 改动，风险最低，建议先上 A 看效果，再决定是否叠加 C 的摘要条。
+  </p>
+
+  <h1>提问面板（QuestionCard）重设计</h1>
+  <p class="lead">
+    对象是 <code>components/QuestionCard.tsx</code> 渲染的 <code>.agent-question</code> 卡片（智能体需要你确认 / 补充信息）。
+    它和上面的工作轨迹在同一个对话流里，所以两处要一起调，否则还是割裂。
+  </p>
+
+  <div class="diag">
+    <div><b>背景色与卡片体系冲突</b>整卡铺 <code>accent-blue 6%</code> 淡蓝底，而工作轨迹 / 计划卡 / 审批卡都是白底 + 边框，提问卡像另一种组件。</div>
+    <div><b>标题行信息过载</b>图标 + 标题 + 「（N 个问题）」挤在一行，没有题号，多题时看不出进度。</div>
+    <div><b>选项是通栏长条</b>选项纵向堆叠、每个占满整行，两个短选项就撑高一大截，且单选/多选的形状差异太小。</div>
+    <div><b>底部三个按钮没有层级</b>跳过 / 拒绝回答 / 提交回答 视觉权重接近，主操作（提交）不够突出。</div>
+  </div>
+
+  <!-- ============ 提问 · 现状 ============ -->
+  <section class="plan">
+    <div class="plan-head">
+      <div class="plan-tag" style="background:var(--surface-3)">0</div>
+      <div>
+        <h2>现状（对照）</h2>
+        <p>当前 <code>.agent-question</code> 的实际渲染效果。</p>
+      </div>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>当前实现</span></div>
+      <div class="chatwin-body">
+        <div class="msg assistant">在动手之前，我需要确认两件事。</div>
+        <div class="q-now">
+          <div class="q-head">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/></svg>
+            <span>智能体需要你确认（2 个问题）</span>
+          </div>
+          <div class="q-item">
+            <div class="q-item-head">
+              <span class="q-tag">范围</span>
+              <span class="q-text">这次要改哪些文件？</span>
+            </div>
+            <div class="q-opts">
+              <button class="q-opt sel"><span class="q-check"></span><span class="q-opt-body"><span class="q-opt-label">只改 inspector.css</span><span class="q-opt-desc">纯样式改动，不动组件逻辑</span></span></button>
+              <button class="q-opt"><span class="q-check"></span><span class="q-opt-body"><span class="q-opt-label">同时改 ToolGroup.tsx</span><span class="q-opt-desc">需要调整 DOM 结构</span></span></button>
+            </div>
+            <label class="q-other"><span>其他（自由输入）</span><input placeholder="直接输入，或选择上面的选项" /></label>
+          </div>
+          <div class="q-item">
+            <div class="q-item-head">
+              <span class="q-tag">验证</span>
+              <span class="q-text">改完要跑哪些检查？</span>
+            </div>
+            <div class="q-opts">
+              <button class="q-opt"><span class="q-check multi"></span><span class="q-opt-body"><span class="q-opt-label">npm run build</span></span></button>
+              <button class="q-opt"><span class="q-check multi"></span><span class="q-opt-body"><span class="q-opt-label">npm run test</span></span></button>
+            </div>
+          </div>
+          <div class="q-actions">
+            <button class="q-btn">跳过</button>
+            <button class="q-btn danger">拒绝回答</button>
+            <button class="q-btn solid">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/></svg>
+              提交回答
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 提问 · 方案 A ============ -->
+  <section class="plan a">
+    <div class="plan-head">
+      <div class="plan-tag">A</div>
+      <div>
+        <h2>结构升级（白底 + 题号 + 常驻操作栏）</h2>
+        <p>改成白底卡片 + 卡片阴影，与工作轨迹一致；蓝色只留在标题栏做识别色。每题加序号徽标，操作栏固定在底部不随题目区滚动。</p>
+      </div>
+    </div>
+    <div class="plan-meta">
+      <span class="pill good">与工作轨迹同一套卡片语言</span>
+      <span class="pill good">多题时能看出进度</span>
+      <span class="pill">只动 CSS + 少量 JSX（加序号）</span>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>方案 A</span></div>
+      <div class="chatwin-body">
+        <div class="msg assistant">在动手之前，我需要确认两件事。</div>
+        <div class="qa">
+          <div class="qa-head">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:16px;height:16px;color:var(--accent-blue);flex:none"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/></svg>
+            <span class="qt">智能体需要你确认</span>
+            <span class="qs">2 个问题</span>
+          </div>
+          <div class="qa-body">
+            <div class="qa-item">
+              <div class="qa-item-head">
+                <span class="qa-num">1</span>
+                <span class="q-tag">范围</span>
+                <span class="q-text">这次要改哪些文件？</span>
+              </div>
+              <div class="q-opts">
+                <button class="q-opt sel"><span class="q-check"></span><span class="q-opt-body"><span class="q-opt-label">只改 inspector.css</span><span class="q-opt-desc">纯样式改动，不动组件逻辑</span></span></button>
+                <button class="q-opt"><span class="q-check"></span><span class="q-opt-body"><span class="q-opt-label">同时改 ToolGroup.tsx</span><span class="q-opt-desc">需要调整 DOM 结构</span></span></button>
+              </div>
+              <label class="q-other"><span>其他（自由输入）</span><input placeholder="直接输入，或选择上面的选项" /></label>
+            </div>
+            <div class="qa-item">
+              <div class="qa-item-head">
+                <span class="qa-num">2</span>
+                <span class="q-tag">验证</span>
+                <span class="q-text">改完要跑哪些检查？</span>
+              </div>
+              <div class="q-opts">
+                <button class="q-opt"><span class="q-check multi"></span><span class="q-opt-body"><span class="q-opt-label">npm run build</span></span></button>
+                <button class="q-opt"><span class="q-check multi"></span><span class="q-opt-body"><span class="q-opt-label">npm run test</span></span></button>
+              </div>
+            </div>
+          </div>
+          <div class="qa-foot">
+            <span class="hint">还有 1 个问题未回答</span>
+            <div class="q-actions">
+              <button class="q-btn">跳过</button>
+              <button class="q-btn danger">拒绝回答</button>
+              <button class="q-btn solid">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/></svg>
+                提交回答
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <span><b>改动</b>：<code>.agent-question</code> 去掉淡蓝底改 <code>--card</code> + <code>--shadow-card</code>；标题栏加淡蓝底 + 底部分隔线；每题加 <code>.qa-num</code> 序号；操作栏独立成 <code>.qa-foot</code> 并加未答计数提示。</span>
+    </div>
+  </section>
+
+  <!-- ============ 提问 · 方案 B ============ -->
+  <section class="plan b">
+    <div class="plan-head">
+      <div class="plan-tag">B</div>
+      <div>
+        <h2>选项卡片化（横向栅格 + 大圆角）</h2>
+        <p>选项不再纵向通栏堆叠，而是横向栅格卡片（每个 <code>flex:1 1 210px</code>），圆角对齐 <code>--radius-inner</code>，整卡圆角用 <code>--radius-card</code>。</p>
+      </div>
+    </div>
+    <div class="plan-meta">
+      <span class="pill good">短选项不再撑高卡片</span>
+      <span class="pill good">与主界面 12/16px 圆角完全一致</span>
+      <span class="pill warn">选项描述长时横向栅格会换行</span>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>方案 B</span></div>
+      <div class="chatwin-body">
+        <div class="msg assistant">在动手之前，我需要确认两件事。</div>
+        <div class="qb">
+          <div class="qa-head" style="padding:0;background:none;border:0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:16px;height:16px;color:var(--accent-blue);flex:none"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/></svg>
+            <span class="qt">智能体需要你确认</span>
+            <span class="qs">2 个问题</span>
+          </div>
+          <div class="qa-item-head">
+            <span class="qa-num">1</span><span class="q-tag">范围</span>
+            <span class="q-text">这次要改哪些文件？</span>
+          </div>
+          <div class="q-opts">
+            <button class="q-opt sel"><span class="q-check"></span><span class="q-opt-body"><span class="q-opt-label">只改 inspector.css</span><span class="q-opt-desc">纯样式改动</span></span></button>
+            <button class="q-opt"><span class="q-check"></span><span class="q-opt-body"><span class="q-opt-label">同时改 ToolGroup.tsx</span><span class="q-opt-desc">调整 DOM 结构</span></span></button>
+          </div>
+          <div class="qa-item-head">
+            <span class="qa-num">2</span><span class="q-tag">验证</span>
+            <span class="q-text">改完要跑哪些检查？</span>
+          </div>
+          <div class="q-opts">
+            <button class="q-opt"><span class="q-check multi"></span><span class="q-opt-body"><span class="q-opt-label">npm run build</span></span></button>
+            <button class="q-opt"><span class="q-check multi"></span><span class="q-opt-body"><span class="q-opt-label">npm run test</span></span></button>
+          </div>
+          <div class="q-actions">
+            <button class="q-btn">跳过</button>
+            <button class="q-btn danger">拒绝回答</button>
+            <button class="q-btn solid">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/></svg>
+              提交回答
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <span><b>改动</b>：<code>.agent-question-options</code> 改横向 flex-wrap；<code>.agent-question-option</code> 圆角 9→12px、<code>flex:1 1 210px</code>；整卡圆角 12→16px。</span>
+    </div>
+  </section>
+
+  <!-- ============ 提问 · 方案 C ============ -->
+  <section class="plan c">
+    <div class="plan-head">
+      <div class="plan-tag">C</div>
+      <div>
+        <h2>分步引导（一次一题 + 进度点）</h2>
+        <p>多题时不再全部铺开，改成一次只显示一题，标题栏右侧显示进度点（已答/当前/未答），点选项即进入下一题，最后一题才出现「提交回答」。</p>
+      </div>
+    </div>
+    <div class="plan-meta">
+      <span class="pill good">多题场景不炸屏</span>
+      <span class="pill good">进度可见，减少遗漏</span>
+      <span class="pill warn">需要新增步骤状态机</span>
+      <span class="pill warn">用户无法回看/回改前一题（需加返回）</span>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>方案 C</span></div>
+      <div class="chatwin-body">
+        <div class="msg assistant">在动手之前，我需要确认两件事。</div>
+        <div class="qc">
+          <div class="qc-head">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:16px;height:16px;color:var(--accent-blue);flex:none"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/></svg>
+            <span class="qt">智能体需要你确认</span>
+            <span class="qc-steps"><i class="done"></i><i class="on"></i></span>
+          </div>
+          <div class="qc-body">
+            <div class="qa-item-head">
+              <span class="qa-num">2</span><span class="q-tag">验证</span>
+              <span class="q-text">改完要跑哪些检查？</span>
+            </div>
+            <button class="qc-opt sel">
+              <span class="q-check multi"></span>
+              <span class="q-opt-body"><span class="q-opt-label">npm run build</span><span class="q-opt-desc">重建嵌入的 dist</span></span>
+              <svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+            <button class="qc-opt">
+              <span class="q-check multi"></span>
+              <span class="q-opt-body"><span class="q-opt-label">npm run test</span><span class="q-opt-desc">vitest，无 DOM</span></span>
+              <svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+            <label class="q-other"><span>其他（自由输入）</span><input placeholder="直接输入，或选择上面的选项" /></label>
+          </div>
+          <div class="qa-foot">
+            <button class="q-btn">上一题</button>
+            <div class="q-actions">
+              <button class="q-btn">跳过</button>
+              <button class="q-btn danger">拒绝回答</button>
+              <button class="q-btn solid">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/></svg>
+                提交回答
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <span><b>改动</b>：<code>QuestionCard.tsx</code> 增加 <code>step</code> 状态 + 进度点；选项点击后自动推进；提交只在最后一题出现。</span>
+    </div>
+  </section>
+
+  <h1 style="font-size:16px">两处一起改的建议</h1>
+  <p class="lead" style="margin-bottom:30px">
+    工作轨迹和提问面板在同一个对话流里，建议<b>都选 A</b>：同一套白底卡片 + 卡片阴影 + 12px 圆角 + 蓝色只做识别色。
+    这样两处一起改完，对话流里就不会再出现「一块淡蓝、一块白底」的割裂感。B 可以作为后续增强（提问卡选项横向栅格），C 留给多题场景。
+  </p>
+
+  <h1>执行中状态（重点）</h1>
+  <p class="lead">
+    工作轨迹在 <code>active / live</code> 时（轮次还在跑、或还有 running 步骤）自动展开并限高滚动。
+    这是用户盯着看最久的状态，也是最难看的：整卡被刷成淡黄、头部信息被挤成省略号、运行步骤只有一个小黄点在闪。
+  </p>
+
+  <div class="diag">
+    <div><b>整卡铺黄底</b><code>.agent-tools.is-running</code> 给整卡刷 <code>warn-text 5%</code> 淡黄，加上 280px 限高滚动，执行中像一块卡住的黄斑，和旁边白底消息割裂。</div>
+    <div><b>头部信息互相挤</b>执行中要塞「正在 grep · "go build"」+ 已完成 chip + 耗时 + 执行中，<code>is-live</code> 的 <code>sub</code> 被 <code>flex:0 1 auto</code> 压成省略号，最关键的「正在做什么」最先被截掉。</div>
+    <div><b>运行步骤只有一个小黄点</b>节点 7px 实心圆 <code>agent-pulse</code> 闪烁，和已完成步骤的绿点只差颜色，看不出「正在推进」。</div>
+    <div><b>骨架屏太素</b>结果区只有两条灰条 shimmer，看不出是哪一步在跑。</div>
+  </div>
+
+  <!-- ============ 执行中 · 现状 ============ -->
+  <section class="plan">
+    <div class="plan-head">
+      <div class="plan-tag" style="background:var(--surface-3)">0</div>
+      <div>
+        <h2>现状（对照）</h2>
+        <p>当前执行中的实际渲染：整卡淡黄 + 头部挤压 + 小黄点。</p>
+      </div>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>执行中 · 当前实现</span></div>
+      <div class="chatwin-body">
+        <div class="msg me">帮我看下这个仓库为什么构建失败</div>
+        <div class="run-now">
+          <div class="run-now-head">
+            <svg class="ico spin" viewBox="0 0 24 24" style="color:var(--warn-text)"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+            <span class="t">工作轨迹</span>
+            <span class="s">正在 grep · "go build"</span>
+            <span class="sp"></span>
+            <span class="dv" style="color:var(--warn-text)">3.2s</span>
+          </div>
+          <div class="run-now-body">
+            <div class="rn-step"><span class="rn-dot"></span><span class="nm">read_file</span><span class="tg">Makefile</span><span class="sp"></span><span class="dv">0.50s</span></div>
+            <div class="rn-step run"><span class="rn-dot"></span><span class="nm">grep</span><span class="tg">"go build"</span><span class="sp"></span><span class="dv">执行中</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 执行中 · 方案 A ============ -->
+  <section class="plan a">
+    <div class="plan-head">
+      <div class="plan-tag">A</div>
+      <div>
+        <h2>状态色收敛（左侧色条 + 旋转环 + 独占一行）</h2>
+        <p>去掉整卡黄底，改成左侧 3px 琥珀色条 + 头部淡黄胶囊；运行节点换成 14px 描边 + 旋转环 + 光晕；「正在做什么」独占一行不参与压缩；骨架屏加标签。</p>
+      </div>
+    </div>
+    <div class="plan-meta">
+      <span class="pill good">纯 CSS 改动，风险最低</span>
+      <span class="pill good">关键信息不再被挤掉</span>
+      <span class="pill">执行中一眼能看出「在跑」</span>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>执行中 · 方案 A</span></div>
+      <div class="chatwin-body">
+        <div class="msg me">帮我看下这个仓库为什么构建失败</div>
+        <div class="ra">
+          <button class="ra-head">
+            <svg class="ico spin" viewBox="0 0 24 24" style="color:var(--warn-text)"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+            <span class="ra-title">工作轨迹</span>
+            <span class="ra-live"><i></i>执行中</span>
+            <span class="ra-sub">正在 grep · "go build"</span>
+            <span class="sp"></span>
+            <span class="dur live">3.2s</span>
+          </button>
+          <div class="ra-body">
+            <ol class="ra-rail">
+              <li class="ra-step">
+                <span class="ra-node"><svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+                <div class="ra-step-head">
+                  <span class="nm">read_file</span>
+                  <span class="tg">Makefile</span>
+                  <span class="sp"></span>
+                  <span class="dv">0.50s</span>
+                </div>
+              </li>
+              <li class="ra-step run">
+                <span class="ra-node"><svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg></span>
+                <div class="ra-step-head">
+                  <span class="nm">grep</span>
+                  <span class="tg">"go build"</span>
+                  <span class="sp"></span>
+                  <span class="dv">执行中</span>
+                </div>
+                <div class="ra-detail">
+                  <div class="ra-skeleton-label">结果</div>
+                  <div class="ra-skeleton"><i></i><i></i></div>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <span><b>改动</b>：<code>.agent-tools.is-running</code> 去掉整卡淡黄底，改 <code>border-color</code> 为琥珀色（四边等宽，不加左侧色条）；<code>.agent-tools-sub.is-live</code> 不再参与压缩（<code>flex:0 0 auto</code> + 头部换行）；<code>.agent-tools-dot</code> 运行态换 14px 描边 + 旋转环 + 光晕。</span>
+    </div>
+  </section>
+
+  <!-- ============ 执行中 · 方案 B ============ -->
+  <section class="plan b">
+    <div class="plan-head">
+      <div class="plan-tag">B</div>
+      <div>
+        <h2>进度条 + 步骤计数（分段进度 + 流动条）</h2>
+        <p>头部下方加一条按「已完成 / 进行中 / 失败」分段的细进度条，右侧显示 <code>已完成 N/M</code>；运行步骤行内加一条流动渐变条表示推进中。</p>
+      </div>
+    </div>
+    <div class="plan-meta">
+      <span class="pill good">进度一目了然</span>
+      <span class="pill good">数据现成（stats.completed / stats.total）</span>
+      <span class="pill warn">需在 ToolGroup.tsx 加进度条 DOM</span>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>执行中 · 方案 B</span></div>
+      <div class="chatwin-body">
+        <div class="msg me">帮我看下这个仓库为什么构建失败</div>
+        <div class="rb">
+          <button class="rb-head">
+            <svg class="ico spin" viewBox="0 0 24 24" style="color:var(--warn-text)"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+            <span class="ra-title">工作轨迹</span>
+            <span class="ra-live"><i></i>执行中</span>
+            <span class="ra-sub">正在 grep · "go build"</span>
+            <span class="sp"></span>
+            <span class="dur live">3.2s</span>
+          </button>
+          <div class="rb-progress">
+            <div class="rb-bar">
+              <i style="width:33%;background:var(--mint-strong)"></i>
+              <i style="width:22%;background:var(--warn-text)"></i>
+            </div>
+            <span class="rb-count">已完成 1/3</span>
+          </div>
+          <div class="rb-body">
+            <div class="rb-row">
+              <span class="st"><svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <span class="nm">read_file</span><span class="tg">Makefile</span><span class="sp"></span><span class="dv">0.50s</span>
+            </div>
+            <div class="rb-row run">
+              <span class="st"><svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg></span>
+              <span class="nm">grep</span><span class="tg">"go build"</span><span class="sp"></span><span class="dv">执行中</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <span><b>改动</b>：<code>ToolGroup.tsx</code> 头部下方加 <code>.agent-tools-progress</code>（已完成/进行中/失败三段）；运行步骤行加 <code>::after</code> 流动渐变条。</span>
+    </div>
+  </section>
+
+  <!-- ============ 执行中 · 方案 C ============ -->
+  <section class="plan c">
+    <div class="plan-head">
+      <div class="plan-tag">C</div>
+      <div>
+        <h2>实时流式面板（贴底日志 + 计数 + 取消）</h2>
+        <p>执行中把轨迹区改成固定高度的流式日志：最新一步贴底、旧步骤淡出，标题栏右侧显示 <code>已完成 N/M</code> 和「取消」按钮，底部固定当前步骤的骨架。</p>
+      </div>
+    </div>
+    <div class="plan-meta">
+      <span class="pill good">长执行不炸屏</span>
+      <span class="pill good">有取消入口，不用等它跑完</span>
+      <span class="pill warn">结构改动最大，需状态机</span>
+    </div>
+    <div class="chatwin">
+      <div class="chatwin-bar"><b>对话</b><span class="sp"></span><span>执行中 · 方案 C</span></div>
+      <div class="chatwin-body">
+        <div class="msg me">帮我看下这个仓库为什么构建失败</div>
+        <div class="rc">
+          <div class="rc-head">
+            <svg class="ico spin" viewBox="0 0 24 24" style="color:var(--warn-text)"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+            <span class="t">工作轨迹</span>
+            <span class="ra-live"><i></i>执行中</span>
+            <span class="cnt">已完成 1/3</span>
+            <button class="rc-cancel">取消</button>
+          </div>
+          <div class="rc-stream">
+            <div class="rc-line dim">
+              <span class="st"><svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+              <span class="nm">read_file</span><span class="tg">Makefile</span><span class="sp"></span><span class="dv">0.50s</span>
+            </div>
+            <div class="rc-line run">
+              <span class="st"><svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg></span>
+              <span class="nm">grep</span><span class="tg">"go build"</span><span class="sp"></span><span class="dv">执行中</span>
+            </div>
+          </div>
+          <div class="rc-now">
+            <div class="ra-skeleton-label">正在执行 · grep "go build"</div>
+            <div class="ra-skeleton"><i></i><i></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <span><b>改动</b>：<code>ToolGroup.tsx</code> 执行中分支改流式面板（固定高度 + 贴底滚动 + 旧步骤淡出 + 取消回调）。</span>
+    </div>
+  </section>
+</div>
+
+<script>
+const root = document.documentElement
+document.getElementById('themeSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return
+  root.dataset.theme = b.dataset.theme
+  ;[...e.currentTarget.children].forEach((x) => x.classList.toggle('on', x === b))
+})
+</script>
+</body>
+</html>

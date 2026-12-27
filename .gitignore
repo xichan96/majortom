@@ -1,0 +1,10 @@
+frontend/node_modules/
+.DS_Store
+bin/
+.claude/
+coverage.out
+.codegraph/
+.mjt/
+node_modules/
+
+__pycache__/

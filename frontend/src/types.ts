@@ -1,0 +1,110 @@
+export interface Attachment { mime_type: string; data: string }
+// Arguments is json.RawMessage on the Go side: the JSON payload arrives either as a raw string
+// or as an already-decoded object depending on the producer.
+export interface ToolCall { ID?: string; Name?: string; Arguments?: string | Record<string, unknown> }
+export interface RawMsg {
+  Role?: string; role?: string; Content?: string; content?: string
+  ToolCalls?: ToolCall[]; ToolCallID?: string; ToolName?: string; IsError?: boolean
+  Attachments?: Attachment[]
+  /** 回合标识（32 位 hex）；旧会话历史没有，不猜测归属。 */
+  TurnID?: string; turn_id?: string
+}
+export interface SessionMeta { ID?: string; id?: string; Updated?: string; updated?: string; Turns?: number; turns?: number; Preview?: string; preview?: string; Title?: string; title?: string }
+export interface ModelInfo { provider: string; id: string; context_window?: number; reasoning?: boolean }
+export interface NamedInfo { name: string; description?: string }
+export interface GoalStep { id?: string; title: string; status?: string; detail?: string }
+export interface GoalState {
+  goal?: string; status?: string; steps?: GoalStep[]; constraints?: string[]; risks?: string[]
+  verification?: string[]; budget_steps?: number; used_steps?: number
+}
+export interface Ready {
+  session_id: string; provider: string; model: string; role: string; approval_mode: string
+  data_dir?: string; usage?: string; skills?: NamedInfo[]; roles?: NamedInfo[]; cwd?: string; branch?: string
+  prompt_tokens?: number; completion_tokens?: number; context_tokens?: number; context_window?: number
+  cost_usd?: number; permission?: string; models?: ModelInfo[]; plan_mode?: boolean; goal?: GoalState | null; agents_running?: number
+}
+export interface ApprovalReq {
+  request_id: string; title: string; device?: string; detail?: string; default_deny?: boolean; allow_remember?: boolean
+  /** 关联的工具调用 id（用于 Inspector 实时审批行与阶段归属）。 */
+  call_id?: string; turn_id?: string
+}
+export interface QuestionOption { label: string; description?: string; preview?: string }
+export interface QuestionItem { id: string; header?: string; question: string; options?: QuestionOption[]; multiSelect?: boolean; isSecret?: boolean }
+export interface QuestionReq { request_id: string; questions: QuestionItem[] }
+export interface AgentTask {
+  task_id: string; task_name?: string; agent?: string; task?: string; status?: string; progress?: string; output?: string
+  error?: string; duration_ms?: number; worktree_path?: string; worktree_branch?: string; diff_stat?: string; changed_files?: string[]
+}
+export type ToolStatus = 'running' | 'completed' | 'failed'
+export type ToolItem = {
+  kind: 'tool'; id: string; name: string; summary?: string; args?: string; content?: string
+  status: ToolStatus
+  /** 客户端收到 tool_call / tool_result 的时间戳，用于轨迹耗时；历史回放没有 */
+  startedAt?: number
+  endedAt?: number
+  /** 回合标识：与 Inspector trace 按 `(turnId, callId)` 精确关联；旧历史没有 */
+  turnId?: string
+}
+export type Item =
+  | { kind: 'user'; id: string; content: string; attachments?: Attachment[] }
+  | { kind: 'assistant'; id: string; content: string; streaming?: boolean }
+  | { kind: 'notice'; id: string; content: string; error?: boolean }
+  | ToolItem
+export interface QueueItem { id: string; text: string; attachments: Attachment[] }
+export interface ComposerCommand { key: string; label: string; hint?: string; insert: string }
+
+// ---------- 设置（居中模态） ----------
+export interface MCPServerConfig { name: string; command: string; args?: string[] }
+export interface HookConfig { name: string; event: string; command: string; timeout_seconds?: number; fail_closed?: boolean }
+export interface ModelConfig {
+  provider: string; model: string; context_window?: number; max_output?: number
+  reasoning?: boolean; input_price?: number; output_price?: number
+}
+export interface SettingsPayload {
+  provider: string; base_url: string
+  /** 只写：填写后保存才会替换 config.toml 里的 key；GET 响应里不存在。 */
+  api_key?: string
+  api_key_set: boolean; api_key_mask: string; api_key_env_fallback: boolean
+  model: string; reasoning_effort: string
+  context_window: number; max_tokens: number; reserve_tokens: number; max_steps: number
+  memory_window: number; compress_threshold: number; auto_compact: boolean; compact_ratio: number
+  models: ModelConfig[]; model_aliases: Record<string, string>
+  approval_mode: string; permission_profile: string
+  role_permissions: Record<string, string>; workspace_permissions: Record<string, string>
+  mcp_servers: MCPServerConfig[]; hooks: HookConfig[]
+  audit_enabled: boolean; telemetry_enabled: boolean
+  /** 界面语言：zh（默认）/ en。 */
+  language: string
+}
+export interface RoleEntry {
+  name: string; description?: string; model?: string; principle?: string; skills?: string[]
+  allow_tools?: string[]; deny_tools?: string[]; prompt?: string; path?: string
+  builtin: boolean; active: boolean; editable: boolean
+}
+export interface SkillEntry { name: string; description?: string; path?: string }
+
+/** 可浏览的文件根目录（majortom home / 当前 workspace）。 */
+export interface FileRoot { id: string; name: string; path: string }
+/** 目录列表里的一行。 */
+export interface FileEntry { name: string; path: string; is_dir: boolean; size: number; modified?: number }
+/** `/api/files/list` 响应。 */
+export interface FileListing { root: string; path: string; entries: FileEntry[] }
+/** `/api/files/read` 响应。 */
+export interface FileContent { root: string; path: string; name: string; content: string; size: number; truncated?: boolean }
+export interface RulesInfo {
+  trusted: boolean; project_root: string; global_path: string; global_content: string
+  project_path: string; project_content: string; untrusted?: string[]
+}
+export interface SettingsSnapshot {
+  settings: SettingsPayload; config_path: string; home: string; data_dir: string
+  workspace: string; version: string; roles: RoleEntry[]; skills: SkillEntry[]; rules: RulesInfo
+}
+export interface SettingsSaveResponse {
+  saved: boolean; applied?: string[]; restart_required?: string[]; config_path: string
+  snapshot: SettingsSnapshot
+}
+export interface SkillInstallTarget { key: string; path: string; label: string }
+export interface RoleDraft {
+  name: string; description: string; model: string; principle: string; skills: string[]
+  allow_tools: string[]; deny_tools: string[]; prompt: string
+}

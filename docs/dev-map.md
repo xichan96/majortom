@@ -1,0 +1,73 @@
+# Repo map, ownership and bus factor
+
+Who to ask, and what breaks when they are away. Keep this table honest: a
+missing second reader is written as 「待指定」, never invented. The Go-side
+mirror is `.github/CODEOWNERS`.
+
+## Ownership
+
+| Area | Paths | Owner | Second reader |
+|---|---|---|---|
+| Runtime host | `internal/app/agent/core/`, `internal/app/agent/agent.go` | @xichan96 | 待指定 |
+| Approval policy | `internal/app/agent/policy/` | @xichan96 | 待指定 |
+| Host adapters | `internal/app/agent/adapters/` | @xichan96 | 待指定 |
+| Host management (file browser) | `internal/app/files/` | @xichan96 | 待指定 |
+| Skill package install (upload) | `internal/app/skills/` | @xichan96 | 待指定 |
+| Telemetry / tracing | `internal/app/agent/telemetry/` | @xichan96 | 待指定 |
+| Prompt, roles, tools | `internal/app/agent/{prompt,role,tools,usage}/` | @xichan96 | 待指定 |
+| HTTP / WS service | `cmd/server/{router,handler,middleware}/`, `cmd/server/run/server.go` | @xichan96 | 待指定 |
+| Desktop shell | `cmd/desktop/` | @xichan96 | 待指定 |
+| CLI / REPL | `cmd/server/run/{local,remote,run}.go` | @xichan96 | 待指定 |
+| Terminal UI | `tui/` | @xichan96 | 待指定 |
+| Web console | `frontend/src/` | @xichan96 | 待指定 |
+| Config and home layout | `internal/config/`, `internal/appdto/` | @xichan96 | 待指定 |
+| Wiring | `internal/di/` | @xichan96 | 待指定 |
+| Build, CI, gates | `.github/`, `scripts/`, `Makefile` | @xichan96 | 待指定 |
+| Vendored fan-out | `internal/pkg/charmbracelet/` | upstream (do not fork further) | — |
+
+`internal/pkg/charmbracelet` is a vendored fork with no tests; treat it as
+third-party code. Fixes belong upstream, and local patches need a comment saying
+why the fork exists.
+
+Trimmed from upstream, so a re-vendor must keep them out again: `bubbles/spinner`
+and `bubbles/textinput` (no callers anywhere), `glamour/styles/*.json` (themes are
+Go variables; the generator was never vendored, so the `go:generate` line went
+too), and per-module repo cruft
+(`.golangci.yml`, `.goreleaser.yml`, `.editorconfig`, `.gitattributes`, `.gitignore`,
+`Taskfile*`, `README.md`, `CONTRIBUTING.md`, `examples.sh`, `gallery.sh`).
+
+### Review rules
+
+- A change to an area with a named second reader needs a review from that reader
+  or the owner — self-approval does not count.
+- Areas with 「待指定」 still need a review from someone other than the author;
+  the reviewer also becomes the better candidate for the second-reader slot.
+- Adding a new package or a new gate requires updating this table in the same
+  PR.
+
+## Where changes usually land
+
+| If you add… | You also have to touch |
+|---|---|
+| an HTTP route | `cmd/server/router/router.go`, the handler in `cmd/server/handler/`, `README.md` route list, and a test in `cmd/server/router/router_test.go` |
+| a desktop-only capability (tray, menu, updater) | `cmd/desktop/main.go` and an ADR under `docs/adr/` when it changes the release/packaging story |
+| a file-browser capability | the package `internal/app/files/` (`Manager` for the API surface, `List`/`Read`/`Roots`/`Raw` underneath), the DTO in `internal/appdto/files.go`, and the shared UI component `frontend/src/components/files/FileBrowser.tsx` (preview dispatch lives in `frontend/src/components/files/FilePreview.tsx` + `frontend/src/files/preview.ts`) |
+| a WS message type | `cmd/server/handler/agent_ws.go`, `frontend/src/types.ts`, the handler in `frontend/src/App.tsx`, and `tui/remote.go` |
+| a trace / Inspector message (`trace`, `turn_started`, `trace_subscribed`) | `frontend/src/inspector/types.ts`, `frontend/src/inspector/useInspector.ts`, the handler in `frontend/src/App.tsx`, and the contract in `docs/internals/inspector.md` §4.3 |
+| the `event` payload (`tool_call` args, …) | `internal/app/agent/core/types.go` (`Event`), `cmd/server/handler/agent_ws.go`, `frontend/src/types.ts`, `tui/remote.go` |
+| a config key | `internal/app/agent/config*.go`, the sample in `majortom init` (`cmd/server/run/local.go` usage text), `README.md` |
+| a project-level config file | its loader in `internal/config/` (`.mjt/` files), the trust gate in `internal/app/agent/core/` (`mcpServerConfigs`), `README.md` |
+| an agent tool | the tool package under `internal/app/agent/tools/` or cortex, the approval rules in `internal/app/agent/policy/`, and a test with a fake provider |
+| a slash command | `tui/input.go` (suggestions), `cmd/server/handler/agent_commands.go` (map + help), `frontend/src/components/Composer.tsx` (menu), the usage text in `cmd/server/run/local.go`, and — when it changes runtime state — `tui/commands.go` (in-process TUI) and `cmd/server/run/local.go` (plain REPL) |
+| a lifecycle hook event | `internal/app/agent/adapters/hooks/hooks.go`, the call sites in `core/`, and the hook docs in `README.md` |
+| a gate or lint rule | `.github/workflows/ci.yml`, `Makefile`, `CONTRIBUTING.md`, and an ADR under `docs/adr/` |
+
+## Bus factor
+
+Every area above has one owner and no named second reader. The concrete risks:
+
+- A PR that only the owner can review blocks on the owner's availability.
+- Gate changes are self-reviewed because the same person wrote the gate.
+
+The mitigation that costs nothing: name a second reader for one area per month,
+starting with the area that changed most in the last quarter.

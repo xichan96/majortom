@@ -1,0 +1,45 @@
+# golangci-lint configuration (v2 schema).
+#
+# Deliberately conservative: it enables only the low-false-positive,
+# defect-oriented linters. Style classes that would flood the existing tree
+# (error-string wording, quickfix suggestions, simplifications, deprecated
+# symbols) are switched off globally; higher-noise linters (errcheck, gocritic,
+# revive, complexity gates, …) live in .golangci.strict.yml and only run on
+# new code in CI.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - govet
+    - ineffassign
+    - misspell
+    - staticcheck
+    - unused
+  settings:
+    govet:
+      disable:
+        # Go 1.27 "modernize" suggestion (e.g. reflect.Ptr -> unsafe.Ptr),
+        # not a correctness defect.
+        - inline
+    staticcheck:
+      checks:
+        - all
+        - -SA1019 # deprecated symbols
+        - -ST1*   # naming / error-string style
+        - -QF1*   # quickfix suggestions
+        - -S1*    # simplifications
+  exclusions:
+    # internal/pkg/charmbracelet is a vendored fork of upstream terminal-UI
+    # libraries; do not report findings in code we do not maintain.
+    paths:
+      - internal/pkg/charmbracelet
+    generated: lax
+
+formatters:
+  # Formatting is enforced separately by the gofmt step in CI.
+  enable: []

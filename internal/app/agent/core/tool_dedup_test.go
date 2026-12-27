@@ -1,0 +1,114 @@
+package core
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestReadDedupAndMutationInvalidation(t *testing.T) {
+	d := newToolDedupState(t.TempDir(), "s1")
+	args := map[string]any{"file_path": "calc/calc.go"}
+	if hint, hit := d.before("Read", args); hit || hint != "" {
+		t.Fatalf("first read should execute: hit=%v hint=%q", hit, hint)
+	}
+	// Same file in flight from a parallel call also dedups.
+	if hint, hit := d.before("Read", args); !hit || !strings.Contains(hint, "read") {
+		t.Fatalf("in-flight duplicate should hit: hit=%v hint=%q", hit, hint)
+	}
+	d.after("Read", args, "", nil)
+	hint, hit := d.before("Read", args)
+	if !hit || !strings.Contains(hint, "already read") {
+		t.Fatalf("repeat read should hit: hit=%v hint=%q", hit, hint)
+	}
+	// Different window is not a duplicate.
+	if _, hit := d.before("Read", map[string]any{"file_path": "calc/calc.go", "offset": 10}); hit {
+		t.Fatal("different offset must not dedup")
+	}
+	// Mutating tool clears cached reads.
+	d.after("Edit", map[string]any{"file_path": "calc/calc.go"}, nil, nil)
+	if _, hit := d.before("Read", args); hit {
+		t.Fatal("read after successful edit must execute")
+	}
+	// A failed/partial mutation still invalidates (conservative safety).
+	d.after("Read", args, "content", nil)
+	d.after("Edit", args, nil, errFake{})
+	if _, hit := d.before("Read", args); hit {
+		t.Fatal("failed edit must invalidate read cache")
+	}
+	// Recoverable errors are wrapped as {"ok":false} with nil error.
+	d.after("Read", args, map[string]any{"ok": false, "error": "nope"}, nil)
+	if _, hit := d.before("Read", args); hit {
+		t.Fatal("failed read result must not be cached")
+	}
+}
+
+type errFake struct{}
+
+func (errFake) Error() string { return "boom" }
+
+func TestGlobDedupCoverage(t *testing.T) {
+	d := newToolDedupState(t.TempDir(), "s1")
+	full := map[string]any{"pattern": "**/*"}
+	if _, hit := d.before("Glob", full); hit {
+		t.Fatal("first glob should execute")
+	}
+	d.after("Glob", full, "a.go\nb.go\nc.md", nil)
+	if hint, hit := d.before("Glob", map[string]any{"pattern": "**/*.go"}); !hit || !strings.Contains(hint, "covered") {
+		t.Fatalf("subset glob after **/* should hit: hit=%v hint=%q", hit, hint)
+	}
+	// Different path outside the covered root is not covered.
+	if _, hit := d.before("Glob", map[string]any{"pattern": "**/*.go", "path": ".."}); hit {
+		t.Fatal("glob in another base must not dedup")
+	}
+	// Reverse direction: a narrow previous glob does not cover a broader one.
+	d2 := newToolDedupState(t.TempDir(), "s1")
+	narrow := map[string]any{"pattern": "**/*.go"}
+	d2.before("Glob", narrow)
+	d2.after("Glob", narrow, "a.go\nb.go", nil)
+	if _, hit := d2.before("Glob", map[string]any{"pattern": "**/*"}); hit {
+		t.Fatal("**/*.go must not cover **/*")
+	}
+	// Suffix coverage: **/*.go covers **/*_test.go.
+	if _, hit := d2.before("Glob", map[string]any{"pattern": "**/*_test.go"}); !hit {
+		t.Fatal("**/*.go should cover **/*_test.go")
+	}
+	// Mutation invalidates glob records.
+	d2.after("Write", map[string]any{"file_path": "new.go"}, nil, nil)
+	if _, hit := d2.before("Glob", narrow); hit {
+		t.Fatal("glob after write must execute")
+	}
+}
+
+func TestDedupIsWorkspaceScopedAndSessionScoped(t *testing.T) {
+	ws := t.TempDir()
+	d := newToolDedupState(ws, "sess-parent")
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	args := map[string]any{"file_path": outside}
+	d.before("Read", args)
+	d.after("Read", args, "secret", nil)
+	// External path reads must never be deduped (path approval must run every time).
+	if _, hit := d.before("Read", args); hit {
+		t.Fatal("external path read must not be deduped")
+	}
+	if _, hit := d.before("Glob", map[string]any{"pattern": "../**/*"}); hit {
+		t.Fatal("escaping glob must not be deduped")
+	}
+	if !d.matchesSession("sess-parent") || d.matchesSession("sess-subagent") {
+		t.Fatal("dedup state must be scoped to the owning session")
+	}
+}
+
+func TestGlobMergeBroaderAfterNarrow(t *testing.T) {
+	d := newToolDedupState(t.TempDir(), "s1")
+	narrow := map[string]any{"pattern": "**/*.go"}
+	d.before("Glob", narrow)
+	d.after("Glob", narrow, "a.go\nb.go", nil)
+	wider := map[string]any{"pattern": "**/*"}
+	d.before("Glob", wider)
+	out := d.after("Glob", wider, "a.go\nb.go\nc.md", nil)
+	s, ok := out.(string)
+	if !ok || !strings.Contains(s, "c.md") || strings.Contains(s, "a.go") || !strings.Contains(s, "glob merged") {
+		t.Fatalf("broader glob should merge duplicates away, got %q", out)
+	}
+}

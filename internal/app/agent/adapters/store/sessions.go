@@ -1,0 +1,664 @@
+package store
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	cortextypes "github.com/xichan96/cortex/agent/types"
+	"github.com/xichan96/cortex/session/chatstore"
+
+	"github.com/xichan96/majortom/internal/appdto"
+)
+
+// ---------- session file I/O ----------
+
+func sanitizeSessionID(id string) (string, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return "", errors.New("session ID must not be empty")
+	}
+	if strings.ContainsAny(id, `/\\.`) || strings.Contains(id, "..") {
+		return "", errors.New("invalid session ID")
+	}
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return "", fmt.Errorf("invalid session ID character: %q", r)
+		}
+	}
+	return id, nil
+}
+
+// SessionsDir returns the sessions directory for the given data directory.
+func SessionsDir(root string) string {
+	if strings.TrimSpace(root) == "" {
+		return ""
+	}
+	return filepath.Join(root, "sessions")
+}
+
+func sessionFilePath(root, id string) (string, error) {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return "", err
+	}
+	dir := SessionsDir(root)
+	if dir == "" {
+		return "", errors.New("note store not initialized")
+	}
+	return filepath.Join(dir, clean+".json"), nil
+}
+
+func readSessionFile(path, id string) (SessionData, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return SessionData{}, fmt.Errorf("session not found: %s", id)
+		}
+		return SessionData{}, err
+	}
+	var data SessionData
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return SessionData{}, fmt.Errorf("failed to parse session: %w", err)
+	}
+	if data.ID == "" {
+		data.ID = id
+	}
+	return data, nil
+}
+
+func writeSessionFile(path string, data SessionData) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if data.Updated == "" {
+		data.Updated = time.Now().Format(time.RFC3339)
+	}
+	// Compact JSON: session files are machine state; avoiding indentation cuts
+	// write size and marshal time on the per-step append path.
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// NewSessionFile creates a new empty session file and returns its ID.
+func NewSessionFile(root string) (string, error) {
+	return cachedNewSessionFile(root)
+}
+
+// LoadSession reads the persisted data of the given session.
+func LoadSession(root, id string) (SessionData, error) {
+	return cachedLoadSession(root, id)
+}
+
+// SaveSession atomically writes the session data (the caller refreshes the Updated field as needed).
+func SaveSession(root string, data SessionData) error {
+	if data.Messages == nil {
+		data.Messages = []Msg{}
+	}
+	return cachedSaveSession(root, data)
+}
+
+// SaveSessionGoal updates only the Goal field of the session, keeping the message history.
+func SaveSessionGoal(root, id string, goal *appdto.GoalState) error {
+	return cachedSaveSessionGoal(root, id, goal)
+}
+
+// SaveSessionWorkspace updates only the Workspace field of the session, keeping the message history.
+func SaveSessionWorkspace(root, id, workspace string) error {
+	return cachedSaveSessionWorkspace(root, id, workspace)
+}
+
+// maxSessionTitleRunes caps a user-assigned session title (ellipsis included).
+const maxSessionTitleRunes = 80
+
+// RenameSession sets the user-visible title of a session; an empty title clears it so the list
+// falls back to the derived preview. History and the Updated timestamp stay untouched, so
+// renaming does not reorder the session list. It returns the normalised title.
+func RenameSession(root, id, title string) (string, error) {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return "", err
+	}
+	if !SessionExists(root, clean) {
+		return "", fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+	}
+	title = strings.Join(strings.Fields(title), " ")
+	if r := []rune(title); len(r) > maxSessionTitleRunes {
+		title = string(r[:maxSessionTitleRunes-1]) + "…"
+	}
+	if err := cachedSaveSessionTitle(root, clean, title); err != nil {
+		if errors.Is(err, ErrSessionNotFound) || strings.Contains(err.Error(), "session not found") {
+			return "", fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+		}
+		return "", err
+	}
+	return title, nil
+}
+
+// SessionExists reports whether a session file exists.
+func SessionExists(root, id string) bool {
+	path, err := sessionFilePath(root, id)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(path)
+	return err == nil
+}
+
+// ErrSessionNotFound is returned when the requested session has no persisted file.
+var ErrSessionNotFound = errors.New("session not found")
+
+// DeleteSession removes a session's persisted files (JSON history and Markdown log) and drops its
+// cached state, so a pending write-behind flush cannot resurrect the deleted file.
+func DeleteSession(root, id string) error {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return err
+	}
+	path, err := sessionFilePath(root, clean)
+	if err != nil {
+		return err
+	}
+	evictSessionCache(path)
+	if err := os.Remove(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+		}
+		// Unexpected I/O failure: the file is still there, so let it stay usable.
+		unforgetSessionCache(path)
+		return err
+	}
+	if err := os.Remove(strings.TrimSuffix(path, ".json") + ".md"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// sessionPreview builds the one-line preview shown in the session list. Expanded skill
+// prompts (`<skill name="x">…`) are folded back to `/<name> <request>` so the list shows what
+// the user asked for instead of the skill body (or a bare "(skill invocation)").
+func sessionPreview(content string) string {
+	content = strings.TrimSpace(content)
+	if text, ok := inputEnvelopeText(content); ok {
+		content = text
+	}
+	if name, request, ok := splitSkillPrompt(content); ok {
+		content = "/" + name
+		if request != "" {
+			content += " " + request
+		}
+	}
+	content = strings.Join(strings.Fields(content), " ")
+	r := []rune(content)
+	if len(r) > 60 {
+		content = string(r[:60]) + "…"
+	}
+	return content
+}
+
+// inputEnvelopeText unwraps the `Input: {...}` envelope cortex's memory adapter writes for
+// messages that carry structured parts (text + images). Without unwrapping, the session list
+// preview shows raw JSON (or just the truncated blob) instead of what the user typed.
+func inputEnvelopeText(content string) (string, bool) {
+	const prefix = "Input: "
+	if !strings.HasPrefix(content, prefix) {
+		return "", false
+	}
+	var env struct {
+		Input string `json:"input"`
+		Parts []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"parts"`
+	}
+	if json.Unmarshal([]byte(strings.TrimPrefix(content, prefix)), &env) != nil {
+		return "", false
+	}
+	parts := make([]string, 0, len(env.Parts)+1)
+	for _, p := range env.Parts {
+		if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
+			parts = append(parts, p.Text)
+		}
+	}
+	if strings.TrimSpace(env.Input) != "" {
+		parts = append(parts, env.Input)
+	}
+	if len(parts) == 0 {
+		// 只有图片的消息：别把整段 base64 JSON 当预览。
+		if strings.Contains(content, `"image_data"`) {
+			return "[image]", true
+		}
+		return "", false
+	}
+	return strings.Join(parts, " "), true
+}
+
+// splitSkillPrompt extracts the skill name and the trailing user request from an expanded
+// skill prompt. The request trailer exists in two spellings (English and older Chinese prompts);
+// the last occurrence wins so sample text inside the skill body is not mistaken for it.
+func splitSkillPrompt(content string) (name, request string, ok bool) {
+	const marker = `<skill name="`
+	idx := strings.Index(content, marker)
+	if idx < 0 {
+		return "", "", false
+	}
+	rest := content[idx+len(marker):]
+	end := strings.Index(rest, `"`)
+	if end <= 0 {
+		return "", "", false
+	}
+	name = rest[:end]
+	for _, req := range []string{"User request: ", "用户请求："} {
+		if at := strings.LastIndex(content, req); at >= 0 {
+			request = strings.TrimSpace(content[at+len(req):])
+			break
+		}
+	}
+	return name, request, true
+}
+
+// ListSessions lists recent sessions (newest update first).
+func ListSessions(root string, limit int) []SessionMeta {
+	dir := SessionsDir(root)
+	if dir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []SessionMeta
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		id := strings.TrimSuffix(e.Name(), ".json")
+		data, err := LoadSession(root, id)
+		if err != nil || len(data.Messages) == 0 {
+			continue
+		}
+		meta := SessionMeta{ID: id, Title: data.Title}
+		if t, err := time.Parse(time.RFC3339, data.Updated); err == nil {
+			meta.Updated = t
+		} else if info, err := e.Info(); err == nil {
+			meta.Updated = info.ModTime()
+		}
+		for _, m := range data.Messages {
+			if m.Role == "user" {
+				meta.Turns++
+				if meta.Preview == "" {
+					meta.Preview = sessionPreview(m.Content)
+				}
+			}
+		}
+		if meta.Turns == 0 {
+			continue
+		}
+		out = append(out, meta)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Updated.Equal(out[j].Updated) {
+			return out[i].Updated.After(out[j].Updated)
+		}
+		return out[i].ID > out[j].ID
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// FormatSessionList formats the session list.
+func FormatSessionList(sessions []SessionMeta, currentID string) string {
+	if len(sessions) == 0 {
+		return "(no past sessions)"
+	}
+	var b strings.Builder
+	b.WriteString("Recent sessions (use /resume <index|session id> to resume):\n")
+	for i, s := range sessions {
+		cur := ""
+		if s.ID == currentID {
+			cur = "  [current]"
+		}
+		ts := "-"
+		if !s.Updated.IsZero() {
+			ts = s.Updated.Local().Format("2006-01-02 15:04:05")
+		}
+		fmt.Fprintf(&b, "  %d. %s  %s  %d turns  %s%s\n", i+1, s.ID, ts, s.Turns, s.DisplayTitle(), cur)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func parsePositiveInt(s string) (int, error) {
+	n := 0
+	if s == "" {
+		return 0, errors.New("empty")
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, errors.New("not a number")
+		}
+		n = n*10 + int(r-'0')
+	}
+	if n <= 0 {
+		return 0, errors.New("not a positive integer")
+	}
+	return n, nil
+}
+
+// ResolveSessionRef resolves an index or session ID to a session ID.
+func ResolveSessionRef(root, ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return "", errors.New("specify a session index or session ID")
+	}
+	if n, err := parsePositiveInt(ref); err == nil {
+		sessions := ListSessions(root, 20)
+		if n < 1 || n > len(sessions) {
+			return "", fmt.Errorf("session index out of range (1-%d)", len(sessions))
+		}
+		return sessions[n-1].ID, nil
+	}
+	return sanitizeSessionID(ref)
+}
+
+// ---------- chatstore.Provider (cortex engine history persistence) ----------
+
+type sessionIDKey struct{}
+
+// WithSessionID stores the session ID in ctx so the RoutingStore can route to the matching session file.
+func WithSessionID(ctx context.Context, sessionID string) context.Context {
+	return context.WithValue(ctx, sessionIDKey{}, sessionID)
+}
+
+// SessionFor extracts the session identifier from ctx.
+func SessionFor(ctx context.Context) (string, bool) {
+	id, ok := ctx.Value(sessionIDKey{}).(string)
+	return id, ok && id != ""
+}
+
+// ObserveFunc observes one session persistence operation.
+type ObserveFunc func(op string, dur time.Duration, bytes int, isError bool)
+
+// RoutingStore persists cortex's chatstore.Provider into ~/.majortom/sessions/<id>.json.
+type RoutingStore struct {
+	root   string
+	window int
+	mu     sync.Mutex
+	stats  chatstore.Stats
+	// Observe optionally receives persistence metrics (nil = disabled).
+	Observe ObserveFunc
+}
+
+var (
+	_ chatstore.Provider     = (*RoutingStore)(nil)
+	_ chatstore.SummaryStore = (*RoutingStore)(nil)
+)
+
+// NewRoutingStore builds the shared history store. window<=0 falls back to 100.
+func NewRoutingStore(root string, window int) *RoutingStore {
+	if window <= 0 {
+		window = 100
+	}
+	return &RoutingStore{root: root, window: window}
+}
+
+func (r *RoutingStore) observe(op string, start time.Time, bytes int, err error) {
+	if r == nil || r.Observe == nil {
+		return
+	}
+	r.Observe(op, time.Since(start), bytes, err != nil)
+}
+
+func (r *RoutingStore) update(ctx context.Context, op string, fn func(*SessionData)) error {
+	start := time.Now()
+	id, ok := SessionFor(ctx)
+	if !ok {
+		r.observe(op, start, 0, nil)
+		return nil
+	}
+	entry, err := cacheEntryFor(r.root, id)
+	if err != nil {
+		r.observe(op, start, 0, err)
+		return err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	entry.lastUsed = time.Now()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		entry.data = SessionData{ID: id, Messages: []Msg{}}
+		entry.loaded = true
+	}
+	fn(&entry.data)
+	entry.markDirtyLocked()
+	r.observe(op, start, 0, nil)
+	return nil
+}
+
+func cortexToMsg(m cortextypes.Message) Msg {
+	out := Msg{
+		Role:       m.Role,
+		Content:    m.Content,
+		ToolCallID: m.ToolCallID,
+		ToolName:   m.Name,
+	}
+	if m.Usage.TotalTokens > 0 || m.Usage.PromptTokens > 0 {
+		out.Usage = &Usage{
+			PromptTokens:     m.Usage.PromptTokens,
+			CompletionTokens: m.Usage.CompletionTokens,
+			TotalTokens:      m.Usage.TotalTokens,
+		}
+	}
+	for _, tc := range m.ToolCalls {
+		args, _ := json.Marshal(tc.Function.Arguments)
+		out.ToolCalls = append(out.ToolCalls, ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: args})
+	}
+	for _, part := range m.Parts {
+		switch p := part.(type) {
+		case cortextypes.ImageDataPart:
+			out.Attachments = append(out.Attachments, Attachment{
+				MimeType: p.MIMEType,
+				Data:     base64.StdEncoding.EncodeToString(p.Data),
+			})
+		case cortextypes.TextPart:
+			if out.Content == "" {
+				out.Content = p.Text
+			}
+		}
+	}
+	return out
+}
+
+func msgToCortex(m Msg) cortextypes.Message {
+	out := cortextypes.Message{
+		Role:       m.Role,
+		Content:    m.Content,
+		Name:       m.ToolName,
+		ToolCallID: m.ToolCallID,
+	}
+	if len(m.Attachments) > 0 {
+		parts := []cortextypes.MessagePart{cortextypes.TextPart{Text: m.Content}}
+		for _, at := range m.Attachments {
+			if data, err := base64.StdEncoding.DecodeString(at.Data); err == nil {
+				parts = append(parts, cortextypes.ImageDataPart{Data: data, MIMEType: at.MimeType})
+			}
+		}
+		out.Parts = parts
+		out.Content = ""
+	}
+	for _, tc := range m.ToolCalls {
+		var args map[string]interface{}
+		if len(tc.Arguments) > 0 {
+			_ = json.Unmarshal(tc.Arguments, &args)
+		}
+		if args == nil {
+			args = map[string]interface{}{}
+		}
+		out.ToolCalls = append(out.ToolCalls, cortextypes.ToolCall{
+			ID: tc.ID, Type: "function",
+			Function: cortextypes.ToolFunction{Name: tc.Name, Arguments: args},
+		})
+	}
+	if u := m.Usage; u != nil {
+		out.Usage = cortextypes.Usage{
+			PromptTokens:     u.PromptTokens,
+			CompletionTokens: u.CompletionTokens,
+			TotalTokens:      u.TotalTokens,
+		}
+	}
+	return out
+}
+
+// CortexToMsg and MsgToCortex are exposed to core for history synchronization.
+func CortexToMsg(m cortextypes.Message) Msg { return cortexToMsg(m) }
+func MsgToCortex(m Msg) cortextypes.Message { return msgToCortex(m) }
+
+func (r *RoutingStore) AddMessage(ctx context.Context, msg chatstore.Message) error {
+	m := cortexToMsg(msg)
+	if err := r.update(ctx, "session_add_message", func(d *SessionData) {
+		// Stamp the turn identity inside the storage lock that appends the
+		// message, so a concurrent EndSessionTurn cannot tear the pair apart.
+		if id, ok := SessionFor(ctx); ok {
+			m.TurnID = CurrentSessionTurnID(id)
+		}
+		d.Messages = append(d.Messages, m)
+	}); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	r.stats.MessageCount++
+	r.stats.TotalTokens += chatstore.EstimateTokens(msg.Content)
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *RoutingStore) GetMessages(ctx context.Context, limit int) ([]chatstore.Message, error) {
+	start := time.Now()
+	if limit <= 0 {
+		limit = r.window
+	}
+	id, ok := SessionFor(ctx)
+	if !ok {
+		r.observe("session_get_messages", start, 0, nil)
+		return nil, nil
+	}
+	entry, err := cacheEntryFor(r.root, id)
+	if err != nil {
+		r.observe("session_get_messages", start, 0, err)
+		return nil, err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	entry.lastUsed = time.Now()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		entry.data = SessionData{ID: id, Messages: []Msg{}}
+		entry.loaded = true
+	}
+	// Conversion (tool JSON args etc.) is cached until the next mutation.
+	if entry.cortexCache == nil {
+		converted := make([]chatstore.Message, len(entry.data.Messages))
+		for i, m := range entry.data.Messages {
+			converted[i] = msgToCortex(m)
+		}
+		entry.cortexCache = converted
+	}
+	msgs := entry.cortexCache
+	if limit > 0 && len(msgs) > limit {
+		msgs = msgs[len(msgs)-limit:]
+	}
+	out := make([]chatstore.Message, len(msgs))
+	copy(out, msgs)
+	r.observe("session_get_messages", start, len(out), nil)
+	return out, nil
+}
+
+func (r *RoutingStore) GetSummary(ctx context.Context) (string, error) {
+	start := time.Now()
+	id, ok := SessionFor(ctx)
+	if !ok {
+		r.observe("session_get_summary", start, 0, nil)
+		return "", nil
+	}
+	entry, err := cacheEntryFor(r.root, id)
+	if err != nil {
+		r.observe("session_get_summary", start, 0, err)
+		return "", err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		r.observe("session_get_summary", start, 0, nil)
+		return "", nil
+	}
+	sum := entry.data.Summary
+	r.observe("session_get_summary", start, len(sum), nil)
+	return sum, nil
+}
+
+func (r *RoutingStore) LoadSummary(ctx context.Context) (string, error) {
+	if id := chatstore.SummarySessionFromContext(ctx); id != "" {
+		ctx = WithSessionID(ctx, id)
+	}
+	return r.GetSummary(ctx)
+}
+
+func (r *RoutingStore) SaveSummary(ctx context.Context, summary string) error {
+	if id := chatstore.SummarySessionFromContext(ctx); id != "" {
+		ctx = WithSessionID(ctx, id)
+	}
+	return r.update(ctx, "session_save_summary", func(d *SessionData) { d.Summary = summary })
+}
+
+func (r *RoutingStore) Compress(context.Context) error { return nil }
+
+func (r *RoutingStore) Clear(ctx context.Context) error {
+	return r.update(ctx, "session_clear", func(d *SessionData) {
+		d.Messages = []Msg{}
+		d.Summary = ""
+	})
+}
+
+func (r *RoutingStore) GetStats() chatstore.Stats {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stats
+}
+
+func (r *RoutingStore) StoredMessageCount(ctx context.Context) (int, error) {
+	start := time.Now()
+	id, ok := SessionFor(ctx)
+	if !ok {
+		r.observe("session_stored_count", start, 0, nil)
+		return 0, nil
+	}
+	entry, err := cacheEntryFor(r.root, id)
+	if err != nil {
+		r.observe("session_stored_count", start, 0, err)
+		return 0, err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		r.observe("session_stored_count", start, 0, nil)
+		return 0, nil
+	}
+	n := len(entry.data.Messages)
+	r.observe("session_stored_count", start, n, nil)
+	return n, nil
+}
