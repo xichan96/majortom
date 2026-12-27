@@ -187,6 +187,9 @@ func DeleteSession(root, id string) error {
 	if err := os.Remove(strings.TrimSuffix(path, ".json") + ".md"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if err := os.Remove(strings.TrimSuffix(path, ".json") + ".summary.log"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	return nil
 }
 
@@ -622,7 +625,38 @@ func (r *RoutingStore) SaveSummary(ctx context.Context, summary string) error {
 	if id := chatstore.SummarySessionFromContext(ctx); id != "" {
 		ctx = WithSessionID(ctx, id)
 	}
-	return r.update(ctx, "session_save_summary", func(d *SessionData) { d.Summary = summary })
+	err := r.update(ctx, "session_save_summary", func(d *SessionData) { d.Summary = summary })
+	if err == nil {
+		if id, ok := SessionFor(ctx); ok {
+			r.appendSummarySnapshot(id, summary)
+		}
+	}
+	return err
+}
+
+// appendSummarySnapshot records every summary write (save or clear) to
+// <session>.summary.log so the exact text injected into the model stays
+// auditable even after a later compaction overwrites it.
+func (r *RoutingStore) appendSummarySnapshot(id, summary string) {
+	clean, err := sanitizeSessionID(id)
+	if err != nil || strings.TrimSpace(r.root) == "" {
+		return
+	}
+	dir := SessionsDir(r.root)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	path := filepath.Join(dir, clean+".summary.log")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	label := "save"
+	if strings.TrimSpace(summary) == "" {
+		label = "clear"
+	}
+	fmt.Fprintf(f, "## %s [%s] size=%d\n\n%s\n\n", time.Now().Format(time.RFC3339), label, len(summary), summary)
 }
 
 func (r *RoutingStore) Compress(context.Context) error { return nil }

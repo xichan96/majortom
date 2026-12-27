@@ -23,7 +23,7 @@ func isLocalCommand(text string) bool {
 	switch strings.ToLower(name) {
 	case "exit", "quit", "help", "init", "clear", "attach", "image", "detach", "unattach",
 		"trace", "notes", "skills", "tools", "rules", "trust", "permission", "reasoning",
-		"compact", "policy", "mouse", "plan", "agents", "subagents", "theme", "cd", "cwd",
+		"compact", "summary", "policy", "mouse", "plan", "agents", "subagents", "theme", "cd", "cwd",
 		"mode", "roles", "role", "config", "usage", "copy", "resume", "model", "provider":
 		return true
 	}
@@ -47,6 +47,7 @@ func (m *model) handleLocalCommand(text string) (bool, tea.Cmd) { //nolint:gocog
   /trace                   Show last turn tool-chain profile
   /clear                   Clear current conversation context (keeps saved notes)
   /compact [focus]         Compact conversation history into a structured summary
+  /summary [clear]         Show the current compaction summary, or drop it (history kept)
   /plan [status|show|on|off|approve|cancel] Plan mode & goal plan approval
   /agents                  Open subagent tasks panel (list/cancel supported)
   /resume [index|id]       Resume a saved session (filter supported)
@@ -172,6 +173,32 @@ Keys:
 			m.messages = append(m.messages, chatMessage{Role: "system", Content: "Conversation history compacted (structured summary)."})
 		} else {
 			m.messages = append(m.messages, chatMessage{Role: "system", Content: "History is too short or could not be compacted."})
+		}
+		return true, nil
+	case "summary":
+		sub := strings.ToLower(strings.TrimSpace(rest))
+		if sub == "clear" || sub == "reset" || sub == "drop" {
+			if m.running {
+				m.messages = append(m.messages, chatMessage{Role: "error", Content: "A task is running; cannot change the compaction summary"})
+				return true, nil
+			}
+			if m.rt.ClearSummaryNow(context.Background()) {
+				m.messages = append(m.messages, chatMessage{Role: "system", Content: "Compaction summary cleared (conversation history kept)."})
+			} else {
+				m.messages = append(m.messages, chatMessage{Role: "error", Content: "Could not clear the compaction summary."})
+			}
+			return true, nil
+		}
+		sum, ok := m.rt.SummaryNow(context.Background())
+		if !ok {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: "Could not read the compaction summary."})
+			return true, nil
+		}
+		sum = strings.TrimSpace(sum)
+		if sum == "" {
+			m.messages = append(m.messages, chatMessage{Role: "system", Content: "(no compaction summary)"})
+		} else {
+			m.messages = append(m.messages, chatMessage{Role: "system", Content: "Current compaction summary:\n" + sum})
 		}
 		return true, nil
 	case "policy":

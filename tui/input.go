@@ -47,6 +47,7 @@ func DefaultSuggestions() []Suggestion {
 		{Command: "/reasoning", Description: "[off|low|medium|high|xhigh] reasoning effort"},
 		{Command: "/mode", Description: "[manual|auto] view or switch approval mode"},
 		{Command: "/compact", Description: "[focus] manually compact conversation history"},
+		{Command: "/summary", Description: "[clear] show or drop the compaction summary"},
 		{Command: "/plan", Description: "[status|show|on|off|approve|cancel] plan mode & goals"},
 		{Command: "/agents", Description: "Open subagent tasks panel (↑/↓ select · c cancel)"},
 		{Command: "/theme", Description: "[tokyo|amber|light] switch theme"},
