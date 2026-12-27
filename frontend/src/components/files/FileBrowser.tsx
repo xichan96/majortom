@@ -209,6 +209,7 @@ export function FileBrowser({
           content={file.content}
           name={file.name}
           rawUrl={rawFileUrl(effectiveRoot, file.path)}
+          baseHref={rawBaseHref(effectiveRoot, file.path)}
         />
       )}
       {!error && !loading && !file && (
@@ -228,6 +229,21 @@ interface Row {
 /** 图片等二进制文件的原始内容地址。 */
 function rawFileUrl(root: string, path: string): string {
   const q = new URLSearchParams({ root, path })
+  return `/api/files/raw?${q.toString()}`
+}
+
+/**
+ * HTML 预览的 `<base href>`：文件所在目录的 raw 地址。
+ *
+ * 后端 `/api/files/raw` 只接受文件路径（目录会 404），所以这里用一个
+ * 目录内的相对路径（`dir/../`）让浏览器的 URL 解析落到目录本身，
+ * 同目录的 CSS / JS / 图片才能被 iframe 解析到。
+ */
+function rawBaseHref(root: string, path: string): string {
+  const slash = path.lastIndexOf('/')
+  const dir = slash > 0 ? path.slice(0, slash) : ''
+  const name = slash >= 0 ? path.slice(slash + 1) : path
+  const q = new URLSearchParams({ root, path: dir ? `${dir}/${name}/../` : `${name}/../` })
   return `/api/files/raw?${q.toString()}`
 }
 

@@ -11,12 +11,14 @@
 export type PreviewKind =
   | 'markdown'
   | 'json'
+  | 'yaml'
   | 'csv'
   | 'ipynb'
   | 'log'
   | 'svg'
   | 'html'
   | 'image'
+  | 'pdf'
   | 'text'
 
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i
@@ -26,11 +28,13 @@ export function previewKindFor(name: string): PreviewKind {
   const base = (name.split(/[\\/]/).pop() ?? '').toLowerCase()
   if (/\.(md|mdx|markdown)$/.test(base)) return 'markdown'
   if (base.endsWith('.json') || base.endsWith('.jsonc') || base.endsWith('.geojson')) return 'json'
+  if (/\.(ya?ml)$/.test(base) || base.endsWith('.toml')) return 'yaml'
   if (base.endsWith('.csv') || base.endsWith('.tsv')) return 'csv'
   if (base.endsWith('.ipynb')) return 'ipynb'
   if (base.endsWith('.log')) return 'log'
   if (base.endsWith('.svg')) return 'svg'
   if (base.endsWith('.html') || base.endsWith('.htm')) return 'html'
+  if (base.endsWith('.pdf')) return 'pdf'
   if (IMAGE_RE.test(base)) return 'image'
   return 'text'
 }
@@ -226,6 +230,25 @@ function buildJsonNode(key: string, v: unknown, budget: { left: number }): JsonN
   return { key, type, value: jsonLeafText(v, type) }
 }
 
+/** YAML / TOML 的叶子节点：字符串不再包一层引号。 */
+export function buildStructuredNode(key: string, v: unknown, budget: { left: number }): JsonNode {
+  const type = jsonType(v)
+  if (type === 'object' || type === 'array') {
+    const entries: [string, unknown][] =
+      type === 'array'
+        ? (v as unknown[]).map((item, i) => [String(i), item])
+        : Object.entries(v as Record<string, unknown>)
+    const node: JsonNode = { key, type, children: [], count: entries.length }
+    for (const [k, child] of entries) {
+      if (budget.left <= 0) break
+      budget.left -= 1
+      node.children!.push(buildStructuredNode(k, child, budget))
+    }
+    return node
+  }
+  return { key, type, value: type === 'string' ? String(v) : jsonLeafText(v, type) }
+}
+
 export interface JsonParseResult {
   root: JsonNode | null
   /** 解析失败时的错误信息。 */
@@ -242,6 +265,15 @@ export function parseJsonTree(text: string): JsonParseResult {
   }
   return { root: buildJsonNode('', parsed, { left: JSON_MAX_NODES }) }
 }
+
+/* -------------------------------------------------- 拆出的子模块再导出 */
+
+export {
+  parseStructuredTree,
+  parseTomlTree,
+  parseYamlTree,
+} from './previewStructured'
+export { highlightLangFor, highlightLine, type HighlightToken } from './previewCode'
 
 /* ------------------------------------------------------------------ Ipynb */
 
@@ -571,10 +603,12 @@ export function logLineLevel(line: string): LogLevel {
  * 预览用 `allow-scripts` 沙箱（不给 `allow-same-origin`），因此脚本能跑但拿不到
  * 应用自身的同源权限与登录态。
  */
-export function htmlPreviewSrcdoc(html: string): string {
+export function htmlPreviewSrcdoc(html: string, baseHref?: string): string {
   // 注入 `<base target="_blank">`，让预览里的链接不会把 iframe 导航走。
+  // `baseHref` 指向文件所在目录的 raw 地址，同目录的 CSS/JS/图片才能解析出来。
+  const base = `<base${baseHref ? ` href="${baseHref}"` : ''} target="_blank">`
   if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head([^>]*)>/i, '<head$1><base target="_blank">')
+    return html.replace(/<head([^>]*)>/i, `<head$1>${base}`)
   }
-  return `<!doctype html><html><head><base target="_blank"></head><body>${html}</body></html>`
+  return `<!doctype html><html><head>${base}</head><body>${html}</body></html>`
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   detectCsvDelimiter,
+  highlightLangFor,
+  highlightLine,
   htmlPreviewSrcdoc,
   imageDataUrl,
   isCsvPreviewFile,
@@ -9,6 +11,9 @@ import {
   parseCsvText,
   parseIpynb,
   parseJsonTree,
+  parseStructuredTree,
+  parseTomlTree,
+  parseYamlTree,
   previewKindFor,
   splitFrontmatter,
   stripAnsi,
@@ -25,6 +30,10 @@ describe('previewKindFor', () => {
     expect(previewKindFor('index.html')).toBe('html')
     expect(previewKindFor('shot.png')).toBe('image')
     expect(previewKindFor('main.go')).toBe('text')
+    expect(previewKindFor('report.pdf')).toBe('pdf')
+    expect(previewKindFor('config.yaml')).toBe('yaml')
+    expect(previewKindFor('config.yml')).toBe('yaml')
+    expect(previewKindFor('Cargo.toml')).toBe('yaml')
   })
 })
 
@@ -170,5 +179,60 @@ describe('htmlPreviewSrcdoc', () => {
 
   it('没有 head 时补一个', () => {
     expect(htmlPreviewSrcdoc('<p>hi</p>')).toContain('<base target="_blank">')
+  })
+
+  it('传入 baseHref 时写进 base 标签', () => {
+    expect(htmlPreviewSrcdoc('<p>hi</p>', '/api/files/raw?root=home&path=dir/a%2F..')).toContain(
+      '<base href="/api/files/raw?root=home&path=dir/a%2F.." target="_blank">',
+    )
+  })
+})
+
+describe('parseYamlTree', () => {
+  it('解析缩进映射与行内数组', () => {
+    const { root } = parseYamlTree('name: demo\nlist:\n  - a\n  - b\nnum: 3\nflag: true\n')
+    expect(root?.children?.map((c) => c.key)).toEqual(['name', 'list', 'num', 'flag'])
+    const list = root?.children?.find((c) => c.key === 'list')
+    expect(list?.type).toBe('array')
+    expect(list?.children?.map((c) => c.value)).toEqual(['a', 'b'])
+    expect(root?.children?.find((c) => c.key === 'num')?.value).toBe('3')
+    expect(root?.children?.find((c) => c.key === 'flag')?.value).toBe('true')
+  })
+
+  it('去掉注释但保留引号内的 #', () => {
+    const { root } = parseYamlTree('url: "http://x#y" # 注释\n')
+    expect(root?.children?.[0]?.value).toBe('http://x#y')
+  })
+})
+
+describe('parseTomlTree', () => {
+  it('解析表头与键值', () => {
+    const { root } = parseTomlTree('[server]\nport = 8080\nname = "api"\n')
+    const server = root?.children?.find((c) => c.key === 'server')
+    expect(server?.type).toBe('object')
+    expect(server?.children?.find((c) => c.key === 'port')?.value).toBe('8080')
+    expect(server?.children?.find((c) => c.key === 'name')?.value).toBe('api')
+  })
+
+  it('按扩展名选择解析器', () => {
+    expect(parseStructuredTree('a.toml', 'x = 1').root?.children?.[0]?.key).toBe('x')
+    expect(parseStructuredTree('a.yaml', 'x: 1').root?.children?.[0]?.key).toBe('x')
+  })
+})
+
+describe('highlightLine', () => {
+  it('拆出关键字 / 字符串 / 数字 / 注释', () => {
+    const toks = highlightLine('func main() { // hi', 'go')
+    expect(toks.some((x) => x.cls === 'tok-keyword' && x.text === 'func')).toBe(true)
+    expect(toks.some((x) => x.cls === 'tok-comment' && x.text.includes('// hi'))).toBe(true)
+    const str = highlightLine('s := "a b"', 'go')
+    expect(str.some((x) => x.cls === 'tok-string' && x.text === '"a b"')).toBe(true)
+  })
+
+  it('按扩展名推断语言', () => {
+    expect(highlightLangFor('main.go')).toBe('go')
+    expect(highlightLangFor('a/b/app.tsx')).toBe('ts')
+    expect(highlightLangFor('Dockerfile')).toBe('dockerfile')
+    expect(highlightLangFor('unknown.xyz')).toBe('')
   })
 })
