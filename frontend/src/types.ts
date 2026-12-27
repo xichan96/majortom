@@ -91,6 +91,23 @@ export interface FileEntry { name: string; path: string; is_dir: boolean; size: 
 export interface FileListing { root: string; path: string; entries: FileEntry[] }
 /** `/api/files/read` 响应。 */
 export interface FileContent { root: string; path: string; name: string; content: string; size: number; truncated?: boolean }
+/** `/api/files/changes` 里的一条已修改文件。 */
+export interface ChangedFile {
+  path: string; name: string; status: string
+  additions?: number; deletions?: number; binary?: boolean
+}
+/** `/api/files/changes` 响应（工作区 git 变更列表）。 */
+export interface FileChanges {
+  is_git_repo: boolean; repo_root?: string; head?: string
+  files: ChangedFile[]
+}
+/** `/api/files/diff` 响应：HEAD 全文 + 工作区全文（整文件，不是 unified patch）。 */
+export interface FileDiff {
+  root: string; path: string; name: string
+  is_git_repo: boolean; repo_root?: string; head?: string
+  original: string; current: string
+  added?: boolean; deleted?: boolean; changed: boolean; truncated?: boolean
+}
 export interface RulesInfo {
   trusted: boolean; project_root: string; global_path: string; global_content: string
   project_path: string; project_content: string; untrusted?: string[]

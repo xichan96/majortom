@@ -62,6 +62,8 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			files.GET("/list", h.ListFilesAPI)
 			files.GET("/read", h.ReadFileAPI)
 			files.GET("/raw", h.RawFileAPI)
+			files.GET("/diff", h.DiffFileAPI)
+			files.GET("/changes", h.FileChangesAPI)
 		}
 
 		// 定时任务（docs/adr/0004-scheduled-tasks.md）。

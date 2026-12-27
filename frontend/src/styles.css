@@ -408,6 +408,25 @@ table.md-table th { background: var(--surface-2); }
 .file-preview-text { margin: 0; color: var(--code-text); font: 11.5px/1.6 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
 .file-preview-image { display: grid; place-items: center; }
 .file-preview-image img { max-width: 100%; max-height: 380px; border-radius: 8px; }
+/* 原始尺寸：不缩放，容器内滚动 */
+.file-preview-image.is-zoom { display: block; overflow: auto; }
+.file-preview-image.is-zoom img { max-width: none; max-height: none; }
+
+/* PDF 内嵌预览 */
+.pdf-preview { min-width: 0; }
+.pdf-preview-frame { width: 100%; height: 480px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.files-panel-detail .pdf-preview { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.files-panel-detail .pdf-preview-frame { flex: 1 1 auto; min-height: 0; height: 100%; }
+
+/* 代码高亮（极简 token 配色，与 JSON 树一致） */
+.code-highlight { white-space: pre; overflow-x: auto; }
+.code-line { display: inline; }
+.code-highlight .tok-comment { color: var(--muted-2); font-style: italic; }
+.code-highlight .tok-string { color: var(--ok-text, #7fb069); }
+.code-highlight .tok-number { color: var(--warn-text, #d1a15a); }
+.code-highlight .tok-keyword { color: var(--accent, #6aa6f8); font-weight: 600; }
+.code-highlight .tok-type { color: var(--danger-text, #e06c75); }
+.code-highlight .tok-fn { color: var(--text); font-weight: 600; }
 .file-preview-empty, .file-preview-error { color: var(--muted); }
 .file-preview-error { color: var(--danger-text); }
 
@@ -486,6 +505,10 @@ table.md-table th { background: var(--surface-2); }
 .log-status { white-space: nowrap; }
 
 .html-preview-frame { width: 100%; min-height: 320px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+/* 工作区文件面板里：HTML 预览自适应面板高度，内部自行滚动 */
+.files-panel-detail .files-detail-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.files-panel-detail .html-preview { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.files-panel-detail .html-preview-frame { flex: 1 1 auto; min-height: 0; height: 100%; }
 .svg-preview-body { display: grid; place-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
 .svg-preview-body svg { max-width: 100%; max-height: 420px; }
 

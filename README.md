@@ -206,6 +206,8 @@ HTTP routes:
 | `GET` | `/api/files/list?root=&dir=` | list one directory |
 | `GET` | `/api/files/read?root=&path=` | read one file (truncated past 512 KB) |
 | `GET` | `/api/files/raw?root=&path=` | raw bytes of one file (images / binary previews) |
+| `GET` | `/api/files/diff?root=&path=` | whole-file HEAD vs working-tree content for one path |
+| `GET` | `/api/files/changes?root=` | files under one root that differ from HEAD |
 | `GET` | `/api/scheduled-tasks` | list scheduled tasks (with the latest run summary) |
 | `POST` | `/api/scheduled-tasks` | create a scheduled task |
 | `GET` | `/api/scheduled-tasks/{id}` | one scheduled task |

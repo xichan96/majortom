@@ -44,6 +44,79 @@ func filesTestServer(t *testing.T) (*httptest.Server, string) {
 	return srv, home
 }
 
+func TestFilesDiff(t *testing.T) {
+	srv, home := filesTestServer(t)
+	if err := os.WriteFile(filepath.Join(home, "AGENTS.md"), []byte("# 规则\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 不在 git 仓库里：返回 is_git_repo=false，而不是 4xx。
+	res, err := http.Get(srv.URL + "/api/files/diff?root=home&path=AGENTS.md")
+	if err != nil {
+		t.Fatalf("GET /api/files/diff: %v", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	var diff appdto.FileDiff
+	if err := json.NewDecoder(res.Body).Decode(&diff); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if diff.IsGitRepo {
+		t.Fatalf("expected is_git_repo=false, got %+v", diff)
+	}
+	if diff.Path != "AGENTS.md" || diff.Name != "AGENTS.md" {
+		t.Fatalf("unexpected path/name: %+v", diff)
+	}
+
+	// 缺少 path 参数：400。
+	bad, err := http.Get(srv.URL + "/api/files/diff?root=home")
+	if err != nil {
+		t.Fatalf("GET /api/files/diff (missing path): %v", err)
+	}
+	defer func() { _ = bad.Body.Close() }()
+	if bad.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", bad.StatusCode)
+	}
+
+	// 越界路径：403。
+	esc, err := http.Get(srv.URL + "/api/files/diff?root=home&path=../../../etc/passwd")
+	if err != nil {
+		t.Fatalf("GET /api/files/diff (escape): %v", err)
+	}
+	defer func() { _ = esc.Body.Close() }()
+	if esc.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", esc.StatusCode)
+	}
+}
+
+func TestFilesChanges(t *testing.T) {
+	srv, home := filesTestServer(t)
+	if err := os.WriteFile(filepath.Join(home, "AGENTS.md"), []byte("# 规则\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := http.Get(srv.URL + "/api/files/changes?root=home")
+	if err != nil {
+		t.Fatalf("GET /api/files/changes: %v", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	var changes appdto.FileChanges
+	if err := json.NewDecoder(res.Body).Decode(&changes); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if changes.IsGitRepo {
+		t.Fatalf("expected is_git_repo=false, got %+v", changes)
+	}
+	if len(changes.Files) != 0 {
+		t.Fatalf("expected no changed files, got %+v", changes.Files)
+	}
+}
+
 func TestFilesRootsAndList(t *testing.T) {
 	srv, home := filesTestServer(t)
 	if err := os.Mkdir(filepath.Join(home, "skills"), 0o750); err != nil {

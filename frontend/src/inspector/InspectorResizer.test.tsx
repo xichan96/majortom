@@ -282,6 +282,35 @@ describe('InspectorResizer: pointer drag', () => {
     expect(target.style.getPropertyValue('--files-panel-size')).toBe('')
     expect(target.style.getPropertyValue('--inspector-size')).toBe('600px')
   })
+
+  it('anchor="right" widens to the right (workspace file tree)', () => {
+    const { el, onResize, target } = renderResizer({
+      cssVar: '--files-tree-size',
+      anchor: 'right',
+      bounds: { min: 140, max: 400 },
+      size: 220,
+    })
+    act(() => { el.dispatchEvent(pointer('pointerdown', 500)) })
+    act(() => { el.dispatchEvent(pointer('pointermove', 560)) })
+    expect(target.style.getPropertyValue('--files-tree-size')).toBe('280px')
+    act(() => { el.dispatchEvent(pointer('pointerup', 560)) })
+    expect(onResize).toHaveBeenLastCalledWith(280, true)
+    // 键盘方向同样反向：→ 变宽、← 变窄（基于传入的 size=220）
+    act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })
+    expect(onResize).toHaveBeenLastCalledWith(236, true)
+    act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })) })
+    expect(onResize).toHaveBeenLastCalledWith(204, true)
+  })
+
+  it('anchor="left" narrows when dragged right (right-docked panel edge)', () => {
+    const { el, onResize, target } = renderResizer({ size: 600 })
+    act(() => { el.dispatchEvent(pointer('pointerdown', 500)) })
+    act(() => { el.dispatchEvent(pointer('pointermove', 540)) })
+    // 把柄在面板左缘：向右拖 40px → 变窄 40px
+    expect(target.style.getPropertyValue('--inspector-size')).toBe('560px')
+    act(() => { el.dispatchEvent(pointer('pointerup', 540)) })
+    expect(onResize).toHaveBeenLastCalledWith(560, true)
+  })
 })
 
 describe('InspectorResizer: horizontal (detail height)', () => {

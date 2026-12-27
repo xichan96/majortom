@@ -80,8 +80,10 @@
   min-height: 0;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+  grid-template-columns: var(--files-tree-size, 220px) auto minmax(0, 1fr);
 }
+.files-panel-body.tree-collapsed { grid-template-columns: minmax(0, 1fr); }
+.files-panel-body.tree-collapsed .files-panel-list { display: none; }
 .files-panel-list {
   min-width: 0;
   min-height: 0;
@@ -90,6 +92,22 @@
   border-right: 1px solid var(--line);
   background: var(--surface-2);
 }
+.files-panel-list-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 6px;
+}
+.files-panel-list-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted-2);
+  font: 600 10px var(--font-mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.files-detail-head-collapsed { gap: 6px; }
+.files-detail-collapsed-label { color: var(--muted-2); font: 10px var(--font-mono); }
 .files-panel-detail {
   min-width: 0;
   min-height: 0;
@@ -113,9 +131,70 @@
   white-space: nowrap;
 }
 .files-detail-head span { margin-left: auto; color: var(--muted-2); font: 10px var(--font-mono); }
+.files-detail-head .preview-tabs { margin-left: 0; }
+/* ---------- 文件 diff 视图 ---------- */
+.files-panel-tabs { flex: 0 0 auto; }
+.files-changed-list { display: flex; flex-direction: column; }
+.files-changed-status {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font: 600 10px var(--font-mono);
+  color: var(--muted-2);
+}
+.files-changed-status-A { color: var(--ok-text, #3fb950); }
+.files-changed-status-D { color: var(--danger-text); }
+.files-changed-status-M { color: var(--warn-text, #d29922); }
+.diff-view { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; display: flex; flex-direction: column; }
+.diff-view-empty { justify-content: flex-start; }
+.diff-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.diff-stat { font: 600 10.5px var(--font-mono); }
+.diff-stat-add { color: var(--ok-text, #3fb950); }
+.diff-stat-del { color: var(--danger-text); }
+.diff-unified, .diff-split { font: 11.5px/1.55 var(--font-mono); }
+.diff-row, .diff-split-row { display: flex; align-items: stretch; }
+.diff-row { white-space: pre; }
+.diff-no {
+  flex: 0 0 38px;
+  padding: 0 6px;
+  text-align: right;
+  color: var(--muted-2);
+  user-select: none;
+  font-size: 10px;
+  line-height: 1.8;
+}
+.diff-marker { flex: 0 0 14px; text-align: center; user-select: none; }
+.diff-text { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; padding-right: 8px; }
+.diff-row-add, .diff-split-row .diff-cell.diff-row-add { background: rgba(63, 185, 80, .12); }
+.diff-row-del, .diff-split-row .diff-cell.diff-row-del { background: rgba(248, 81, 73, .12); }
+.diff-split-row { border-bottom: 1px solid transparent; }
+.diff-cell {
+  flex: 1 1 50%;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  border-right: 1px solid var(--line);
+}
+.diff-cell:last-child { border-right: 0; }
+.diff-cell-empty { background: var(--surface-2); }
+.diff-cell .diff-text { white-space: pre-wrap; word-break: break-word; }
 .files-panel-detail .md-body { max-height: none; }
 .agent-content.layout-narrow .files-panel-body { grid-template-columns: minmax(0, 1fr); }
 .agent-content.layout-narrow .files-panel-list { border-right: 0; border-bottom: 1px solid var(--line); }
+.agent-content.layout-narrow .files-panel-body.tree-collapsed .files-panel-list { border-bottom: 0; }
+/* 面板内的文件树宽度把柄：贴着文件列表右缘 */
+.files-panel-body .insp-resizer { flex: 0 0 6px; }
+.files-panel-body.tree-collapsed .insp-resizer { display: none; }
 
 /* ---------- 标题栏 ---------- */
 .insp-head { padding: 5px 10px; border-bottom: 1px solid var(--line); background: var(--surface); }

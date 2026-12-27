@@ -1,6 +1,6 @@
 import { t } from './i18n'
 import type {
-  FileContent, FileListing, FileRoot, RawMsg, RoleDraft, SessionMeta, SettingsSaveResponse, SettingsSnapshot,
+  FileChanges, FileContent, FileDiff, FileListing, FileRoot, RawMsg, RoleDraft, SessionMeta, SettingsSaveResponse, SettingsSnapshot,
 } from './types'
 import type { SessionTrace } from './inspector/types'
 
@@ -182,4 +182,18 @@ export async function fetchFileContent(root: string, path: string): Promise<File
   const q = new URLSearchParams({ root, path })
   const r = await fetch('/api/files/read?' + q.toString())
   return jsonOrThrow<FileContent>(r, t('读取文件失败'))
+}
+
+/** 列出工作区里相对 HEAD 有改动的文件（供文件树「已修改」页签使用）。 */
+export async function fetchFileChanges(root: string): Promise<FileChanges> {
+  const q = new URLSearchParams({ root })
+  const r = await fetch('/api/files/changes?' + q.toString())
+  return jsonOrThrow<FileChanges>(r, t('读取变更文件失败'))
+}
+
+/** 读取一个文件的 HEAD 与工作区内容（整文件，不是 unified patch），用于 diff 视图。 */
+export async function fetchFileDiff(root: string, path: string): Promise<FileDiff> {
+  const q = new URLSearchParams({ root, path })
+  const r = await fetch('/api/files/diff?' + q.toString())
+  return jsonOrThrow<FileDiff>(r, t('读取文件差异失败'))
 }

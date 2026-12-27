@@ -41,6 +41,12 @@ export interface InspectorResizerProps {
   orientation?: 'vertical' | 'horizontal'
   /** 高度模式下的上下界（px）；缺省时用宽度模式的上下界。 */
   bounds?: { min: number; max: number }
+  /**
+   * 宽度模式下的把柄所在侧：`left`（默认）表示把柄在面板左缘、向左拖变宽
+   * （右侧停靠的 Inspector / 文件面板）；`right` 表示把柄在面板右缘、向右拖变宽
+   * （工作区文件面板内的文件树，把柄夹在文件列表与详情之间）。
+   */
+  anchor?: 'left' | 'right'
   disabled?: boolean
 }
 
@@ -54,6 +60,7 @@ export function InspectorResizer({
   label,
   orientation = 'vertical',
   bounds: boundsProp,
+  anchor = 'left',
   disabled = false,
 }: InspectorResizerProps) {
   const [dragging, setDragging] = useState(false)
@@ -98,8 +105,9 @@ export function InspectorResizer({
     const drag = dragRef.current
     if (!drag || drag.pointerId !== e.pointerId) return
     const delta = (horizontal ? e.clientY : e.clientX) - drag.start
-    // 左侧把柄：向左拖变宽；下方窗口上沿：向上拖变高
-    applySize(drag.base - delta, false)
+    // 把柄在面板左缘：向左拖变宽；把柄在面板右缘：向右拖变宽；下方窗口上沿：向上拖变高
+    const sign = horizontal ? -1 : anchor === 'right' ? 1 : -1
+    applySize(drag.base + sign * delta, false)
   }
 
   const endDrag = (e?: React.PointerEvent<HTMLDivElement>) => {
@@ -131,6 +139,9 @@ export function InspectorResizer({
     if (horizontal) {
       if (key === 'ArrowUp') delta = RESIZER_STEP
       else if (key === 'ArrowDown') delta = -RESIZER_STEP
+    } else if (anchor === 'right') {
+      if (key === 'ArrowRight') delta = RESIZER_STEP
+      else if (key === 'ArrowLeft') delta = -RESIZER_STEP
     } else if (key === 'ArrowLeft') delta = RESIZER_STEP
     else if (key === 'ArrowRight') delta = -RESIZER_STEP
     if (delta === 0) return
