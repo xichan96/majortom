@@ -6,6 +6,7 @@
 #   docker build --build-arg NODE_IMAGE=192.168.1.2:5000/mirror/node:24-alpine ...
 ARG NODE_IMAGE=node:24-alpine
 ARG GOLANG_IMAGE=golang:1.27-alpine
+# 运行阶段：Ubuntu 24.04（默认；内网/离线环境可用 --build-arg 换成私有 registry 的镜像）
 ARG UBUNTU_IMAGE=ubuntu:24.04
 
 FROM ${NODE_IMAGE} AS frontend
