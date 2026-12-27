@@ -53,7 +53,7 @@ export interface InspectorPanelProps {
 export type RightPanelTab = 'files' | 'inspector' | 'tasks'
 
 const RIGHT_TABS: { id: RightPanelTab; label: string; icon: typeof Activity }[] = [
-  { id: 'inspector', label: 'Trace', icon: Activity },
+  { id: 'inspector', label: '调用追踪', icon: Activity },
   { id: 'files', label: '工作区文件', icon: FolderTree },
   { id: 'tasks', label: '定时任务', icon: Clock },
 ]

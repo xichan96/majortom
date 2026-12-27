@@ -117,7 +117,7 @@ describe('InspectorPanel 右侧停靠布局', () => {
   it('switches between the workspace files and inspector tabs', () => {
     renderPanel('wide')
     const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-    expect(Array.from(tabs).map((b) => b.textContent)).toEqual(['Trace', '工作区文件', '定时任务'])
+    expect(Array.from(tabs).map((b) => b.textContent)).toEqual(['调用追踪', '工作区文件', '定时任务'])
     // 默认 Inspector tab
     expect(container.querySelector('.insp-content')).not.toBeNull()
     expect(container.querySelector('.insp-files')).toBeNull()
