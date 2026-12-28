@@ -202,6 +202,8 @@ HTTP routes:
 | `POST` | `/api/settings/test` | test the provider connection |
 | `POST` | `/api/settings/roles` | save a role |
 | `DELETE` | `/api/settings/roles/{name}` | delete a role |
+| `GET` | `/api/settings/skills/targets` | skill directories an upload can install into |
+| `POST` | `/api/settings/skills/upload` | install an uploaded skill package (.zip / .tar.gz) |
 | `GET` | `/api/files/roots` | browsable roots (majortom home + workspace) |
 | `GET` | `/api/files/list?root=&dir=` | list one directory |
 | `GET` | `/api/files/read?root=&path=` | read one file (truncated past 512 KB) |

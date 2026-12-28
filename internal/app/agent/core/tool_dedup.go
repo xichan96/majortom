@@ -19,6 +19,14 @@ type toolDedupState struct {
 	readInFlight map[string]bool
 	globs        []globRecord
 
+	// bashSeen records the exact command text of Bash calls that already ran
+	// this turn together with the hash of their result, so a model that
+	// re-issues the identical command gets a short hint instead of looping.
+	// cortex's own loop detector is disabled in factory.go (its Bash key
+	// collapses every "cd <dir> && ..." into one bucket), so this is the
+	// remaining guard for a repeating Bash call.
+	bashSeen map[string]string
+
 	// globMu serializes Glob check/execute/record so two Glob calls emitted in
 	// the same parallel batch still deduplicate deterministically.
 	globMu sync.Mutex
@@ -36,6 +44,7 @@ func newToolDedupState(workspace, sessionID string) *toolDedupState {
 		sessionID:    sessionID,
 		readSeen:     map[string]bool{},
 		readInFlight: map[string]bool{},
+		bashSeen:     map[string]string{},
 	}
 }
 
@@ -68,6 +77,23 @@ func toolResultIsError(out any) bool {
 	if m, ok := out.(map[string]interface{}); ok {
 		if v, ok := m["ok"].(bool); ok && !v {
 			return true
+		}
+		// Bash reports failure as a non-zero exit_code with a nil error.
+		if v, ok := m["exit_code"]; ok {
+			switch code := v.(type) {
+			case int:
+				if code != 0 {
+					return true
+				}
+			case int64:
+				if code != 0 {
+					return true
+				}
+			case float64:
+				if code != 0 {
+					return true
+				}
+			}
 		}
 	}
 	return false
@@ -109,6 +135,8 @@ func (d *toolDedupState) before(name string, args map[string]any) (hint string, 
 		return d.beforeRead(args)
 	case "Glob":
 		return d.beforeGlob(args)
+	case "Bash":
+		return d.beforeBash(args)
 	default:
 		return "", false
 	}
@@ -127,6 +155,12 @@ func (d *toolDedupState) after(name string, args map[string]any, out any, err er
 		return d.afterGlob(args, out, err)
 	case "Grep":
 		// Read-only, does not invalidate cached file contents.
+	case "Bash":
+		// A shell command may have changed any file, so cached reads/globs are
+		// dropped. The command itself is recorded afterwards so a repeat is
+		// still caught even though the cache was just cleared.
+		d.invalidate()
+		d.afterBash(args, out, err)
 	default:
 		d.invalidate()
 	}
@@ -267,11 +301,49 @@ func (d *toolDedupState) afterGlob(args map[string]any, out any, err error) any 
 	return strings.Join(kept, "\n") + "\n" + note
 }
 
+func (d *toolDedupState) bashCommand(args map[string]any) string {
+	cmd, _ := args["command"].(string)
+	return strings.TrimSpace(cmd)
+}
+
+// beforeBash stops a model from re-running the exact same shell command that
+// already produced a result this turn. Only the full command text is used as
+// the key (never a prefix), so distinct commands that merely start with the
+// same two words are never conflated.
+func (d *toolDedupState) beforeBash(args map[string]any) (string, bool) {
+	cmd := d.bashCommand(args)
+	if cmd == "" {
+		return "", false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, seen := d.bashSeen[cmd]; seen {
+		return fmt.Sprintf("This exact command already ran this turn and its output is above:\n$ %s\nUse the existing output instead of re-running it. If it did not give you what you need, change the command or explain what is still missing.", cmd), true
+	}
+	return "", false
+}
+
+// afterBash records the command so a repeat is caught. Commands that failed are
+// not recorded: a transient error may legitimately be retried.
+func (d *toolDedupState) afterBash(args map[string]any, out any, err error) {
+	if err != nil || toolResultIsError(out) {
+		return
+	}
+	cmd := d.bashCommand(args)
+	if cmd == "" {
+		return
+	}
+	d.mu.Lock()
+	d.bashSeen[cmd] = "seen"
+	d.mu.Unlock()
+}
+
 func (d *toolDedupState) invalidate() {
 	d.mu.Lock()
 	d.readSeen = map[string]bool{}
 	d.readInFlight = map[string]bool{}
 	d.globs = nil
+	d.bashSeen = map[string]string{}
 	d.mu.Unlock()
 }
 

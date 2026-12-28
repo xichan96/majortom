@@ -99,6 +99,36 @@ func TestDedupIsWorkspaceScopedAndSessionScoped(t *testing.T) {
 	}
 }
 
+func TestBashDedupExactCommandOnly(t *testing.T) {
+	d := newToolDedupState(t.TempDir(), "s1")
+	loop := map[string]any{"command": "cd /tmp && TOKEN=$(cat ~/.dojo-api-token) && curl -s http://x/log | grep -c configured"}
+	if hint, hit := d.before("Bash", loop); hit || hint != "" {
+		t.Fatalf("first bash call should execute: hit=%v hint=%q", hit, hint)
+	}
+	d.after("Bash", loop, "exit_code: 0\n--- stdout ---\n14\n", nil)
+	hint, hit := d.before("Bash", loop)
+	if !hit || !strings.Contains(hint, "already ran this turn") {
+		t.Fatalf("identical command should be deduped: hit=%v hint=%q", hit, hint)
+	}
+	// A different command sharing the same first two words must still run:
+	// this is the case cortex's prefix-based key got wrong.
+	other := map[string]any{"command": "cd /tmp && TOKEN=$(cat ~/.dojo-api-token) && curl -s http://x/other | wc -l"}
+	if _, hit := d.before("Bash", other); hit {
+		t.Fatal("a distinct command with the same prefix must not dedup")
+	}
+	// Failed commands are retryable.
+	failing := map[string]any{"command": "curl -s http://x/flaky"}
+	d.after("Bash", failing, map[string]any{"command": "curl -s http://x/flaky", "exit_code": 7, "stdout": ""}, nil)
+	if _, hit := d.before("Bash", failing); hit {
+		t.Fatal("a failed command must be retryable")
+	}
+	// Any other tool invalidates the bash cache, since the command's effect may change.
+	d.after("Write", map[string]any{"file_path": "a.go"}, nil, nil)
+	if _, hit := d.before("Bash", loop); hit {
+		t.Fatal("bash cache must be cleared after another tool runs")
+	}
+}
+
 func TestGlobMergeBroaderAfterNarrow(t *testing.T) {
 	d := newToolDedupState(t.TempDir(), "s1")
 	narrow := map[string]any{"pattern": "**/*.go"}
