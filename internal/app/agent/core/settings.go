@@ -238,10 +238,9 @@ func (rt *Runtime) ReloadConfig() error {
 	rt.RefreshRoles()
 	rt.RefreshSkills()
 	rt.applyModelMeta()
-	if rt.factoryReady() {
-		return rt.rebuildFactory()
-	}
-	return nil
+	// Always rebuild: a fresh install has no factory yet, and configuring the LLM through
+	// /setup or the settings API must build it so the next turn can run.
+	return rt.rebuildFactory()
 }
 
 // SaveRole writes a role file into the user-editable roles directory and refreshes discovery.

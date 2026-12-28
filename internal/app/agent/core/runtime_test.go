@@ -14,6 +14,7 @@ import (
 
 	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 	"github.com/xichan96/majortom/internal/app/agent/telemetry"
+	"github.com/xichan96/majortom/internal/appdto"
 	"github.com/xichan96/majortom/internal/config"
 )
 
@@ -266,6 +267,33 @@ func TestNewRuntimeWithoutModelBuildsLazily(t *testing.T) {
 	}
 	if _, err := rt.ensureSession(); err != nil {
 		t.Fatalf("ensureSession after SetModel: %v", err)
+	}
+}
+
+// Configuring the LLM through the settings API on a fresh install must build the factory,
+// otherwise the first turn fails even though the model is saved.
+func TestSaveSettingsBuildsFactoryOnFreshInstall(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.toml")
+	rt, err := NewRuntime(Options{
+		Config:     config.Config{DataDir: filepath.Join(dir, "data"), ApprovalMode: "manual"},
+		ConfigPath: cfgPath, Workspace: dir,
+	})
+	if err != nil {
+		t.Fatalf("NewRuntime without model: %v", err)
+	}
+	defer rt.Close()
+	provider, baseURL, model, apiKey := "openai", "http://127.0.0.1:1/v1", "m1", "sk-x"
+	if _, err := rt.SaveSettings(appdto.SettingsUpdate{
+		Provider: &provider, BaseURL: &baseURL, Model: &model, APIKey: &apiKey,
+	}); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	if !rt.factoryReady() {
+		t.Fatal("factory must be built once a model is saved")
+	}
+	if _, err := rt.ensureSession(); err != nil {
+		t.Fatalf("ensureSession after SaveSettings: %v", err)
 	}
 }
 
