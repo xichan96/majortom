@@ -66,8 +66,8 @@ When `MAJORTOM_API_KEY` is unset it falls back to `OPENAI_API_KEY` or `ANTHROPIC
 
 Frequently used `config.toml` keys: `provider`, `base_url`, `api_key`, `model`, `models`, `model_aliases`,
 `max_steps`, `approval_mode`, `permission_profile`, `role_permissions`, `workspace_permissions`,
-`auto_compact`, `compact_ratio`, `context_window`, `max_tokens`, `reasoning_effort`, `audit_log`,
-`telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
+`auto_compact`, `compact_ratio`, `loop_judge`, `loop_judge_model`, `context_window`, `max_tokens`,
+`reasoning_effort`, `audit_log`, `telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
 
 `language` selects the UI language: `zh` (default) or `en`. It is also editable under
 设置 → 通用 in the web console. The web console ships a small i18n layer

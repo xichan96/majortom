@@ -120,7 +120,8 @@ func (rt *Runtime) CompactNow(ctx context.Context, focus string) bool {
 		return false
 	}
 	if rt.Agent != nil && rt.Store != nil {
-		if id := rt.ActiveSessionID(); id != "" {
+		id := rt.ActiveSessionID()
+		if id != "" {
 			if data, err := store.LoadSession(rt.Store.Dir, id); err == nil {
 				rt.Agent.History = append([]Msg(nil), data.Messages...)
 			}
@@ -128,6 +129,15 @@ func (rt *Runtime) CompactNow(ctx context.Context, focus string) bool {
 		if rt.Agent.usage != nil {
 			rt.Agent.usage.SetLastPromptTokens(estimateMsgsTokens(rt.Agent.History))
 			rt.Agent.syncUsage()
+		}
+		// The cortex session keeps the pre-compaction messages in its cached
+		// engine, so the next turn would replay the old history on top of the
+		// summary unless the session object is rebuilt from the compacted file.
+		rt.closeActiveSession()
+		if id != "" {
+			if err := store.FlushSession(rt.Store.Dir, id); err != nil {
+				return false
+			}
 		}
 	}
 	return res.Compacted > 0

@@ -560,9 +560,6 @@ func (r *RoutingStore) AddMessage(ctx context.Context, msg chatstore.Message) er
 
 func (r *RoutingStore) GetMessages(ctx context.Context, limit int) ([]chatstore.Message, error) {
 	start := time.Now()
-	if limit <= 0 {
-		limit = r.window
-	}
 	id, ok := SessionFor(ctx)
 	if !ok {
 		r.observe("session_get_messages", start, 0, nil)
@@ -588,6 +585,13 @@ func (r *RoutingStore) GetMessages(ctx context.Context, limit int) ([]chatstore.
 		}
 		entry.cortexCache = converted
 	}
+	// limit <= 0 means the full stored history, matching the SQLite provider
+	// and what Hybrid.Compress expects when it passes 0 to build a summary.
+	// Applying the message window here hid the user/assistant turns of a long
+	// turn whose tool results alone exceeded the window: compaction then
+	// summarized only tool messages and dropped the actual conversation, so a
+	// follow-up like "yes" had no question to answer. Engine prompt size is
+	// bounded by cortex's compression threshold and token-budget trimming.
 	msgs := entry.cortexCache
 	if limit > 0 && len(msgs) > limit {
 		msgs = msgs[len(msgs)-limit:]
