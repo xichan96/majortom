@@ -156,6 +156,7 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 	}
 
 	dedup := newToolDedupState(rt.workspaceDir(), sessionID)
+	dedup.setTurnGoal(input)
 	rt.toolDedup.Store(dedup)
 	defer rt.toolDedup.CompareAndSwap(dedup, nil)
 
@@ -230,6 +231,9 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 				}
 				if rt.consumePlanStopped() {
 					st.runErr = nil
+				}
+				if reason := dedup.turnStopReason(); reason != "" && ctx.Err() == nil {
+					st.runErr = errors.New(reason)
 				}
 				a.finishTurn(rt, assistant.String(), &assistantEmitted)
 				if st.runErr != nil {

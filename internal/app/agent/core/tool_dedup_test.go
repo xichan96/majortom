@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -126,6 +127,50 @@ func TestBashDedupExactCommandOnly(t *testing.T) {
 	d.after("Write", map[string]any{"file_path": "a.go"}, nil, nil)
 	if _, hit := d.before("Bash", loop); hit {
 		t.Fatal("bash cache must be cleared after another tool runs")
+	}
+}
+
+func TestBashDedupCatchesAlternatingLoop(t *testing.T) {
+	d := newToolDedupState(t.TempDir(), "s1")
+	add := map[string]any{"command": "python3 -c \"add debug line\""}
+	del := map[string]any{"command": "python3 -c \"remove debug line\""}
+	// Reproduce the observed loop: two distinct commands alternating. Every
+	// command "succeeds" and mutates the file, so exact-repeat dedup alone
+	// never fires; cycle detection must stop it.
+	for i := 0; i < 3; i++ {
+		if err := d.checkLoop("Bash", add); err != nil {
+			t.Fatalf("add %d flagged too early: %v", i, err)
+		}
+		d.before("Bash", add)
+		d.after("Bash", add, "exit_code: 0", nil)
+		if i == 2 {
+			// Third pair: only the 6th call trips the guard.
+			break
+		}
+		if err := d.checkLoop("Bash", del); err != nil {
+			t.Fatalf("del %d flagged too early: %v", i, err)
+		}
+		d.before("Bash", del)
+		d.after("Bash", del, "exit_code: 0", nil)
+	}
+	if err := d.checkLoop("Bash", del); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("alternating A/B loop should be detected, got %v", err)
+	}
+}
+
+func TestLoopDetectionAllowsVaryingEdits(t *testing.T) {
+	d := newToolDedupState(t.TempDir(), "s1")
+	testCmd := map[string]any{"command": "go test ./..."}
+	// A legitimate edit/test TDD loop: the test command repeats, but each
+	// edit is different, so the sequence is not a cycle.
+	for i := 0; i < 8; i++ {
+		edit := map[string]any{"file_path": "a.go", "content": fmt.Sprintf("v%d", i)}
+		if err := d.checkLoop("Edit", edit); err != nil {
+			t.Fatalf("edit %d flagged: %v", i, err)
+		}
+		if err := d.checkLoop("Bash", testCmd); err != nil {
+			t.Fatalf("test run %d flagged: %v", i, err)
+		}
 	}
 }
 

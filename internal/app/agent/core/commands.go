@@ -303,6 +303,10 @@ func (rt *Runtime) ConfigSummary() string {
 	fmt.Fprintf(&b, "memory_window: %d\n", rt.Config.MemoryWindow)
 	fmt.Fprintf(&b, "auto_compact: %t\n", rt.Config.AutoCompact)
 	fmt.Fprintf(&b, "compact_ratio: %.2f\n", rt.Config.CompactRatio)
+	fmt.Fprintf(&b, "loop_judge: %t\n", rt.Config.LoopJudge)
+	if m := strings.TrimSpace(rt.Config.LoopJudgeModel); m != "" {
+		fmt.Fprintf(&b, "loop_judge_model: %s\n", m)
+	}
 	info := rt.ModelInfo()
 	fmt.Fprintf(&b, "context_window: %d (source=%s, reserve=%d)\n", info.ContextWindow, info.Source, rt.Config.ReserveTokens)
 	fmt.Fprintf(&b, "max_tokens: %d (source=%s)\n", info.MaxOutput, info.Source)

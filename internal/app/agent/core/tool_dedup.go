@@ -1,10 +1,24 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
+)
+
+const (
+	// loopDetectPeriod caps the cycle length we look for; a 2-call A/B
+	// alternating loop is the most common pattern.
+	loopDetectPeriod = 4
+	// loopDetectRepeats is how many full identical cycles in a row trip the
+	// guard. Combined with the smallest period it stops an A/B loop after 6
+	// tool calls instead of running until the quota is gone.
+	loopDetectRepeats = 3
+	// loopHistorySize bounds the per-turn signature ring kept for detection.
+	loopHistorySize = 64
 )
 
 // toolDedupState caches same-turn read-only tool observations so a model that
@@ -30,6 +44,90 @@ type toolDedupState struct {
 	// globMu serializes Glob check/execute/record so two Glob calls emitted in
 	// the same parallel batch still deduplicate deterministically.
 	globMu sync.Mutex
+
+	// loopMu guards recent, the exact tool-call signatures of this turn used
+	// to detect repeated cycles (A-B-A-B, A-A-A, ...). Unlike bashSeen it is
+	// never invalidated by a mutation: the observed runaway loop alternated
+	// "add debug log" and "remove debug log", so every command changed files
+	// and exact-repeat dedup alone never saw the same call twice in a row.
+	loopMu     sync.Mutex
+	recent     []string
+	stopReason string
+
+	// Semantic progress judge state (see progress_judge.go). judgeRecent holds
+	// a small window of tool calls/results for the periodic LLM check.
+	judgeMu       sync.Mutex
+	judgeGoal     string
+	judgeStarted  time.Time
+	judgeCalls    int
+	judgeRecent   []progressJudgeCall
+	judgeLastAt   int
+	judgeInFlight bool
+	judgeWarned   bool
+}
+
+// toolCallSignature returns the exact identity of a tool call for cycle
+// detection. Bash uses the full command text (never a prefix); other tools use
+// their canonical JSON arguments.
+func toolCallSignature(name string, args map[string]any) string {
+	if name == "" {
+		return ""
+	}
+	if name == "Bash" {
+		if cmd, _ := args["command"].(string); strings.TrimSpace(cmd) != "" {
+			return "Bash:" + strings.TrimSpace(cmd)
+		}
+	}
+	if len(args) == 0 {
+		return name
+	}
+	b, err := json.Marshal(args)
+	if err != nil {
+		return fmt.Sprintf("%s:%v", name, args)
+	}
+	return name + ":" + string(b)
+}
+
+// checkLoop records the current call and reports an error when the tail of the
+// turn's call sequence is a short exact cycle repeated loopDetectRepeats times.
+// The caller turns that error into a fatal tool error so the engine unwinds
+// the iteration instead of feeding it back to the model, which would just
+// spend another model request on the same dead end.
+func (d *toolDedupState) checkLoop(name string, args map[string]any) error {
+	if d == nil {
+		return nil
+	}
+	sig := toolCallSignature(name, args)
+	if sig == "" {
+		return nil
+	}
+	d.loopMu.Lock()
+	defer d.loopMu.Unlock()
+	d.recent = append(d.recent, sig)
+	if len(d.recent) > loopHistorySize {
+		d.recent = append([]string(nil), d.recent[len(d.recent)-loopHistorySize:]...)
+	}
+	n := len(d.recent)
+	for period := 1; period <= loopDetectPeriod; period++ {
+		if n < period*loopDetectRepeats {
+			continue
+		}
+		repeated := true
+		for i := n - period; i < n; i++ {
+			if d.recent[i] != d.recent[i-period] {
+				repeated = false
+				break
+			}
+		}
+		if repeated {
+			msg := fmt.Sprintf("repeated tool-call cycle detected (%d-call sequence repeated %d times in a row); stopping the turn to avoid an infinite loop. Change the approach or split the task and retry", period, loopDetectRepeats)
+			if d.stopReason == "" {
+				d.stopReason = msg
+			}
+			return fmt.Errorf("%s", msg)
+		}
+	}
+	return nil
 }
 
 type globRecord struct {
@@ -45,6 +143,7 @@ func newToolDedupState(workspace, sessionID string) *toolDedupState {
 		readSeen:     map[string]bool{},
 		readInFlight: map[string]bool{},
 		bashSeen:     map[string]string{},
+		judgeStarted: time.Now(),
 	}
 }
 
@@ -148,6 +247,7 @@ func (d *toolDedupState) before(name string, args map[string]any) (hint string, 
 // have modified workspace files. Recoverable tool errors are wrapped by the
 // cortex nonFatalTool into {"ok":false}, so callers must also inspect out.
 func (d *toolDedupState) after(name string, args map[string]any, out any, err error) any {
+	d.recordJudgeResult(name, args, out, err)
 	switch name {
 	case "Read":
 		d.afterRead(args, out, err)
@@ -336,6 +436,28 @@ func (d *toolDedupState) afterBash(args map[string]any, out any, err error) {
 	d.mu.Lock()
 	d.bashSeen[cmd] = "seen"
 	d.mu.Unlock()
+}
+
+// turnStopReason returns the reason that aborted this turn (cycle guard or
+// progress judge), if any.
+func (d *toolDedupState) turnStopReason() string {
+	if d == nil {
+		return ""
+	}
+	d.loopMu.Lock()
+	defer d.loopMu.Unlock()
+	return d.stopReason
+}
+
+func (d *toolDedupState) setTurnStop(msg string) {
+	if d == nil || strings.TrimSpace(msg) == "" {
+		return
+	}
+	d.loopMu.Lock()
+	if d.stopReason == "" {
+		d.stopReason = msg
+	}
+	d.loopMu.Unlock()
 }
 
 func (d *toolDedupState) invalidate() {

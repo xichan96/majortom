@@ -30,11 +30,15 @@ type Config struct {
 	CompressThreshold int    `toml:"compress_threshold,omitempty"`
 	// AutoCompact 默认开启：上下文占用达到 CompactRatio * context_window 时
 	// 自动合并/压缩历史（中段生成摘要，保留头部锚点与最近尾部）。
-	AutoCompact  bool              `toml:"auto_compact"`
-	CompactRatio float64           `toml:"compact_ratio"`
-	APIKeys      []string          `toml:"api_keys,omitempty"`
-	ModelAliases map[string]string `toml:"model_aliases,omitempty"`
-	MCP          []MCPServerConfig `toml:"mcp_servers,omitempty"`
+	AutoCompact  bool    `toml:"auto_compact"`
+	CompactRatio float64 `toml:"compact_ratio"`
+	// LoopJudge 默认开启：每 N 次工具调用让一个轻量 LLM 看最近的调用结果，
+	// 判断是否在无进展地打转；先发纠正提醒，再次判定停止才中止本轮。
+	LoopJudge      bool              `toml:"loop_judge"`
+	LoopJudgeModel string            `toml:"loop_judge_model,omitempty"` // 空值沿用当前主模型
+	APIKeys        []string          `toml:"api_keys,omitempty"`
+	ModelAliases   map[string]string `toml:"model_aliases,omitempty"`
+	MCP            []MCPServerConfig `toml:"mcp_servers,omitempty"`
 
 	// 项目/全局规则与信任
 	TrustProject bool `toml:"trust_project,omitempty"`
@@ -136,6 +140,7 @@ func defaultConfig() Config {
 		ReserveTokens:     defaultReserveTokens,
 		AutoCompact:       true,
 		CompactRatio:      0.75,
+		LoopJudge:         true,
 		Language:          DefaultLanguage,
 	}
 }
@@ -216,6 +221,17 @@ func applyEnvOverrides(cfg *Config) {
 		if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 && f < 1 {
 			cfg.CompactRatio = f
 		}
+	}
+	if v := strings.TrimSpace(os.Getenv("MAJORTOM_LOOP_JUDGE")); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "off", "no":
+			cfg.LoopJudge = false
+		case "1", "true", "on", "yes":
+			cfg.LoopJudge = true
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("MAJORTOM_LOOP_JUDGE_MODEL")); v != "" {
+		cfg.LoopJudgeModel = v
 	}
 }
 
@@ -302,6 +318,12 @@ max_steps = 0
 # the middle of the history is summarized (keeping the opening anchor and recent turns) so long tasks do not fill the context.
 auto_compact = true
 compact_ratio = 0.75
+# Semantic progress judge: enabled by default. Every few tool calls a lightweight LLM reads the
+# recent tool calls/results and warns the agent (then stops the turn on a repeat) if it is looping
+# without progress. Set loop_judge = false to disable.
+loop_judge = true
+# Optional separate (cheaper) model for the progress judge; empty uses the main model.
+# loop_judge_model = ""
 # History message window and fallback thresholds
 # memory_window = 100
 # compress_threshold = 0

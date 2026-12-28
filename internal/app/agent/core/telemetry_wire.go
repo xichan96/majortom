@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/xichan96/cortex/agent/pipeline"
+	cortextypes "github.com/xichan96/cortex/agent/types"
 
 	"github.com/xichan96/majortom/internal/app/agent/telemetry"
 	"github.com/xichan96/majortom/internal/app/agent/tools"
@@ -89,12 +90,21 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 			defer dedup.globMu.Unlock()
 		}
 		if dedup != nil {
+			if loopErr := dedup.checkLoop(name, c.Args); loopErr != nil {
+				// The cortex engine treats a tool error as a tool result for
+				// the model and keeps iterating, so unwinding requires
+				// cancelling the active turn as well.
+				rt.cancelActiveTurn()
+				return nil, &cortextypes.FatalToolError{Err: loopErr, Reason: loopErr.Error()}
+			}
 			if hint, hit := dedup.before(name, c.Args); hit {
 				if turn := rt.currentTurn(); turn != nil {
 					start := time.Now()
 					turn.ToolExecStart(c.ID, name)
 					turn.ToolExecEnd(c.ID, name, time.Since(start), 0, false, time.Now())
 				}
+				dedup.recordJudgeResult(name, c.Args, hint, nil)
+				rt.maybeJudgeProgress(ctx, dedup)
 				return hint, nil
 			}
 		}
@@ -104,6 +114,7 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 			out, err := c.Tool.Execute(execCtx, c.Args)
 			if dedup != nil {
 				out = dedup.after(name, c.Args, out, err)
+				rt.maybeJudgeProgress(execCtx, dedup)
 			}
 			return out, err
 		}
@@ -118,6 +129,7 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 		turn.ToolExecEnd(c.ID, name, time.Since(start), pre, err != nil, time.Now())
 		if dedup != nil {
 			out = dedup.after(name, c.Args, out, err)
+			rt.maybeJudgeProgress(ctx, dedup)
 		}
 		return out, err
 	})

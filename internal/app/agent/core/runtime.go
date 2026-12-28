@@ -441,6 +441,16 @@ func (rt *Runtime) setActiveSessionID(id string) {
 
 // closeActiveSession discards the cortex session object (history stays in the session file) so the next turn
 // recreates it with the current role/model/prompt.
+// cancelActiveTurn interrupts the in-flight turn of the active session.
+func (rt *Runtime) cancelActiveTurn() {
+	rt.mu.Lock()
+	sess := rt.cortexSession
+	rt.mu.Unlock()
+	if sess != nil {
+		sess.CancelCurrentTurn()
+	}
+}
+
 func (rt *Runtime) closeActiveSession() {
 	rt.mu.Lock()
 	f := rt.factory
