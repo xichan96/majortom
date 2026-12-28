@@ -10,10 +10,17 @@ import (
 )
 
 func TestFirstRunNotice(t *testing.T) {
-	notice := firstRunNotice("/tmp/x/config.toml")
+	notice := firstRunNotice("/tmp/x/config.toml", false)
 	for _, want := range []string{"LLM 尚未配置", "/tmp/x/config.toml", "MAJORTOM_API_KEY", "majortom init"} {
 		if !strings.Contains(notice, want) {
 			t.Errorf("firstRunNotice missing %q:\n%s", want, notice)
+		}
+	}
+	// On a TTY the notice points at the in-app wizard instead of hand-editing the file.
+	tuiNotice := firstRunNotice("/tmp/x/config.toml", true)
+	for _, want := range []string{"/setup", "/tmp/x/config.toml"} {
+		if !strings.Contains(tuiNotice, want) {
+			t.Errorf("firstRunNotice(inTUI) missing %q:\n%s", want, tuiNotice)
 		}
 	}
 }

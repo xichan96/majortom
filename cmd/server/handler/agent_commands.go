@@ -26,6 +26,8 @@ var commandHandlers = map[string]commandFunc{
 	"mode":       cmdMode,
 	"model":      cmdModel,
 	"provider":   cmdProvider,
+	"key":        cmdKey,
+	"baseurl":    cmdBaseURL,
 	"rules":      cmdRules,
 	"trust":      cmdTrust,
 	"permission": cmdPermission,
@@ -154,6 +156,26 @@ func cmdProvider(rt *agent.Runtime, rest string) string {
 		return "error: " + err.Error()
 	}
 	return fmt.Sprintf("switched provider to: %s, model: %s", rt.Config.Provider, rt.Config.Model)
+}
+
+func cmdKey(rt *agent.Runtime, rest string) string {
+	if strings.TrimSpace(rest) == "" {
+		return rt.ConfigSummary()
+	}
+	if err := rt.SetAPIKey(rest); err != nil {
+		return "error: " + err.Error()
+	}
+	return "api key updated: " + rt.ConfigSummary()
+}
+
+func cmdBaseURL(rt *agent.Runtime, rest string) string {
+	if strings.TrimSpace(rest) == "" {
+		return "current base URL: " + rt.Config.BaseURL
+	}
+	if err := rt.SetBaseURL(rest); err != nil {
+		return "error: " + err.Error()
+	}
+	return "base URL updated: " + rt.Config.BaseURL
 }
 
 func cmdRules(rt *agent.Runtime, _ string) string { return rt.InstructionsSummary() }

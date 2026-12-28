@@ -12,6 +12,10 @@ import (
 )
 
 func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocognit,gocyclo,funlen // moved verbatim from model.go; pre-existing complexity
+	if m.setup != nil {
+		m.handleSetupKey(msg)
+		return m, nil
+	}
 	if m.showShortcuts {
 		switch msg.String() {
 		case "esc", "escape", "?", "enter", "q":

@@ -99,6 +99,7 @@ type model struct {
 	showShortcuts  bool
 	expandTools    bool
 	modelPicker    *modelPicker
+	setup          *setupWizard
 	goal           *agent.GoalState
 	agentsOpen     bool
 	agentsTasks    []agent.SubagentInfo
@@ -194,6 +195,10 @@ func newModel(ctx context.Context, rt *agent.Runtime, approvalCh chan approvalRe
 		pendingClear: true, // clear the screen first, then print the welcome area on startup
 	}
 	m.messages = []chatMessage{welcomeMessageFor(rt, approvalModeFor(rt))}
+	if strings.TrimSpace(rt.Config.Model) == "" {
+		// Fresh install: let the user configure the LLM right here instead of editing config.toml.
+		m.setup = newSetupWizard(rt)
+	}
 	if rt.Goal != nil {
 		m.goal = rt.Goal.Snapshot()
 	}
@@ -442,6 +447,9 @@ func (m *model) View() string {
 	}
 	if m.modelPicker != nil {
 		parts = append(parts, renderModelPicker(*m.modelPicker, m.width, m.styles))
+	}
+	if m.setup != nil {
+		parts = append(parts, renderSetupWizard(*m.setup, m.width, m.styles))
 	}
 	if m.showShortcuts {
 		parts = append(parts, renderShortcutOverlay(m.width, m.styles))

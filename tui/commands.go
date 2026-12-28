@@ -9,6 +9,7 @@ import (
 	tea "github.com/xichan96/majortom/internal/pkg/charmbracelet/bubbletea"
 
 	"github.com/xichan96/majortom/internal/app/agent"
+	"github.com/xichan96/majortom/internal/appdto"
 	"github.com/xichan96/majortom/tui/styles"
 )
 
@@ -24,7 +25,7 @@ func isLocalCommand(text string) bool {
 	case "exit", "quit", "help", "init", "clear", "attach", "image", "detach", "unattach",
 		"trace", "notes", "skills", "tools", "rules", "trust", "permission", "reasoning",
 		"compact", "summary", "policy", "mouse", "plan", "agents", "subagents", "theme", "cd", "cwd",
-		"mode", "roles", "role", "config", "usage", "copy", "resume", "model", "provider":
+		"mode", "roles", "role", "config", "usage", "copy", "resume", "model", "provider", "setup", "key", "baseurl":
 		return true
 	}
 	return false
@@ -42,6 +43,9 @@ func (m *model) handleLocalCommand(text string) (bool, tea.Cmd) { //nolint:gocog
   /skill <name> <task>     Invoke a skill
   /model [name]            View or switch model (also /model <provider> <model>)
   /provider [name] [model] View or switch provider (openai / anthropic)
+  /setup                   Configure the LLM interactively (provider / base_url / model / api_key)
+  /key [api_key]           View or set the API key (saved to config.toml)
+  /baseurl [url]           View or set the provider base URL (saved to config.toml)
   /tools                   List available tools
   /config                  View current config (keys masked)
   /trace                   Show last turn tool-chain profile
@@ -439,6 +443,36 @@ Keys:
 		} else {
 			m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Model switched: %s / %s", m.rt.Config.Provider, m.rt.Config.Model)})
 		}
+		return true, nil
+	case "setup":
+		if m.running {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: "A task is running; cannot configure the LLM"})
+			return true, nil
+		}
+		m.setup = newSetupWizard(m.rt)
+		m.refreshBottom()
+		return true, nil
+	case "key":
+		if strings.TrimSpace(rest) == "" {
+			m.messages = append(m.messages, chatMessage{Role: "system", Content: m.rt.ConfigSummary()})
+			return true, nil
+		}
+		if err := m.rt.SetAPIKey(rest); err != nil {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
+			return true, nil
+		}
+		m.persistLLMField("api_key", func(up *appdto.SettingsUpdate, v string) { up.APIKey = &v }, strings.TrimSpace(rest))
+		return true, nil
+	case "baseurl":
+		if strings.TrimSpace(rest) == "" {
+			m.messages = append(m.messages, chatMessage{Role: "system", Content: "Current base URL: " + m.rt.Config.BaseURL})
+			return true, nil
+		}
+		if err := m.rt.SetBaseURL(rest); err != nil {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
+			return true, nil
+		}
+		m.persistLLMField("base_url", func(up *appdto.SettingsUpdate, v string) { up.BaseURL = &v }, strings.TrimSpace(rest))
 		return true, nil
 	case "provider":
 		if strings.TrimSpace(rest) == "" {

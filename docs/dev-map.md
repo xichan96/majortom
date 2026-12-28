@@ -62,6 +62,7 @@ too), and per-module repo cruft
 | a project-level config file | its loader in `internal/config/` (`.mjt/` files), the trust gate in `internal/app/agent/core/` (`mcpServerConfigs`), `README.md` |
 | an agent tool | the tool package under `internal/app/agent/tools/` or cortex, the approval rules in `internal/app/agent/policy/`, and a test with a fake provider |
 | a slash command | `tui/input.go` (suggestions), `cmd/server/handler/agent_commands.go` (map + help), `frontend/src/components/Composer.tsx` (menu), the usage text in `cmd/server/run/local.go`, and — when it changes runtime state — `tui/commands.go` (in-process TUI) and `cmd/server/run/local.go` (plain REPL) |
+| first-run / LLM onboarding | `cmd/server/run/local.go` (`firstRunNotice`, no-model guard), `internal/app/agent/core/runtime.go` (`rebuildFactory` tolerates an empty model), `tui/setup.go` (`/setup` wizard, auto-opens when no model), web console Settings modal (`/api/settings`) |
 | a lifecycle hook event | `internal/app/agent/adapters/hooks/hooks.go`, the call sites in `core/`, and the hook docs in `README.md` |
 | a gate or lint rule | `.github/workflows/ci.yml`, `Makefile`, `CONTRIBUTING.md`, and an ADR under `docs/adr/` |
 

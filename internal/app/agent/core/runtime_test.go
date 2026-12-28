@@ -246,11 +246,26 @@ func TestEffectivePermissionProfile(t *testing.T) {
 	}
 }
 
-func TestNewRuntimeFailsWithoutModel(t *testing.T) {
+// A fresh install (no model configured) must still assemble a runtime so the TUI / web console
+// can configure the LLM in-app; the factory is built lazily on the first turn.
+func TestNewRuntimeWithoutModelBuildsLazily(t *testing.T) {
 	dir := t.TempDir()
-	_, err := NewRuntime(Options{Config: config.Config{DataDir: dir}, Workspace: dir})
-	if err == nil {
-		t.Fatal("expected error without model")
+	rt, err := NewRuntime(Options{Config: config.Config{DataDir: dir}, Workspace: dir})
+	if err != nil {
+		t.Fatalf("NewRuntime without model: %v", err)
+	}
+	defer rt.Close()
+	if rt.factoryReady() {
+		t.Fatal("factory must stay nil until a model is configured")
+	}
+	if _, err := rt.ensureSession(); err == nil {
+		t.Fatal("ensureSession without model should fail")
+	}
+	if err := rt.SetModel("m1"); err != nil {
+		t.Fatalf("SetModel: %v", err)
+	}
+	if _, err := rt.ensureSession(); err != nil {
+		t.Fatalf("ensureSession after SetModel: %v", err)
 	}
 }
 

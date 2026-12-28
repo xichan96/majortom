@@ -167,7 +167,7 @@ func sameCleanPath(a, b string) bool {
 // SaveSettings persists the update into config.toml, reloads this runtime's configuration and
 // applies what can be applied live. Keys that only take effect after a restart are reported in
 // RestartRequired instead of being silently ignored.
-func (rt *Runtime) SaveSettings(up appdto.SettingsUpdate) (appdto.SettingsApplyResult, error) {
+func (rt *Runtime) saveSettings(up appdto.SettingsUpdate) (appdto.SettingsApplyResult, error) {
 	res := appdto.SettingsApplyResult{ConfigPath: rt.configFilePath()}
 	path := res.ConfigPath
 	if up.RulesText != nil && len(*up.RulesText) > 64*1024 {

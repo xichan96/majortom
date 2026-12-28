@@ -229,18 +229,23 @@ func Main(opts Options) error {
 	}
 	applyFlagOverrides(&cfg, f)
 
+	reader := bufio.NewReader(opts.Stdin)
+	interactive := isTerminal(opts.Stdin)
+	// Whether the TUI will host this session (it can configure the LLM interactively).
+	useTUI := interactive && !f.plain && opts.InteractiveRunner != nil
 	if cfg.APIKey == "" {
 		if _, statErr := os.Stat(configPath); errors.Is(statErr, os.ErrNotExist) {
 			// 首次安装（还没有 config.toml）：引导用户先配置 LLM，再进入会话。
-			fmt.Fprintf(opts.Stderr, "%s\n", firstRunNotice(configPath))
+			fmt.Fprintf(opts.Stderr, "%s\n", firstRunNotice(configPath, useTUI))
 		} else if strings.Contains(cfg.BaseURL, "api.openai.com") || strings.Contains(cfg.BaseURL, "api.anthropic.com") {
 			fmt.Fprintln(opts.Stderr, "hint: no API key configured (set MAJORTOM_API_KEY or OPENAI_API_KEY / ANTHROPIC_API_KEY, or write it to config.toml)")
 		}
 	}
-
-	reader := bufio.NewReader(opts.Stdin)
-	interactive := isTerminal(opts.Stdin)
-	if interactive && !f.plain && opts.InteractiveRunner != nil {
+	if strings.TrimSpace(cfg.Model) == "" && !useTUI {
+		// 非 TUI 模式（一次性任务 / 纯文本 REPL）没有交互式配置向导，直接给出可执行的指引。
+		return fmt.Errorf("no model configured: %s", noModelHint(configPath))
+	}
+	if useTUI {
 		// About to enter the TUI: silence logging before assembling the runtime so logs do not break the terminal.
 		cortexlogger.SetGlobalLogger(cortexlogger.NewLoggerWithConfig(&cortexlogger.LoggerConfig{Silent: true}))
 	}
@@ -287,7 +292,7 @@ func Main(opts Options) error {
 	}
 
 	// Interactive mode: prefer the TUI on a TTY
-	if interactive && !f.plain && opts.InteractiveRunner != nil {
+	if useTUI {
 		return opts.InteractiveRunner(ctx, rt)
 	}
 
@@ -546,17 +551,27 @@ func cmdInit(configPath string, f flags, opts Options) error {
 		return err
 	}
 	fmt.Fprintf(opts.Stdout, "wrote the sample config: %s\ndata directory: %s\nskills directory: %s (one subdirectory per skill, containing SKILL.md)\nroles directory: %s (custom roles are <name>.md)\n\nNext steps:\n  1. edit %s and set provider / base_url / model / api_key (or use environment variables)\n  2. run majortom to enter interactive mode, or majortom \"check disk usage\"\n\n%s\n",
-		configPath, dataDir, skillsDir, rolesDir, configPath, firstRunNotice(configPath))
+		configPath, dataDir, skillsDir, rolesDir, configPath, firstRunNotice(configPath, false))
 	return nil
 }
 
 // firstRunNotice 是首次安装（尚未配置 LLM）时给用户的引导文案。
-func firstRunNotice(configPath string) string {
+// inTUI 为 true 时优先提示可直接在 TUI 里完成的交互式配置。
+func firstRunNotice(configPath string, inTUI bool) string {
+	if inTUI {
+		return fmt.Sprintf(`LLM 尚未配置：进入后会自动打开配置向导，按提示填写 provider / base_url / model / api_key 即可。
+  也可以随时输入 /setup 重新配置，或 /key /baseurl /model /provider 单项设置（都会写回 %s）。`, configPath)
+	}
 	return fmt.Sprintf(`LLM 尚未配置，请先完成以下任一步骤再开始使用：
   1. 编辑 %s，填写 provider / base_url / model / api_key
   2. 或设置环境变量：export MAJORTOM_API_KEY=...（可选 MAJORTOM_PROVIDER / MAJORTOM_BASE_URL / MAJORTOM_MODEL）
   3. 或运行 majortom init 生成示例配置，再按上面的方式填写
   4. 也可以在 majortom serve 的 Web 控制台「设置」里配置`, configPath)
+}
+
+// noModelHint 是缺少模型配置时的可执行提示。
+func noModelHint(configPath string) string {
+	return fmt.Sprintf("set model in %s, pass --model, set MAJORTOM_MODEL, or run majortom in a terminal and use /setup", configPath)
 }
 
 func dirName(path string) string {

@@ -396,8 +396,10 @@ func (rt *Runtime) baseContext() context.Context {
 }
 
 func (rt *Runtime) rebuildFactory() error {
-	if rt.Config.Model == "" {
-		return errors.New("no model configured (set it in config.toml, --model, or MAJORTOM_MODEL)")
+	if strings.TrimSpace(rt.Config.Model) == "" {
+		// No model yet (fresh install): the runtime stays usable so the TUI / web console can
+		// configure the LLM interactively. The factory is built lazily on the first turn.
+		return nil
 	}
 	f, err := rt.buildFactory()
 	if err != nil {
@@ -466,6 +468,10 @@ func (rt *Runtime) ensureSession() (*cortexsession.Session, error) {
 		rt.mu.Lock()
 		f = rt.factory
 		rt.mu.Unlock()
+		if f == nil {
+			// rebuildFactory is a no-op while no model is configured (fresh install).
+			return nil, errors.New("no model configured: run /setup in the TUI or set model in config.toml")
+		}
 	}
 	if sid == "" {
 		if rt.SessionLog != nil {

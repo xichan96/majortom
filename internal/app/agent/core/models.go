@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xichan96/majortom/internal/appdto"
 )
 
 // envEmpty reports whether all of these environment variables are empty (used to keep old and new names compatible).
@@ -333,6 +335,45 @@ func (rt *Runtime) SetProvider(provider, model string) error {
 	}
 	rt.applyModelMeta()
 	return nil
+}
+
+// SetAPIKey sets the model API key for the current provider and applies it to the next turn.
+func (rt *Runtime) SetAPIKey(key string) error {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return errors.New("api key must not be empty")
+	}
+	old := rt.Config.APIKey
+	rt.Config.APIKey = key
+	if rt.factoryReady() {
+		if err := rt.rebuildFactory(); err != nil {
+			rt.Config.APIKey = old
+			return err
+		}
+	}
+	return nil
+}
+
+// SetBaseURL sets the provider endpoint URL and applies it to the next turn.
+func (rt *Runtime) SetBaseURL(u string) error {
+	u = strings.TrimRight(strings.TrimSpace(u), "/")
+	if u == "" {
+		return errors.New("base URL must not be empty")
+	}
+	old := rt.Config.BaseURL
+	rt.Config.BaseURL = NormalizeProviderURL(rt.Config.Provider, u)
+	if rt.factoryReady() {
+		if err := rt.rebuildFactory(); err != nil {
+			rt.Config.BaseURL = old
+			return err
+		}
+	}
+	return nil
+}
+
+// SaveSettings persists the update into config.toml and reloads this runtime's configuration.
+func (rt *Runtime) SaveSettings(up appdto.SettingsUpdate) (appdto.SettingsApplyResult, error) {
+	return rt.saveSettings(up)
 }
 
 // SetReasoningEffort sets the reasoning effort (off/low/medium/high/xhigh).
