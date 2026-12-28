@@ -44,8 +44,8 @@ func (t *scheduleTaskTool) Schema() map[string]interface{} {
 				"enum":        []string{"script", "agent.task"},
 				"description": "script runs config.script; agent.task runs config.instruction as an agent turn",
 			},
-			"schedule":  str("cron expression, 5 fields: minute hour day month weekday (e.g. \"0 3 * * *\")"),
-			"enabled":   map[string]interface{}{"type": "boolean", "description": "whether the task is active (default true)"},
+			"schedule": str("cron expression, 5 fields: minute hour day month weekday (e.g. \"0 3 * * *\")"),
+			"enabled":  map[string]interface{}{"type": "boolean", "description": "whether the task is active (default true)"},
 			"timeout_seconds": map[string]interface{}{
 				"type":        "integer",
 				"description": "per-run timeout in seconds (default 300, max 3600)",

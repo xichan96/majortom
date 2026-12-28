@@ -174,11 +174,6 @@ func defaultBaseURLFor(provider string) string {
 	return "https://api.openai.com/v1"
 }
 
-// setupHint returns the one-line onboarding hint shown when no model is configured.
-func setupHint() string {
-	return "No LLM is configured yet. Run /setup (or /provider, /model, /key) to configure it here."
-}
-
 // persistLLMField writes one LLM setting to config.toml and reports the outcome in the chat.
 func (m *model) persistLLMField(key string, set func(*appdto.SettingsUpdate, string), value string) {
 	up := appdto.SettingsUpdate{}

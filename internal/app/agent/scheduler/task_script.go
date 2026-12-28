@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -89,7 +88,7 @@ func runScriptTask(ctx context.Context, task *Task) (Run, error) {
 	// Never inherit os.Environ(): API keys and other host secrets must not reach the script
 	// or its run record.
 	cmd.Env = minimalEnv(task.Config.Env)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcessGroup(cmd)
 	out := newHeadTailBuffer(MaxOutputBytes)
 	cmd.Stdout = out
 	cmd.Stderr = out
@@ -155,14 +154,6 @@ func writeScriptFile(workDir, script string) (string, error) {
 		return "", err
 	}
 	return name, nil
-}
-
-// killProcessGroup kills the whole process group started by the script.
-func killProcessGroup(cmd *exec.Cmd) {
-	if cmd == nil || cmd.Process == nil {
-		return
-	}
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 }
 
 // minimalEnv builds the script environment: PATH / HOME / TMPDIR / LANG plus task-defined vars.
