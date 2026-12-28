@@ -682,6 +682,10 @@ func (a *Agent) ClearHistory() {
 				err = store.SaveSession(rt.Store.Dir, data)
 				rt.observeStorage("session_clear", time.Since(start), 0, err != nil)
 			}
+			// The cortex session caches the compaction summary in memory, so a
+			// summary that was cleared on disk would be resurrected on the next
+			// turn unless the session object is rebuilt.
+			rt.closeActiveSession()
 		}
 	}
 	a.History = nil

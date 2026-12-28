@@ -164,10 +164,22 @@ func (rt *Runtime) ClearSummaryNow(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	if id := rt.ActiveSessionID(); id != "" {
+	id := rt.ActiveSessionID()
+	if id != "" {
 		ctx = store.WithSessionID(ctx, id)
 	}
-	return sess.ClearSummary(ctx) == nil
+	if err := sess.ClearSummary(ctx); err != nil {
+		return false
+	}
+	// The summary is cached in the cortex session object, so drop it and let the
+	// next turn rebuild from the (now cleared) session file.
+	rt.closeActiveSession()
+	if rt.Store != nil && id != "" {
+		if err := store.FlushSession(rt.Store.Dir, id); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // CompactNow triggers compaction on the Agent (kept for legacy callers).

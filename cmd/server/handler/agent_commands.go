@@ -31,6 +31,7 @@ var commandHandlers = map[string]commandFunc{
 	"permission": cmdPermission,
 	"reasoning":  cmdReasoning,
 	"compact":    cmdCompact,
+	"summary":    cmdSummary,
 	"theme":      cmdTheme,
 	"config":     cmdConfig,
 	"usage":      cmdUsage,
@@ -168,6 +169,27 @@ func cmdCompact(rt *agent.Runtime, rest string) string {
 		return "Compacted the conversation history (structured summary)."
 	}
 	return "History is too short or cannot be compacted."
+}
+
+// cmdSummary shows or drops the compaction summary. /summary clear is the
+// recovery path when a summary went wrong: it keeps the stored messages so the
+// session stays usable instead of being restarted from scratch.
+func cmdSummary(rt *agent.Runtime, rest string) string {
+	switch strings.ToLower(strings.TrimSpace(rest)) {
+	case "clear", "reset", "drop":
+		if rt.ClearSummaryNow(context.Background()) {
+			return "Compaction summary cleared (conversation history kept)."
+		}
+		return "Could not clear the compaction summary."
+	}
+	sum, ok := rt.SummaryNow(context.Background())
+	if !ok {
+		return "Could not read the compaction summary."
+	}
+	if strings.TrimSpace(sum) == "" {
+		return "(no compaction summary)"
+	}
+	return "Current compaction summary:\n" + sum
 }
 
 func cmdTheme(*agent.Runtime, string) string {

@@ -636,6 +636,25 @@ func (r *RoutingStore) SaveSummary(ctx context.Context, summary string) error {
 	if err == nil {
 		if id, ok := SessionFor(ctx); ok {
 			r.appendSummarySnapshot(id, summary)
+			// Persist immediately: a summary that only lives in the cache is lost on a
+			// crash, and the next start would inject a stale (possibly wrong) summary.
+			_ = FlushSession(r.root, id)
+		}
+	}
+	return err
+}
+
+// ClearSummary drops the compaction summary while keeping the stored messages.
+// Unlike SaveSummary("") it does not append a snapshot line, and it flushes the
+// session so the cleared state survives a restart.
+func (r *RoutingStore) ClearSummary(ctx context.Context) error {
+	if id := chatstore.SummarySessionFromContext(ctx); id != "" {
+		ctx = WithSessionID(ctx, id)
+	}
+	err := r.update(ctx, "session_clear_summary", func(d *SessionData) { d.Summary = "" })
+	if err == nil {
+		if id, ok := SessionFor(ctx); ok {
+			_ = FlushSession(r.root, id)
 		}
 	}
 	return err
@@ -668,10 +687,14 @@ func (r *RoutingStore) appendSummarySnapshot(id, summary string) {
 
 func (r *RoutingStore) Compress(context.Context) error { return nil }
 
+// Clear compacts the stored history the way Hybrid expects: the old messages are
+// dropped and the summary is persisted separately by SaveSummary. It must not
+// touch Summary — SaveSummary runs right after Clear and would otherwise race
+// with (and lose to) this reset, leaving the session with neither messages nor
+// summary.
 func (r *RoutingStore) Clear(ctx context.Context) error {
 	return r.update(ctx, "session_clear", func(d *SessionData) {
 		d.Messages = []Msg{}
-		d.Summary = ""
 	})
 }
 

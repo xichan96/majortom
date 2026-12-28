@@ -19,6 +19,7 @@ const COMMANDS: ComposerCommand[] = [
   { key: '/plan', label: '计划模式', hint: 'status/show/on/off/approve/cancel', insert: '/plan ' },
   { key: '/agents', label: '子代理', hint: 'list / cancel', insert: '/agents ' },
   { key: '/compact', label: '压缩上下文', hint: '[重点]', insert: '/compact ' },
+  { key: '/summary', label: '压缩摘要', hint: 'clear 丢弃当前摘要', insert: '/summary ' },
   { key: '/config', label: '当前配置', hint: 'key 脱敏', insert: '/config ' },
   { key: '/usage', label: '用量统计', hint: '累计 token', insert: '/usage ' },
   { key: '/notes', label: '经验列表', hint: '已沉淀经验', insert: '/notes ' },
