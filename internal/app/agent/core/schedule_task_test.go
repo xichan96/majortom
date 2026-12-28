@@ -26,6 +26,9 @@ func (f *fakeScheduler) CreateTask(task any) (any, error) {
 
 func (f *fakeScheduler) ListTasks() []any { return f.tasks }
 
+// Stop satisfies ScheduleManager; the fake has no cron entries to shut down.
+func (f *fakeScheduler) Stop() {}
+
 func newScheduleToolRuntime(t *testing.T, sched ScheduleManager) *Runtime {
 	t.Helper()
 	rt := &Runtime{Toolbox: &Toolbox{Scheduler: sched}}

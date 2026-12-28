@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/xichan96/majortom/internal/app/agent"
+	"github.com/xichan96/majortom/internal/app/agent/scheduler"
 	"github.com/xichan96/majortom/internal/config"
 )
 
@@ -47,5 +48,8 @@ func ProvideRuntime(p Params) (*agent.Runtime, error) {
 		Workspace:  p.Workspace,
 		Out:        p.Out,
 		Approver:   p.Approver,
+		// 定时任务引擎挂在运行时上，而不是 Web router 上：这样 serve 与本地 TUI/REPL
+		// 都能拿到 schedule_task 工具（docs/adr/0005-scheduler-host-wiring.md）。
+		SchedulerHook: scheduler.Attach,
 	})
 }

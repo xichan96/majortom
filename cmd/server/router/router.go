@@ -28,7 +28,6 @@ func New(rt *agent.Runtime) *gin.Engine {
 // RegisterAPIRouter registers all HTTP / WebSocket routes.
 func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 	h := handler.New(rt)
-	h.SetScheduler(newSchedulerEngine(rt))
 
 	r.GET("/healthz", handler.HealthAPI)
 

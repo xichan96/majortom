@@ -73,6 +73,7 @@ func NewSessionRuntime(parent *Runtime, sessionID string) (*Runtime, error) {
 		Policy:    rt.Policy,
 		Audit:     rt.Audit,
 		MCP:       rt.mcp,
+		Scheduler: parent.Toolbox.Scheduler,
 		Out:       out,
 	}
 	rt.Agent = &Agent{rt: rt, Out: out, usage: &usage.Tracker{}}

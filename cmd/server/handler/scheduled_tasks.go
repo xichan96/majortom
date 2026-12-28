@@ -15,12 +15,15 @@ type taskSummary struct {
 	LastRun *scheduler.Run `json:"last_run,omitempty"`
 }
 
-// schedulerEngine returns the handler's scheduler engine, or nil when it is not configured.
+// schedulerEngine returns the scheduler engine the runtime host attached, or nil when the
+// runtime has none (tests that build a bare runtime). The engine's lifecycle belongs to the
+// runtime (docs/adr/0005-scheduler-host-wiring.md), so the handler only borrows it.
 func (h *Handler) schedulerEngine() *scheduler.Engine {
-	if h == nil {
+	if h == nil || h.rt == nil {
 		return nil
 	}
-	return h.sched
+	eng, _ := h.rt.Scheduler().(*scheduler.Engine)
+	return eng
 }
 
 // noScheduler writes the 503 used when the engine was not started (tests, TUI hosts).

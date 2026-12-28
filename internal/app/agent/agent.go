@@ -43,6 +43,7 @@ type (
 	Questioner       = core.Questioner
 	Toolbox          = core.Toolbox
 	ModelInfo        = core.ModelInfo
+	ScheduleManager  = core.ScheduleManager
 	Store            = store.Store
 	Note             = store.Note
 	Skill            = skills.Skill

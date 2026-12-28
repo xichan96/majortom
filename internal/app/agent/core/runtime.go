@@ -50,6 +50,10 @@ type Options struct {
 	Workspace  string
 	Out        io.Writer
 	Approver   policy.Approver
+	// SchedulerHook, when set, builds and starts the scheduled-task engine over the new
+	// runtime. It is called before the cortex factory is built so the schedule_task tool is
+	// part of the session's tool list from the first turn. Nil means no scheduler (tests).
+	SchedulerHook func(rt *Runtime) ScheduleManager
 }
 
 // Runtime is the assembled majortom runtime (shared by the TUI / plain-text REPL / web service).
@@ -200,6 +204,11 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		rt.Toolbox.AuditSession = sl.ID()
 	}
 	rt.applyModelMeta()
+	if opts.SchedulerHook != nil {
+		if sched := opts.SchedulerHook(rt); sched != nil {
+			rt.Toolbox.Scheduler = sched
+		}
+	}
 	if err := rt.rebuildFactory(); err != nil {
 		rt.Close()
 		return nil, err
@@ -231,6 +240,9 @@ func (rt *Runtime) close() {
 	if rt.borrowed {
 		// Drop ourselves from the parent's list so closed session runtimes do not accumulate.
 		rt.detachChild()
+	}
+	if rt.Toolbox != nil && rt.Toolbox.Scheduler != nil {
+		rt.Toolbox.Scheduler.Stop()
 	}
 	if rt.telemetry != nil {
 		rt.telemetry.Close()
