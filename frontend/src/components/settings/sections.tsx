@@ -625,7 +625,6 @@ function UploadSkillModal({ ctx, onClose }: { ctx: SectionCtx; onClose: () => vo
 
 export function SkillsSection({ ctx }: { ctx: SectionCtx }) {
   const { snapshot, reload } = ctx
-  const { toast, onSnapshot } = ctx
   const [selected, setSelected] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [uploading, setUploading] = useState(false)
