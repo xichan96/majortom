@@ -35,6 +35,9 @@ func (rt *Runtime) knownToolNames() []string {
 	if rt != nil && rt.mcp != nil {
 		known = append(known, rt.mcp.ToolNames()...)
 	}
+	if rt != nil {
+		known = append(known, rt.extensionToolNames()...)
+	}
 	return known
 }
 
@@ -70,10 +73,21 @@ func (rt *Runtime) currentToolPolicy() *sessionfactory.SessionToolPolicy {
 	if rt.PlanMode() {
 		denied = append(denied, "Write", "Edit")
 	}
-	// Write/Edit always go through the approval pipeline (decided by the ApprovalBridge from the permission profile/mode).
+	if rt != nil && rt.extMgr != nil {
+		extTools := rt.extensionToolNames()
+		if rt.PlanMode() || rt.EffectivePermissionProfile() == "readonly" {
+			denied = append(denied, extTools...)
+		}
+	}
+	// Write/Edit and extension tools always go through the approval pipeline
+	// (decided by the ApprovalBridge from the permission profile/mode).
+	approvalRequired := []string{"Write", "Edit"}
+	if rt != nil {
+		approvalRequired = append(approvalRequired, rt.extensionToolNames()...)
+	}
 	return &sessionfactory.SessionToolPolicy{
 		Allowed:          allowed,
-		ApprovalRequired: []string{"Write", "Edit"},
+		ApprovalRequired: approvalRequired,
 		Denied:           dedupStrings(denied),
 	}
 }

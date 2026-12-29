@@ -10,6 +10,7 @@ const COMMANDS: ComposerCommand[] = [
   { key: '/help', label: '帮助', hint: '显示可用命令', insert: '/help ' },
   { key: '/init', label: '项目初始化', hint: '分析仓库并生成 .mjt/AGENTS.md', insert: '/init ' },
   { key: '/skills', label: '技能列表', hint: '列出可用技能', insert: '/skills ' },
+  { key: '/extensions', label: '扩展列表', hint: '列出已安装扩展与工具', insert: '/extensions ' },
   { key: '/roles', label: '角色列表', hint: '列出可用角色', insert: '/roles ' },
   { key: '/model', label: '切换模型', hint: '查看或切换模型', insert: '/model ' },
   { key: '/provider', label: '切换接口', hint: 'openai / anthropic', insert: '/provider ' },

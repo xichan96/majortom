@@ -84,9 +84,29 @@ type Config struct {
 	AuditLog             string            `toml:"audit_log,omitempty"`
 	Telemetry            string            `toml:"telemetry,omitempty"` // ""/"on" 默认开启；"off" 关闭
 	// Language 是界面语言：zh（默认）/ en。
-	Language string       `toml:"language,omitempty"`
-	Hooks    []HookConfig `toml:"hooks,omitempty"`
+	Language   string            `toml:"language,omitempty"`
+	Hooks      []HookConfig      `toml:"hooks,omitempty"`
+	Extensions []ExtensionConfig `toml:"extensions,omitempty"`
 }
+
+// ExtensionConfig configures one out-of-process agent extension.
+// Packages live in ~/.majortom/extensions/<name>/ or the project's
+// .mjt/extensions/<name>/ (trusted projects only), each with a
+// cortex-plugin.json manifest. Entries without path match a discovered package
+// by name to toggle or override it.
+type ExtensionConfig struct {
+	Name           string   `toml:"name" json:"name"`
+	Path           string   `toml:"path,omitempty" json:"path,omitempty"`
+	Enabled        *bool    `toml:"enabled,omitempty" json:"enabled,omitempty"`
+	Env            []string `toml:"env,omitempty" json:"env,omitempty"`
+	TimeoutSeconds int      `toml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	// ApproveTools explicitly pre-approves matching extension tools without a
+	// manual prompt (raw tool name, full ext__name__tool, or a trailing *).
+	ApproveTools []string `toml:"approve_tools,omitempty" json:"approve_tools,omitempty"`
+}
+
+// IsEnabled reports whether the entry is enabled (default true when omitted).
+func (e ExtensionConfig) IsEnabled() bool { return e.Enabled == nil || *e.Enabled }
 
 // MCPServerConfig 定义一个 MCP stdio 服务。
 type MCPServerConfig struct {
@@ -559,6 +579,12 @@ permission_classifier = true
 # command = "python3 ~/.majortom/hooks/guard.py"
 # timeout_seconds = 5
 # fail_closed = true
+# Extension example (cortex-plugin.json package under ~/.majortom/extensions/<name>/ or trusted .mjt/extensions/<name>/):
+# [[extensions]]
+# name = "builder"
+# enabled = true
+# timeout_seconds = 15
+# approve_tools = ["echo"]   # optional explicit auto-approval; default is manual confirmation
 `
 }
 

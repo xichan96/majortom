@@ -1,4 +1,4 @@
-Commands: /help /skills /roles /role <name> /mode [manual|auto] /permission [profile] /model [model] /provider [name] [model] /key [api_key] /baseurl [url] /reasoning [level] /config /usage /trace /notes /compact /summary [clear] /plan /agents /tasks /clear /resume /rules /init /trust /cd [dir] /theme /exit
+Commands: /help /skills /extensions /roles /role <name> /mode [manual|auto] /permission [profile] /model [model] /provider [name] [model] /key [api_key] /baseurl [url] /reasoning [level] /config /usage /trace /notes /compact /summary [clear] /plan /agents /tasks /clear /resume /rules /init /trust /cd [dir] /theme /exit
 Type @<role> <task> to switch roles; /<skill> <task> to invoke a skill.
 /init analyzes the current project and generates/updates the project rules (.mjt/AGENTS.md).
 /cd [dir] switches the working directory (no argument shows the current one; relative paths resolve against it).

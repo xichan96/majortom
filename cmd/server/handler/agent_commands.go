@@ -22,6 +22,7 @@ var commandHandlers = map[string]commandFunc{
 	"subagents":  cmdAgents,
 	"tasks":      cmdTasks,
 	"skills":     cmdSkills,
+	"extensions": cmdExtensions,
 	"roles":      cmdRoles,
 	"role":       cmdRole,
 	"mode":       cmdMode,
@@ -58,6 +59,8 @@ func handleCommand(rt *agent.Runtime, text string) (bool, string) {
 }
 
 func cmdHelp(*agent.Runtime, string) string { return helpText }
+
+func cmdExtensions(rt *agent.Runtime, _ string) string { return rt.ExtensionsSummary() }
 
 func cmdClear(rt *agent.Runtime, _ string) string {
 	rt.Agent.ClearHistory()

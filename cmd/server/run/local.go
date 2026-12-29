@@ -362,6 +362,8 @@ func Main(opts Options) error {
 			case "skills":
 				skills := rt.RefreshSkills()
 				fmt.Fprintln(opts.Stdout, agent.FormatSkillList(skills, rt.SkillDirs()))
+			case "extensions":
+				fmt.Fprintln(opts.Stdout, rt.ExtensionsSummary())
 			case "tools":
 				fmt.Fprintln(opts.Stdout, rt.ToolSummary())
 			case "policy":

@@ -67,6 +67,7 @@ func DefaultSuggestions() []Suggestion {
 		{Command: "/clear", Description: "Clear current conversation context"},
 		{Command: "/notes", Description: "List saved runbooks/notes"},
 		{Command: "/skills", Description: "List available skills"},
+		{Command: "/extensions", Description: "List installed extensions and their tools"},
 		{Command: "/exit", Description: "Exit"},
 	}
 }

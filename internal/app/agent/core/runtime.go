@@ -18,6 +18,7 @@ import (
 	sessionfactory "github.com/xichan96/cortex/session/factory"
 
 	"github.com/xichan96/majortom/internal/app/agent/adapters/audit"
+	extmgr "github.com/xichan96/majortom/internal/app/agent/adapters/extensions"
 	"github.com/xichan96/majortom/internal/app/agent/adapters/hooks"
 	"github.com/xichan96/majortom/internal/app/agent/adapters/instructions"
 	"github.com/xichan96/majortom/internal/app/agent/adapters/memory"
@@ -87,6 +88,7 @@ type Runtime struct {
 	hub           *subagentHub
 	memorySvc     *memory.Service
 	mcp           *tools.MCPManager
+	extMgr        *extmgr.Manager
 	telemetry     *telemetry.Recorder
 	// currentTurnID / currentTurnStartedAt / turnOrdinal are the active turn
 	// metadata owned by core (guarded by mu); they exist even with telemetry off.
@@ -206,6 +208,7 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		}
 		rt.Toolbox.MCP = rt.mcp
 	}
+	rt.initExtensions()
 	rt.bridge = rt.buildBridge()
 	rt.sessionRuntimes = map[string]*Runtime{}
 	rt.taskMgr = newBackgroundTaskManager(rt)
@@ -286,6 +289,9 @@ func (rt *Runtime) close() {
 	}
 	if rt.borrowed {
 		return
+	}
+	if rt.extMgr != nil {
+		rt.extMgr.Close()
 	}
 	if rt.Audit != nil {
 		rt.Audit.Close()
@@ -371,6 +377,9 @@ func (rt *Runtime) buildFactory() (sessionfactory.Factory, error) {
 		}),
 		sessionfactory.WithCommandPolicy(rt.bridge),
 		sessionfactory.WithUIBridge(rt.bridge),
+	}
+	if rt.extMgr != nil && rt.extMgr.Registry() != nil {
+		opts = append(opts, sessionfactory.WithExtensionRegistry(rt.extMgr.Registry()))
 	}
 	f, err := sessionfactory.New(dinoCfg, opts...)
 	if err != nil {

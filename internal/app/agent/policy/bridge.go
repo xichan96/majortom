@@ -33,6 +33,13 @@ type BridgeHost struct {
 	// It returns allow (auto-run), ask (fall back to manual confirmation) or
 	// deny (block). A nil callback keeps the legacy auto-approve behavior.
 	ClassifyAction func(ctx context.Context, req ActionClassifyRequest) (verdict, reason string, err error)
+	// GrantTool, when set, explicitly pre-approves an extension tool (from
+	// config.toml approve_tools). It is never consulted for builtin tools.
+	GrantTool func(toolName string) bool
+	// RestrictedTool marks tools that must keep a manual confirmation even in
+	// auto-approve contexts (extension tools: manifest permissions are untrusted
+	// and --yes must not blanket-approve them).
+	RestrictedTool func(toolName string) bool
 	Audit          func(tool, decision, detail string, isErr bool)
 	// ObservePolicy/ObserveApproval are optional: record policy decisions and manual approval wait time.
 	// callID is the tool call id when the bridge knows it (empty for command checks).
@@ -288,9 +295,19 @@ func (b *ApprovalBridge) authorizeTool(ctx context.Context, toolName string, pay
 	case "Write", "Edit":
 		return b.authorizeWrite(ctx, toolName, args, callID)
 	default:
-		// Other tools go through manual approval by default (fail-closed).
+		// Explicit config grants may pre-approve extension tools; everything
+		// else goes through manual approval by default (fail-closed).
+		if b.Host.GrantTool != nil && b.Host.GrantTool(toolName) {
+			detail := fmt.Sprintf("tool: %s\nargs: %s", toolName, util.ClipUTF8(string(payload), 1500))
+			b.audit(toolName, "allowed_by_grant", detail, false)
+			return true, nil
+		}
 		detail := fmt.Sprintf("tool: %s\nargs: %s", toolName, util.ClipUTF8(string(payload), 1500))
-		decided, allowed, err := b.ask(ctx, ApprovalRequest{Title: "run tool " + toolName, Device: "local", Detail: detail, AllowRemember: true}, callID)
+		req := ApprovalRequest{Title: "run tool " + toolName, Device: "local", Detail: detail, AllowRemember: true}
+		if b.Host.RestrictedTool != nil && b.Host.RestrictedTool(toolName) {
+			req.DefaultDeny = true
+		}
+		decided, allowed, err := b.ask(ctx, req, callID)
 		if err != nil {
 			b.audit(toolName, "error", detail, true)
 			return false, err

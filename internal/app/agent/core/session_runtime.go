@@ -51,6 +51,7 @@ func NewSessionRuntime(parent *Runtime, sessionID string) (*Runtime, error) {
 		routing:    parent.routing,
 		memorySvc:  parent.memorySvc,
 		mcp:        parent.mcp,
+		extMgr:     parent.extMgr,
 		baseCtx:    parent.baseCtx,
 		approver:   parent.approver,
 		borrowed:   true,
@@ -179,6 +180,12 @@ func (rt *Runtime) buildBridge() *policy.ApprovalBridge {
 					tr.AddHook(time.Since(start))
 				}
 				return hr.Block, hr.Allow, hr.Reason
+			},
+			GrantTool: func(toolName string) bool {
+				return rt.extMgr != nil && rt.extMgr.ToolGranted(toolName)
+			},
+			RestrictedTool: func(toolName string) bool {
+				return rt.extMgr != nil && rt.extMgr.IsExtensionTool(toolName)
 			},
 			ClassifyAction: func(ctx context.Context, req policy.ActionClassifyRequest) (string, string, error) {
 				// The permission classifier is an auto-mode safety gate, not a

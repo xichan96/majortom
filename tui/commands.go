@@ -23,7 +23,7 @@ func isLocalCommand(text string) bool {
 	}
 	switch strings.ToLower(name) {
 	case "exit", "quit", "help", "init", "clear", "attach", "image", "detach", "unattach",
-		"trace", "notes", "skills", "tools", "rules", "trust", "permission", "reasoning",
+		"trace", "notes", "skills", "extensions", "tools", "rules", "trust", "permission", "reasoning",
 		"compact", "summary", "policy", "mouse", "plan", "agents", "subagents", "tasks", "theme", "cd", "cwd",
 		"mode", "roles", "role", "config", "usage", "copy", "resume", "model", "provider", "setup", "key", "baseurl":
 		return true
@@ -40,6 +40,7 @@ func (m *model) handleLocalCommand(text string) (bool, tea.Cmd) { //nolint:gocog
 		m.messages = append(m.messages, chatMessage{Role: "system", Content: strings.TrimSpace(`Commands:
   /help                    Show help
   /skills                  List available skills (invoke via /<skill> <task>)
+  /extensions              List installed extensions and their tools
   /skill <name> <task>     Invoke a skill
   /model [name]            View or switch model (also /model <provider> <model>)
   /provider [name] [model] View or switch provider (openai / anthropic)
@@ -153,6 +154,9 @@ Keys:
 		}
 		msg := agent.FormatSkillList(m.rt.Skills, m.rt.SkillDirs()) + "\n\nUse /<skill> <task> or /skill <name> <task> to invoke."
 		m.messages = append(m.messages, chatMessage{Role: "system", Content: msg})
+		return true, nil
+	case "extensions":
+		m.messages = append(m.messages, chatMessage{Role: "system", Content: m.rt.ExtensionsSummary()})
 		return true, nil
 	case "tools":
 		m.messages = append(m.messages, chatMessage{Role: "system", Content: "Available tools:\n" + m.rt.ToolSummary()})
