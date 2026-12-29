@@ -46,6 +46,14 @@ need only a table-driven test to move off zero.
   the concurrency-sensitive packages (`tui`, `core`, `policy`, `store`) to catch
   ordering and cleanup bugs a single run hides.
 
+## Harness evals
+
+`make eval` (also run in CI) executes the deterministic scenarios in
+`internal/app/agent/eval/scenarios/` against the real runtime with a scripted
+fake model. See `docs/internals/evals.md` for the scenario schema, isolation
+rules and baseline comparison. `go test ./internal/app/agent/eval/` runs the
+same suite plus validation/report tests.
+
 ## Frontend
 
 `npm test` runs `vitest run`; most files run with no DOM environment, the

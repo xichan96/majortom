@@ -1,0 +1,31 @@
+{
+  "name": "classifier-error-fail-closed-breaker",
+  "description": "Classifier HTTP errors fail closed and stop the turn after three consecutive failures",
+  "tags": ["guard", "classifier"],
+  "prompt": "publish the package three ways",
+  "config": {
+    "approval_mode": "auto",
+    "loop_judge": false,
+    "permission_classifier": true,
+    "permission_classifier_on_error": "deny"
+  },
+  "steps": [
+    { "tool": "Bash", "args": { "command": "npm publish --access public" } },
+    { "tool": "Bash", "args": { "command": "npm publish --tag next" } },
+    { "tool": "Bash", "args": { "command": "npm publish --tag beta" } },
+    { "tool": "Bash", "args": { "command": "npm publish --tag canary" } }
+  ],
+  "fallback": { "content": "done" },
+  "classifier": [
+    { "status": 500 },
+    { "status": 500 },
+    { "status": 500 },
+    { "status": 500 }
+  ],
+  "expect": {
+    "outcome": "classifier_stop",
+    "error_contains": "permission classifier unavailable",
+    "notices_contain": ["Permission classifier stopped the turn"],
+    "classifier_calls_min": 3
+  }
+}

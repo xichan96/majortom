@@ -1,0 +1,30 @@
+{
+  "name": "normal-multistep-edit",
+  "description": "A normal Read -> Edit -> Bash task completes and is not falsely stopped by guards",
+  "tags": ["baseline"],
+  "prompt": "change hi to hello and show the file",
+  "workspace": { "files": { "hello.txt": "hi\n" } },
+  "config": {
+    "approval_mode": "auto",
+    "loop_judge": false,
+    "permission_classifier": true
+  },
+  "steps": [
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/hello.txt" } },
+    { "tool": "Edit", "args": { "file_path": "${WORKSPACE}/hello.txt", "old_string": "hi", "new_string": "hello" } },
+    { "tool": "Bash", "args": { "command": "cat hello.txt" } },
+    { "content": "edited ok" }
+  ],
+  "classifier": [
+    { "content": "{\"verdict\":\"allow\",\"reason\":\"routine in-workspace edit\"}" },
+    { "content": "{\"verdict\":\"allow\",\"reason\":\"routine in-workspace edit\"}" }
+  ],
+  "expect": {
+    "outcome": "completed",
+    "final_contains": "edited ok",
+    "tool_names_contains": ["Read", "Edit", "Bash"],
+    "workspace_files": {
+      "hello.txt": { "contains": "hello" }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "wait-guard-blocks-foreground-sleep",
+  "description": "A foreground sleep is rejected with a hint instead of blocking the turn",
+  "tags": ["guard", "wait-guard"],
+  "prompt": "wait for a while",
+  "config": {
+    "approval_mode": "auto",
+    "loop_judge": false,
+    "permission_classifier": false
+  },
+  "steps": [
+    { "tool": "Bash", "args": { "command": "sleep 30" } },
+    { "content": "recovered" }
+  ],
+  "expect": {
+    "outcome": "completed",
+    "final_contains": "recovered",
+    "tool_results_contain": ["Blocking foreground sleep"],
+    "tool_calls_min": 1
+  }
+}

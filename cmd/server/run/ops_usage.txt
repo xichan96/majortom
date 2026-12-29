@@ -6,6 +6,8 @@ Usage:
   majortom config                           show the effective config (key masked)
   majortom notes [kind]                     list locally stored operational notes
   majortom trace [--turns N] [--session ID] show the tool-chain profile (latest 5 turns by default)
+  majortom eval [--dir DIR] [--name X] [--tag X] [--live] [--json] [--report FILE] [--baseline FILE]
+                                            run harness eval scenarios (deterministic by default; --live uses the configured model)
   majortom serve [--listen :8787]           start the web service
   majortom tui [--server URL] [--session ID] start the remote TUI client
 
@@ -35,6 +37,7 @@ Interactive commands (both TUI and --plain):
   /roles                  list available roles
   /role [role]            show or switch the current role
   /skills                 list available skills (/<skill> <task> to invoke, or /skill <name> <task>)
+  /extensions             list installed extensions and their tools
   /model [model]          show or switch the current model (also /model <provider> <model>)
   /provider [name] [model] show or switch the API provider (openai / anthropic)
   /tools                  list available tools

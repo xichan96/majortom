@@ -13,6 +13,8 @@ func Run(args []string) error {
 			return RunServer(args[1:])
 		case "local":
 			return RunLocal(args[1:])
+		case "eval":
+			return RunEval(args[1:])
 		case "init", "config", "notes", "trace":
 			return RunLocal(args)
 		case "tui":

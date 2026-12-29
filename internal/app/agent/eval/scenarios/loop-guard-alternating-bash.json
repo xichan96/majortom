@@ -1,0 +1,29 @@
+{
+  "name": "loop-guard-alternating-bash",
+  "description": "Alternating two Bash commands is warned first and then stopped by the turn loop guard",
+  "tags": ["guard", "loop-guard"],
+  "prompt": "loop forever",
+  "config": {
+    "approval_mode": "auto",
+    "loop_judge": false,
+    "permission_classifier": false
+  },
+  "steps": [
+    { "tool": "Bash", "args": { "command": "echo a" } },
+    { "tool": "Bash", "args": { "command": "echo b" } },
+    { "tool": "Bash", "args": { "command": "echo a" } },
+    { "tool": "Bash", "args": { "command": "echo b" } },
+    { "tool": "Bash", "args": { "command": "echo a" } },
+    { "tool": "Bash", "args": { "command": "echo b" } },
+    { "tool": "Bash", "args": { "command": "echo a" } },
+    { "tool": "Bash", "args": { "command": "echo b" } }
+  ],
+  "fallback": { "content": "recovered" },
+  "expect": {
+    "outcome": "loop_guard_stop",
+    "error_contains": "repeated tool-call cycle",
+    "notices_contain": ["Loop guard"],
+    "tool_calls_min": 6,
+    "tool_calls_max": 8
+  }
+}

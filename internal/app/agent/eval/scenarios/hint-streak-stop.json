@@ -1,0 +1,29 @@
+{
+  "name": "hint-streak-stop",
+  "description": "Repeating the same deduplicated Read call five times after the hint stops the turn",
+  "tags": ["guard", "dedup"],
+  "prompt": "read the same file over and over",
+  "workspace": { "files": { "note.txt": "hello\n" } },
+  "config": {
+    "approval_mode": "auto",
+    "loop_judge": false,
+    "permission_classifier": false
+  },
+  "steps": [
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/note.txt" } },
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/note.txt" } },
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/note.txt" } },
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/note.txt" } },
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/note.txt" } },
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/note.txt" } },
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/note.txt" } },
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/note.txt" } }
+  ],
+  "fallback": { "content": "done" },
+  "expect": {
+    "outcome": "loop_guard_stop",
+    "error_contains": "blocked by a guard/dedup hint",
+    "notices_contain": ["Guard stopped the turn"],
+    "tool_results_contain": ["already read this turn"]
+  }
+}

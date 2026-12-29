@@ -1,0 +1,24 @@
+{
+  "name": "max-steps-stop",
+  "description": "max_steps caps the turn and reports the structured max_steps_stop outcome",
+  "tags": ["guard", "budget"],
+  "prompt": "keep going",
+  "config": {
+    "max_steps": 2,
+    "approval_mode": "auto",
+    "loop_judge": false,
+    "permission_classifier": false
+  },
+  "steps": [
+    { "tool": "Bash", "args": { "command": "echo step-1" } },
+    { "tool": "Bash", "args": { "command": "echo step-2" } },
+    { "tool": "Bash", "args": { "command": "echo step-3" } },
+    { "tool": "Bash", "args": { "command": "echo step-4" } }
+  ],
+  "fallback": { "content": "done" },
+  "expect": {
+    "outcome": "max_steps_stop",
+    "error_contains": "max steps reached",
+    "tool_calls_max": 3
+  }
+}

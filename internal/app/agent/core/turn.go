@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"sync"
@@ -104,4 +105,51 @@ func (rt *Runtime) endTurn(turnID string) {
 		rt.currentTurnID = ""
 		rt.currentTurnStartedAt = time.Time{}
 	}
+}
+
+// TurnOutcome classifies how a turn ended. Guards set it directly; cortex
+// stop causes are mapped onto the same enum so hosts and evals do not depend
+// on error message wording.
+type TurnOutcome string
+
+const (
+	TurnOutcomeCompleted     TurnOutcome = "completed"
+	TurnOutcomeLoopGuard     TurnOutcome = "loop_guard_stop"
+	TurnOutcomeProgressJudge TurnOutcome = "progress_judge_stop"
+	TurnOutcomeClassifier    TurnOutcome = "classifier_stop"
+	TurnOutcomeMaxSteps      TurnOutcome = "max_steps_stop"
+	TurnOutcomeContextWindow TurnOutcome = "context_stop"
+	TurnOutcomeCancelled     TurnOutcome = "cancelled"
+	TurnOutcomeError         TurnOutcome = "error"
+)
+
+// TurnResult is the structured result of the last turn of an Agent.
+type TurnResult struct {
+	Outcome TurnOutcome
+	Reason  string
+}
+
+// classifyTurnOutcome maps a finished turn's error, guard state and cortex
+// stop cause onto the structured outcome enum.
+func classifyTurnOutcome(err error, ctx context.Context, dedup *toolDedupState, stopCause string) TurnOutcome {
+	if err == nil {
+		return TurnOutcomeCompleted
+	}
+	if dedup != nil {
+		if o := dedup.turnStopOutcome(); o != "" {
+			return o
+		}
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return TurnOutcomeCancelled
+	}
+	switch stopCause {
+	case "max_iterations":
+		return TurnOutcomeMaxSteps
+	case "context_window":
+		return TurnOutcomeContextWindow
+	case "doom_loop":
+		return TurnOutcomeLoopGuard
+	}
+	return TurnOutcomeError
 }

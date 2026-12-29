@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xichan96/cortex/agent/question"
@@ -40,6 +41,28 @@ type Agent struct {
 	OutputPrice   float64
 
 	usage *usage.Tracker
+
+	resultMu   sync.Mutex
+	lastResult TurnResult
+}
+
+// LastTurnResult returns the structured outcome of the most recent turn.
+func (a *Agent) LastTurnResult() TurnResult {
+	if a == nil {
+		return TurnResult{}
+	}
+	a.resultMu.Lock()
+	defer a.resultMu.Unlock()
+	return a.lastResult
+}
+
+func (a *Agent) setLastTurnResult(res TurnResult) {
+	if a == nil {
+		return
+	}
+	a.resultMu.Lock()
+	a.lastResult = res
+	a.resultMu.Unlock()
 }
 
 func (a *Agent) emit(ev Event) {
@@ -124,6 +147,22 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 		return errors.New("agent runtime not initialized")
 	}
 	rt := a.rt
+	var dedup *toolDedupState
+	st := &turnState{
+		askedQuestions:   map[string]bool{},
+		seenToolCalls:    map[string]bool{},
+		pendingSummaries: map[string]string{},
+	}
+	defer func() {
+		reason := ""
+		if retErr != nil {
+			reason = retErr.Error()
+		}
+		a.setLastTurnResult(TurnResult{
+			Outcome: classifyTurnOutcome(retErr, ctx, dedup, st.stopCause),
+			Reason:  reason,
+		})
+	}()
 	preSessionID := rt.ActiveSessionID()
 	var pendingInbox []inboxEntry
 	if rt.taskMgr != nil && strings.TrimSpace(preSessionID) != "" {
@@ -172,7 +211,7 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 		defer hub.TurnFinished(sessionID, turnID)
 	}
 
-	dedup := newToolDedupState(rt.workspaceDir(), sessionID)
+	dedup = newToolDedupState(rt.workspaceDir(), sessionID)
 	dedup.setTurnGoal(input)
 	dedup.setLoopGuardLimits(rt.Config.LoopGuardRepeats, rt.Config.LoopGuardPeriod)
 	rt.toolDedup.Store(dedup)
@@ -219,11 +258,6 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 	}
 
 	assistantEmitted := 0
-	st := &turnState{
-		askedQuestions:   map[string]bool{},
-		seenToolCalls:    map[string]bool{},
-		pendingSummaries: map[string]string{},
-	}
 	var cancelTimer *time.Timer
 	ctxDone := ctx.Done()
 
@@ -313,6 +347,9 @@ type turnState struct {
 	sawThinking bool
 	// toolCalls counts the deduplicated tool calls triggered this turn.
 	toolCalls int
+	// stopCause is the cortex Done stop cause of the turn (max_iterations,
+	// context_window, ...), used to classify the structured turn outcome.
+	stopCause string
 	// completionTokens records the output token count from the last TokenUsage event of the turn
 	// (including reasoning tokens), used to detect whether the reply was cut off at the output limit.
 	completionTokens int
@@ -492,6 +529,7 @@ func (a *Agent) handleEvent(ctx context.Context, rt *Runtime, sess *cortexsessio
 		if tr := rt.currentTurn(); tr != nil {
 			tr.EndLLM(time.Now(), "ok")
 		}
+		st.stopCause = ev.StopCause
 		switch ev.StopCause {
 		case "doom_loop":
 			st.runErr = errors.New("Turn stopped: a repeated tool call was detected (loop guard). Adjust the approach or split the task and retry.")

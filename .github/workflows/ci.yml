@@ -69,6 +69,10 @@ jobs:
           total="$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')"
           echo "total coverage: ${total}%"
           awk -v c="$total" 'BEGIN { if (c + 0 < 44) { printf "::error::coverage %.1f%% is below the 44%% gate\n", c; exit 1 } }'
+      # Deterministic harness evals run against the real Runtime with a
+      # scripted fake model (no API key or network; isolated temp HOME).
+      - name: Eval (deterministic harness scenarios)
+        run: go run ./cmd/server eval --report eval-report.json
 
   lint:
     name: Lint

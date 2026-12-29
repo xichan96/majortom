@@ -5,7 +5,7 @@ NPM ?= npm
 # the coverage math so the percentage reflects majortom's own code.
 PKGS = $(shell $(GO) list ./... | grep -v '/internal/pkg/charmbracelet')
 
-.PHONY: all build fmt vet tidy test race cover layers sizes lint strict-lint frontend clean
+.PHONY: all build fmt vet tidy test race cover layers sizes lint strict-lint frontend eval clean
 
 all: fmt vet build test
 
@@ -53,6 +53,10 @@ strict-lint:
 # Rebuild the embedded web console (frontend/dist is committed).
 frontend:
 	cd frontend && $(NPM) ci && $(NPM) run build
+
+# Deterministic harness evals (scripted fake model, temp HOME, no API key).
+eval:
+	$(GO) run ./cmd/server eval
 
 clean:
 	rm -f coverage.out

@@ -1,0 +1,11 @@
+{
+  "name": "live-reply-pong",
+  "description": "Live smoke check: the configured model replies with PONG",
+  "tags": ["live"],
+  "live_only": true,
+  "prompt": "Reply with the single word PONG and nothing else.",
+  "expect": {
+    "outcome": "completed",
+    "final_contains": "PONG"
+  }
+}

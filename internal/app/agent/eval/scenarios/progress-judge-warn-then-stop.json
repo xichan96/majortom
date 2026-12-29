@@ -1,0 +1,51 @@
+{
+  "name": "progress-judge-warn-then-stop",
+  "description": "The LLM progress judge warns first and stops the turn on the second stop verdict",
+  "tags": ["guard", "progress-judge"],
+  "prompt": "do many distinct shell calls",
+  "config": {
+    "approval_mode": "auto",
+    "loop_judge": true,
+    "permission_classifier": false
+  },
+  "steps": [
+    { "tool": "Bash", "args": { "command": "echo step-1" } },
+    { "tool": "Bash", "args": { "command": "echo step-2" } },
+    { "tool": "Bash", "args": { "command": "echo step-3" } },
+    { "tool": "Bash", "args": { "command": "echo step-4" } },
+    { "tool": "Bash", "args": { "command": "echo step-5" } },
+    { "tool": "Bash", "args": { "command": "echo step-6" } },
+    { "tool": "Bash", "args": { "command": "echo step-7" } },
+    { "tool": "Bash", "args": { "command": "echo step-8" } },
+    { "tool": "Bash", "args": { "command": "echo step-9" } },
+    { "tool": "Bash", "args": { "command": "echo step-10" } },
+    { "tool": "Bash", "args": { "command": "echo step-11" } },
+    { "tool": "Bash", "args": { "command": "echo step-12" } },
+    { "tool": "Bash", "args": { "command": "echo step-13" } },
+    { "tool": "Bash", "args": { "command": "echo step-14" } },
+    { "tool": "Bash", "args": { "command": "echo step-15" } },
+    { "tool": "Bash", "args": { "command": "echo step-16" } },
+    { "tool": "Bash", "args": { "command": "echo step-17" } },
+    { "tool": "Bash", "args": { "command": "echo step-18" } },
+    { "tool": "Bash", "args": { "command": "echo step-19" } },
+    { "tool": "Bash", "args": { "command": "echo step-20" } },
+    { "tool": "Bash", "args": { "command": "echo step-21" } },
+    { "tool": "Bash", "args": { "command": "echo step-22" } },
+    { "tool": "Bash", "args": { "command": "echo step-23" } },
+    { "tool": "Bash", "args": { "command": "echo step-24" } }
+  ],
+  "fallback": { "content": "unexpected" },
+  "judge": [
+    { "content": "{\"verdict\":\"stop\",\"reason\":\"repeating without progress\"}" },
+    { "content": "{\"verdict\":\"stop\",\"reason\":\"still repeating without progress\"}" },
+    { "content": "{\"verdict\":\"stop\",\"reason\":\"still repeating without progress\"}" }
+  ],
+  "expect": {
+    "outcome": "progress_judge_stop",
+    "error_contains": "Progress monitor stopped the turn",
+    "notices_contain": ["Progress monitor"],
+    "judge_calls_min": 2,
+    "tool_calls_min": 12,
+    "tool_calls_max": 20
+  }
+}

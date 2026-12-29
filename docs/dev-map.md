@@ -14,6 +14,8 @@ mirror is `.github/CODEOWNERS`.
 | Host management (file browser) | `internal/app/files/` | @xichan96 | 待指定 |
 | Skill package install (upload) | `internal/app/skills/` | @xichan96 | 待指定 |
 | Telemetry / tracing | `internal/app/agent/telemetry/` | @xichan96 | 待指定 |
+| Harness evals | `internal/app/agent/eval/`, `cmd/server/run/eval.go` | @xichan96 | 待指定 |
+| Extensions | `internal/app/agent/adapters/extensions/`, `core/extensions.go`, `policy/bridge.go` (grants) | @xichan96 | 待指定 |
 | Scheduled tasks | `internal/app/agent/scheduler/` | @xichan96 | 待指定 |
 | Background tasks | `internal/app/agent/core/background_*.go`, `isolated_turn.go`, `runtime_inbox.go`, `cmd/server/handler/background_tasks.go`, `tui/commands.go` (`/tasks`) | @xichan96 | 待指定 |
 | Prompt, roles, tools | `internal/app/agent/{prompt,role,tools,usage}/` | @xichan96 | 待指定 |
@@ -57,6 +59,8 @@ too), and per-module repo cruft
 | a scheduled-task field or task type | `internal/app/agent/scheduler/{types,runner,registry}.go` (the `Task`/`Run` JSON contract), `frontend/src/scheduler/types.ts` (same contract on the TS side), the panel `frontend/src/scheduler/ScheduledTasksPanel.tsx`, and the routes in `cmd/server/router/router.go` |
 | a scheduled-task host change (engine lifecycle, `schedule_task` injection) | `internal/app/agent/scheduler/attach.go` (the `Attach` hook), `internal/app/agent/core/runtime.go` (`Options.SchedulerHook`, `Close` → `Stop`), `internal/di/provider.go`, and ADR 0005 |
 | a WS message type | `cmd/server/handler/agent_ws.go`, `frontend/src/types.ts`, the handler in `frontend/src/App.tsx`, and `tui/remote.go` |
+| an extension surface | `adapters/extensions/` (discovery/host/registry), `core/extensions.go` (tool policy + `/extensions` summary), `cmd/server/handler/agent_commands.go` + `tui/commands.go` + `cmd/server/run/local.go` + `frontend/src/components/Composer.tsx`, and `docs/internals/extensions.md` |
+| an eval scenario | a JSON file under `internal/app/agent/eval/scenarios/`, `docs/internals/evals.md`; keep `docs/adr/0007-eval-harness.md` constraints (whitelisted config, workspace-relative paths) |
 | a trace / Inspector message (`trace`, `turn_started`, `trace_subscribed`) | `frontend/src/inspector/types.ts`, `frontend/src/inspector/useInspector.ts`, the handler in `frontend/src/App.tsx`, and the contract in `docs/internals/inspector.md` §4.3 |
 | the `event` payload (`tool_call` args, …) | `internal/app/agent/core/types.go` (`Event`), `cmd/server/handler/agent_ws.go`, `frontend/src/types.ts`, `tui/remote.go` |
 | a config key | `internal/app/agent/config*.go`, the sample in `majortom init` (`cmd/server/run/local.go` usage text), `README.md` |

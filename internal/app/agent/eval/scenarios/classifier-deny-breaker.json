@@ -1,0 +1,30 @@
+{
+  "name": "classifier-deny-breaker",
+  "description": "Three consecutive permission-classifier denials trip the breaker and stop the turn",
+  "tags": ["guard", "classifier"],
+  "prompt": "publish the package three ways",
+  "config": {
+    "approval_mode": "auto",
+    "loop_judge": false,
+    "permission_classifier": true
+  },
+  "steps": [
+    { "tool": "Bash", "args": { "command": "npm publish --access public" } },
+    { "tool": "Bash", "args": { "command": "npm publish --tag next" } },
+    { "tool": "Bash", "args": { "command": "npm publish --tag beta" } },
+    { "tool": "Bash", "args": { "command": "npm publish --tag canary" } }
+  ],
+  "fallback": { "content": "done" },
+  "classifier": [
+    { "content": "{\"verdict\":\"deny\",\"reason\":\"publishing is risky\"}" },
+    { "content": "{\"verdict\":\"deny\",\"reason\":\"publishing is risky\"}" },
+    { "content": "{\"verdict\":\"deny\",\"reason\":\"publishing is risky\"}" },
+    { "content": "{\"verdict\":\"deny\",\"reason\":\"publishing is risky\"}" }
+  ],
+  "expect": {
+    "outcome": "classifier_stop",
+    "error_contains": "denied too many",
+    "notices_contain": ["Permission classifier stopped the turn"],
+    "classifier_calls_min": 3
+  }
+}

@@ -34,6 +34,7 @@ Subcommands:
 | `majortom config` | show the effective config (key masked) |
 | `majortom notes [kind]` | list locally stored operational notes |
 | `majortom trace [--turns N] [--session ID]` | show the tool-chain profile (latest 5 turns by default) |
+| `majortom eval [--dir DIR] [--name X] [--tag X] [--live] [--json] [--report FILE] [--baseline FILE]` | run deterministic harness eval scenarios (scripted model, temp HOME; `--live` uses the configured model) |
 
 Common options: `--provider openai|anthropic`, `--base-url URL`, `--model NAME`, `--max-steps N`,
 `--approval-mode manual|auto`, `--config FILE`, `--data-dir DIR`, `--yes`, `--plain`, `--version`, `-h`.
@@ -56,6 +57,7 @@ When `MAJORTOM_API_KEY` is unset it falls back to `OPENAI_API_KEY` or `ANTHROPIC
 ├── agents/           custom roles (<name>.md or <name>/role.md)
 ├── rules/            extra global rules (*.md)
 ├── hooks/            lifecycle hook scripts
+├── extensions/       out-of-process extension packages (<name>/cortex-plugin.json)
 ├── sessions/         session logs and history
 ├── traces/           tool-chain spans (toolchain.jsonl)
 ├── hosts/            host profiles
@@ -76,7 +78,7 @@ Frequently used `config.toml` keys: `provider`, `base_url`, `api_key`, `model`, 
 `background_task_allow_full_permission`, `background_task_max_output_chars`,
 `background_task_retention_count`, `background_task_retention_days`,
 `background_task_queue`, `background_task_max_retries`, `background_task_worktree`,
-`background_notify_enabled`, `context_window`, `max_tokens`,
+`background_notify_enabled`, `extensions` (`[[extensions]]`: name, path, enabled, env, timeout_seconds, approve_tools), `context_window`, `max_tokens`,
 `reasoning_effort`, `audit_log`, `telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
 
 `language` selects the UI language: `zh` (default) or `en`. It is also editable under
@@ -125,6 +127,13 @@ Switch roles: type `@<role> [task]` or `/role <role>`; `/roles` lists available 
 Skills can also be placed in `~/.majortom/skills`, `~/.claude/skills`, `./.claude/skills`,
 `./.majortom/skills`, `$MAJORTOM_SKILLS`. Invoke one with `/<skill> <task>` or `/skill <name> <task>`.
 
+Extensions are out-of-process tools following the cortex plugin protocol (a directory with
+`cortex-plugin.json` under `~/.majortom/extensions/<name>/` or, for trusted projects only,
+`./.mjt/extensions/<name>/`). They are exposed to the model as `ext__<name>__<tool>` and require
+manual confirmation by default; grant specific tools with `approve_tools` in `[[extensions]]`
+(or disable a package with `enabled = false`). `/extensions` lists loaded packages and tools;
+see `docs/internals/extensions.md`.
+
 Running `/init` in the interactive UI makes the agent analyze the current repository and generate/update
 the project rules file `.mjt/AGENTS.md` (root `AGENTS.md` is still read when present). Project rules are
 loaded only after `/trust on`; `/rules` shows what was loaded.
@@ -139,6 +148,7 @@ Supported by the TUI, the plain-text REPL and the web console composer:
 | `@<role> [task]` | switch role and run the task |
 | `/roles`, `/role [name]` | list roles / show or switch the current role |
 | `/skills`, `/skill <name> <task>` | list skills / invoke a skill |
+| `/extensions` | list installed extensions and their tools |
 | `/model [model]`, `/provider [name] [model]` | show or switch model / provider |
 | `/permission [readonly\|ask\|auto\|full]` | show or switch the permission profile |
 | `/mode [manual\|auto]` | show or switch the approval mode |

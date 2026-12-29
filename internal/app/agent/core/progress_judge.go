@@ -243,7 +243,7 @@ func (d *toolDedupState) finishJudge(verdict, reason string) (action, message st
 			reason = "the recent tool calls appear stuck in an unproductive loop"
 		}
 		msg := "Progress monitor stopped the turn: " + reason
-		d.setTurnStop(msg)
+		d.setTurnStopOutcome(TurnOutcomeProgressJudge, msg)
 		return "stop", msg
 	default:
 		d.judgeWarned = false

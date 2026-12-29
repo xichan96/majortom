@@ -1,0 +1,27 @@
+{
+  "name": "read-glob-dedup",
+  "description": "Repeated Read and covered Glob calls return dedup hints instead of re-reading",
+  "tags": ["guard", "dedup"],
+  "prompt": "inspect files",
+  "workspace": {
+    "files": { "a/one.txt": "one\n", "a/two.txt": "two\n" }
+  },
+  "config": {
+    "approval_mode": "auto",
+    "loop_judge": false,
+    "permission_classifier": false
+  },
+  "steps": [
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/a/one.txt" } },
+    { "tool": "Read", "args": { "file_path": "${WORKSPACE}/a/one.txt" } },
+    { "tool": "Glob", "args": { "pattern": "a/one.txt", "path": "${WORKSPACE}" } },
+    { "tool": "Glob", "args": { "pattern": "a/**/*", "path": "${WORKSPACE}" } },
+    { "content": "done" }
+  ],
+  "expect": {
+    "outcome": "completed",
+    "final_contains": "done",
+    "tool_results_contain": ["already read this turn", "glob merged"],
+    "tool_calls_min": 3
+  }
+}

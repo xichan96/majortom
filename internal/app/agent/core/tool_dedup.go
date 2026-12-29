@@ -70,6 +70,7 @@ type toolDedupState struct {
 	hintStreak  int
 	hintWarned  bool
 	stopReason  string
+	stopOutcome TurnOutcome
 
 	// Permission classifier circuit breaker state (per turn). The classifier
 	// is consulted only in auto mode / the auto profile; too many denials or
@@ -173,6 +174,7 @@ func (d *toolDedupState) checkLoop(name string, args map[string]any) (warn strin
 		msg := fmt.Sprintf("repeated tool-call cycle detected (%d-call sequence repeated %d times in a row) after a warning; stopping the turn to avoid an infinite loop. Change the approach or split the task and retry", period, repeats)
 		if d.stopReason == "" {
 			d.stopReason = msg
+			d.stopOutcome = TurnOutcomeLoopGuard
 		}
 		return "", fmt.Errorf("%s", msg)
 	}
@@ -222,6 +224,7 @@ func (d *toolDedupState) recordHintCall(name string, args map[string]any) (warn 
 		msg := fmt.Sprintf("the same tool call was blocked by a guard/dedup hint %d times in a row (%s); stopping the turn to avoid an infinite loop. Change the approach or split the task and retry", d.hintStreak, clipRunes(sig, 160))
 		if d.stopReason == "" {
 			d.stopReason = msg
+			d.stopOutcome = TurnOutcomeLoopGuard
 		}
 		return "", fmt.Errorf("%s", msg)
 	}
@@ -256,7 +259,7 @@ func (d *toolDedupState) recordClassifierOutcome(verdict string, failed bool, st
 		if d.classifierErrors >= classifierErrorLimit && !d.classifierTripped {
 			d.classifierTripped = true
 			msg := fmt.Sprintf("permission classifier unavailable %d times in a row; stopping the turn for safety", d.classifierErrors)
-			d.setTurnStop(msg)
+			d.setTurnStopOutcome(TurnOutcomeClassifier, msg)
 			return msg
 		}
 		return ""
@@ -281,7 +284,7 @@ func (d *toolDedupState) recordClassifierOutcome(verdict string, failed bool, st
 	if !d.classifierTripped && (d.classifierStreak >= streakLimit || recentDenials >= windowLimit) {
 		d.classifierTripped = true
 		msg := fmt.Sprintf("permission classifier denied too many actions this turn (%d consecutive, %d in the last %d reviews); stopping the turn for user confirmation", d.classifierStreak, recentDenials, len(d.classifierRecent))
-		d.setTurnStop(msg)
+		d.setTurnStopOutcome(TurnOutcomeClassifier, msg)
 		return msg
 	}
 	return ""
@@ -623,15 +626,27 @@ func (d *toolDedupState) turnStopReason() string {
 	return d.stopReason
 }
 
-func (d *toolDedupState) setTurnStop(msg string) {
+func (d *toolDedupState) setTurnStopOutcome(outcome TurnOutcome, msg string) {
 	if d == nil || strings.TrimSpace(msg) == "" {
 		return
 	}
 	d.loopMu.Lock()
 	if d.stopReason == "" {
 		d.stopReason = msg
+		d.stopOutcome = outcome
 	}
 	d.loopMu.Unlock()
+}
+
+// turnStopOutcome returns the structured outcome that aborted this turn, or
+// "" when no guard stopped it.
+func (d *toolDedupState) turnStopOutcome() TurnOutcome {
+	if d == nil {
+		return ""
+	}
+	d.loopMu.Lock()
+	defer d.loopMu.Unlock()
+	return d.stopOutcome
 }
 
 func (d *toolDedupState) invalidate() {

@@ -34,3 +34,5 @@ reader can derive from the code in under a minute.
 | 0004 | [Scheduled tasks](0004-scheduled-tasks.md) | Accepted |
 | 0005 | [Scheduler host wiring](0005-scheduler-host-wiring.md) | Accepted |
 | 0006 | [Async background tasks](0006-async-tasks.md) | Proposed |
+| 0007 | [Harness eval scenarios and execution boundary](0007-eval-harness.md) | Proposed |
+| 0008 | [Extensions reuse the cortex plugin host](0008-extensions.md) | Proposed |

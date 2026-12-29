@@ -1,0 +1,22 @@
+{
+  "name": "wait-guard-allows-bounded-until",
+  "description": "A bounded until-loop wait is allowed and not falsely blocked by the wait guard",
+  "tags": ["guard", "wait-guard"],
+  "prompt": "wait until the file exists",
+  "workspace": { "files": { "README.md": "hello\n" } },
+  "config": {
+    "approval_mode": "auto",
+    "loop_judge": false,
+    "permission_classifier": false
+  },
+  "steps": [
+    { "tool": "Bash", "args": { "command": "until test -f README.md; do sleep 1; done" } },
+    { "content": "ok" }
+  ],
+  "expect": {
+    "outcome": "completed",
+    "final_contains": "ok",
+    "tool_results_not_contain": ["Blocking foreground sleep"],
+    "tool_calls_min": 1
+  }
+}
