@@ -57,6 +57,8 @@ type (
 	TraceHub        = core.TraceHub
 	TraceSubscriber = core.TraceSubscriber
 	ActiveTurn      = core.ActiveTurn
+
+	BackgroundTaskRecord = core.BackgroundTaskRecord
 )
 
 var (

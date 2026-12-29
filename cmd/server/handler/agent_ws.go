@@ -290,6 +290,13 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 				}
 				sendAgents(slot.rt, c)
 			})
+		case "background_tasks_list":
+			h.goSession(slot, func() { sendBackgroundTasks(slot.rt, slot.id, c) })
+		case "background_tasks_cancel":
+			h.goSession(slot, func() {
+				_, _ = slot.rt.CancelBackgroundTask(slot.id, msg.TaskID)
+				sendBackgroundTasks(slot.rt, slot.id, c)
+			})
 		case "resume":
 			go h.processResume(c, sessionID, msg.Text)
 		case "subscribe_trace":

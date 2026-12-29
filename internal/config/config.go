@@ -34,11 +34,40 @@ type Config struct {
 	CompactRatio float64 `toml:"compact_ratio"`
 	// LoopJudge 默认开启：每 N 次工具调用让一个轻量 LLM 看最近的调用结果，
 	// 判断是否在无进展地打转；先发纠正提醒，再次判定停止才中止本轮。
-	LoopJudge      bool              `toml:"loop_judge"`
-	LoopJudgeModel string            `toml:"loop_judge_model,omitempty"` // 空值沿用当前主模型
-	APIKeys        []string          `toml:"api_keys,omitempty"`
-	ModelAliases   map[string]string `toml:"model_aliases,omitempty"`
-	MCP            []MCPServerConfig `toml:"mcp_servers,omitempty"`
+	LoopJudge      bool   `toml:"loop_judge"`
+	LoopJudgeModel string `toml:"loop_judge_model,omitempty"` // 空值沿用当前主模型
+	// PermissionClassifier 默认开启：在 auto 审批模式 / auto 权限画像下，
+	// 规则判定为 prompt 的命令和文件写入会先交给轻量 LLM 分类器判断是否安全；
+	// allow 自动放行，ask 回退人工确认，deny 拒绝。分类器不可用时按 deny 处理（fail-closed）。
+	PermissionClassifier      bool   `toml:"permission_classifier"`
+	PermissionClassifierModel string `toml:"permission_classifier_model,omitempty"` // 空值沿用当前主模型
+	// 对话 session 的守卫参数（定时任务等自动化 run 不启用这些对话守卫）。
+	BashTimeoutSeconds             int    `toml:"bash_timeout_seconds,omitempty"`
+	BashMaxTimeoutSeconds          int    `toml:"bash_max_timeout_seconds,omitempty"`
+	LoopGuardRepeats               int    `toml:"loop_guard_repeats,omitempty"`
+	LoopGuardPeriod                int    `toml:"loop_guard_period,omitempty"`
+	PermissionClassifierDenyStreak int    `toml:"permission_classifier_deny_streak,omitempty"`
+	PermissionClassifierDenyWindow int    `toml:"permission_classifier_deny_window,omitempty"`
+	PermissionClassifierOnError    string `toml:"permission_classifier_on_error,omitempty"` // deny (默认) / ask
+	// Background tasks (docs/adr/0006-async-tasks.md).
+	BackgroundTaskEnabled               bool              `toml:"background_task_enabled"`
+	BackgroundTaskMaxConcurrent         int               `toml:"background_task_max_concurrent,omitempty"`
+	BackgroundTaskMaxConcurrentGlobal   int               `toml:"background_task_max_concurrent_global,omitempty"`
+	BackgroundTaskDefaultTimeoutSeconds int               `toml:"background_task_default_timeout_seconds,omitempty"`
+	BackgroundTaskMaxTimeoutSeconds     int               `toml:"background_task_max_timeout_seconds,omitempty"`
+	BackgroundTaskMaxSteps              int               `toml:"background_task_max_steps,omitempty"`
+	BackgroundTaskWaitMaxMs             int               `toml:"background_task_wait_max_ms,omitempty"`
+	BackgroundTaskAllowFullPermission   bool              `toml:"background_task_allow_full_permission"`
+	BackgroundTaskMaxOutputChars        int               `toml:"background_task_max_output_chars,omitempty"`
+	BackgroundTaskRetentionCount        int               `toml:"background_task_retention_count,omitempty"`
+	BackgroundTaskRetentionDays         int               `toml:"background_task_retention_days,omitempty"`
+	BackgroundTaskQueue                 bool              `toml:"background_task_queue"`
+	BackgroundTaskMaxRetries            int               `toml:"background_task_max_retries,omitempty"`
+	BackgroundTaskWorktree              bool              `toml:"background_task_worktree"`
+	BackgroundNotifyEnabled             bool              `toml:"background_notify_enabled"`
+	APIKeys                             []string          `toml:"api_keys,omitempty"`
+	ModelAliases                        map[string]string `toml:"model_aliases,omitempty"`
+	MCP                                 []MCPServerConfig `toml:"mcp_servers,omitempty"`
 
 	// 项目/全局规则与信任
 	TrustProject bool `toml:"trust_project,omitempty"`
@@ -132,16 +161,35 @@ func DefaultDataDir() string {
 // defaultConfig 返回解码 config.toml 之前的内置默认值。
 func defaultConfig() Config {
 	return Config{
-		Provider:          "openai",
-		MaxSteps:          0, // unlimited by default; set max_steps > 0 to cap a turn
-		ApprovalMode:      "manual",
-		MemoryWindow:      defaultMemoryWindow,
-		CompressThreshold: 0, // 0 表示按模型真实 context_window - reserve_tokens 自动计算
-		ReserveTokens:     defaultReserveTokens,
-		AutoCompact:       true,
-		CompactRatio:      0.75,
-		LoopJudge:         true,
-		Language:          DefaultLanguage,
+		Provider:                            "openai",
+		MaxSteps:                            0, // unlimited by default; set max_steps > 0 to cap a turn
+		ApprovalMode:                        "manual",
+		MemoryWindow:                        defaultMemoryWindow,
+		CompressThreshold:                   0, // 0 表示按模型真实 context_window - reserve_tokens 自动计算
+		ReserveTokens:                       defaultReserveTokens,
+		AutoCompact:                         true,
+		CompactRatio:                        0.75,
+		LoopJudge:                           true,
+		PermissionClassifier:                true,
+		BashTimeoutSeconds:                  120,
+		BashMaxTimeoutSeconds:               600,
+		LoopGuardRepeats:                    3,
+		LoopGuardPeriod:                     4,
+		PermissionClassifierDenyStreak:      3,
+		PermissionClassifierDenyWindow:      10,
+		PermissionClassifierOnError:         "deny",
+		BackgroundTaskEnabled:               true,
+		BackgroundTaskMaxConcurrent:         3,
+		BackgroundTaskMaxConcurrentGlobal:   10,
+		BackgroundTaskDefaultTimeoutSeconds: 300,
+		BackgroundTaskMaxTimeoutSeconds:     3600,
+		BackgroundTaskMaxSteps:              100,
+		BackgroundTaskWaitMaxMs:             60000,
+		BackgroundTaskMaxOutputChars:        4000,
+		BackgroundTaskRetentionCount:        200,
+		BackgroundTaskRetentionDays:         7,
+		BackgroundNotifyEnabled:             true,
+		Language:                            DefaultLanguage,
 	}
 }
 
@@ -233,6 +281,67 @@ func applyEnvOverrides(cfg *Config) {
 	if v := strings.TrimSpace(os.Getenv("MAJORTOM_LOOP_JUDGE_MODEL")); v != "" {
 		cfg.LoopJudgeModel = v
 	}
+	if v := strings.TrimSpace(os.Getenv("MAJORTOM_PERMISSION_CLASSIFIER")); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "off", "no":
+			cfg.PermissionClassifier = false
+		case "1", "true", "on", "yes":
+			cfg.PermissionClassifier = true
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("MAJORTOM_PERMISSION_CLASSIFIER_MODEL")); v != "" {
+		cfg.PermissionClassifierModel = v
+	}
+	if v := strings.TrimSpace(os.Getenv("MAJORTOM_PERMISSION_CLASSIFIER_ON_ERROR")); v != "" {
+		cfg.PermissionClassifierOnError = strings.ToLower(v)
+	}
+	for _, e := range []struct {
+		name string
+		dst  *int
+		min  int
+	}{
+		{"MAJORTOM_BASH_TIMEOUT_SECONDS", &cfg.BashTimeoutSeconds, 1},
+		{"MAJORTOM_BASH_MAX_TIMEOUT_SECONDS", &cfg.BashMaxTimeoutSeconds, 1},
+		{"MAJORTOM_LOOP_GUARD_REPEATS", &cfg.LoopGuardRepeats, 1},
+		{"MAJORTOM_LOOP_GUARD_PERIOD", &cfg.LoopGuardPeriod, 1},
+		{"MAJORTOM_PERMISSION_CLASSIFIER_DENY_STREAK", &cfg.PermissionClassifierDenyStreak, 1},
+		{"MAJORTOM_PERMISSION_CLASSIFIER_DENY_WINDOW", &cfg.PermissionClassifierDenyWindow, 1},
+		{"MAJORTOM_BACKGROUND_TASK_MAX_CONCURRENT", &cfg.BackgroundTaskMaxConcurrent, 1},
+		{"MAJORTOM_BACKGROUND_TASK_MAX_CONCURRENT_GLOBAL", &cfg.BackgroundTaskMaxConcurrentGlobal, 1},
+		{"MAJORTOM_BACKGROUND_TASK_DEFAULT_TIMEOUT_SECONDS", &cfg.BackgroundTaskDefaultTimeoutSeconds, 1},
+		{"MAJORTOM_BACKGROUND_TASK_MAX_TIMEOUT_SECONDS", &cfg.BackgroundTaskMaxTimeoutSeconds, 1},
+		{"MAJORTOM_BACKGROUND_TASK_MAX_STEPS", &cfg.BackgroundTaskMaxSteps, 1},
+		{"MAJORTOM_BACKGROUND_TASK_WAIT_MAX_MS", &cfg.BackgroundTaskWaitMaxMs, 1},
+		{"MAJORTOM_BACKGROUND_TASK_MAX_OUTPUT_CHARS", &cfg.BackgroundTaskMaxOutputChars, 1},
+		{"MAJORTOM_BACKGROUND_TASK_RETENTION_COUNT", &cfg.BackgroundTaskRetentionCount, 1},
+		{"MAJORTOM_BACKGROUND_TASK_RETENTION_DAYS", &cfg.BackgroundTaskRetentionDays, 1},
+		{"MAJORTOM_BACKGROUND_TASK_MAX_RETRIES", &cfg.BackgroundTaskMaxRetries, 0},
+	} {
+		if v := strings.TrimSpace(os.Getenv(e.name)); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n >= e.min {
+				*e.dst = n
+			}
+		}
+	}
+	for _, e := range []struct {
+		name string
+		dst  *bool
+	}{
+		{"MAJORTOM_BACKGROUND_TASK_ENABLED", &cfg.BackgroundTaskEnabled},
+		{"MAJORTOM_BACKGROUND_TASK_ALLOW_FULL_PERMISSION", &cfg.BackgroundTaskAllowFullPermission},
+		{"MAJORTOM_BACKGROUND_TASK_QUEUE", &cfg.BackgroundTaskQueue},
+		{"MAJORTOM_BACKGROUND_TASK_WORKTREE", &cfg.BackgroundTaskWorktree},
+		{"MAJORTOM_BACKGROUND_NOTIFY_ENABLED", &cfg.BackgroundNotifyEnabled},
+	} {
+		if v := strings.TrimSpace(os.Getenv(e.name)); v != "" {
+			switch strings.ToLower(v) {
+			case "0", "false", "off", "no":
+				*e.dst = false
+			case "1", "true", "on", "yes":
+				*e.dst = true
+			}
+		}
+	}
 }
 
 // normalizeLoaded 校正读入/叠加环境变量后的取值并补齐默认值。
@@ -269,6 +378,65 @@ func clampDefaults(cfg *Config) {
 	}
 	if cfg.CompactRatio <= 0 || cfg.CompactRatio >= 1 {
 		cfg.CompactRatio = 0.75
+	}
+	if cfg.BashTimeoutSeconds <= 0 {
+		cfg.BashTimeoutSeconds = 120
+	}
+	if cfg.BashMaxTimeoutSeconds <= 0 {
+		cfg.BashMaxTimeoutSeconds = 600
+	}
+	if cfg.BashMaxTimeoutSeconds < cfg.BashTimeoutSeconds {
+		cfg.BashMaxTimeoutSeconds = cfg.BashTimeoutSeconds
+	}
+	if cfg.LoopGuardRepeats <= 0 {
+		cfg.LoopGuardRepeats = 3
+	}
+	if cfg.LoopGuardPeriod <= 0 {
+		cfg.LoopGuardPeriod = 4
+	}
+	if cfg.PermissionClassifierDenyStreak <= 0 {
+		cfg.PermissionClassifierDenyStreak = 3
+	}
+	if cfg.PermissionClassifierDenyWindow <= 0 {
+		cfg.PermissionClassifierDenyWindow = 10
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.PermissionClassifierOnError), "ask") {
+		cfg.PermissionClassifierOnError = "ask"
+	} else {
+		cfg.PermissionClassifierOnError = "deny"
+	}
+	if cfg.BackgroundTaskMaxConcurrent <= 0 {
+		cfg.BackgroundTaskMaxConcurrent = 3
+	}
+	if cfg.BackgroundTaskMaxConcurrentGlobal <= 0 {
+		cfg.BackgroundTaskMaxConcurrentGlobal = 10
+	}
+	if cfg.BackgroundTaskMaxConcurrentGlobal < cfg.BackgroundTaskMaxConcurrent {
+		cfg.BackgroundTaskMaxConcurrentGlobal = cfg.BackgroundTaskMaxConcurrent
+	}
+	if cfg.BackgroundTaskDefaultTimeoutSeconds <= 0 {
+		cfg.BackgroundTaskDefaultTimeoutSeconds = 300
+	}
+	if cfg.BackgroundTaskMaxTimeoutSeconds <= 0 {
+		cfg.BackgroundTaskMaxTimeoutSeconds = 3600
+	}
+	if cfg.BackgroundTaskMaxTimeoutSeconds < cfg.BackgroundTaskDefaultTimeoutSeconds {
+		cfg.BackgroundTaskMaxTimeoutSeconds = cfg.BackgroundTaskDefaultTimeoutSeconds
+	}
+	if cfg.BackgroundTaskMaxSteps <= 0 {
+		cfg.BackgroundTaskMaxSteps = 100
+	}
+	if cfg.BackgroundTaskWaitMaxMs <= 0 {
+		cfg.BackgroundTaskWaitMaxMs = 60000
+	}
+	if cfg.BackgroundTaskMaxOutputChars <= 0 {
+		cfg.BackgroundTaskMaxOutputChars = 4000
+	}
+	if cfg.BackgroundTaskRetentionCount <= 0 {
+		cfg.BackgroundTaskRetentionCount = 200
+	}
+	if cfg.BackgroundTaskRetentionDays <= 0 {
+		cfg.BackgroundTaskRetentionDays = 7
 	}
 }
 
@@ -324,6 +492,42 @@ compact_ratio = 0.75
 loop_judge = true
 # Optional separate (cheaper) model for the progress judge; empty uses the main model.
 # loop_judge_model = ""
+# Permission classifier for auto approval mode / the auto permission profile:
+# enabled by default. Prompt commands and writes that auto mode would otherwise
+# auto-approve are judged by a lightweight LLM: allow runs automatically, ask
+# falls back to manual confirmation, deny blocks the action (fail-closed when
+# the classifier is unavailable). Set permission_classifier = false to restore
+# the old auto-approve-everything-except-forbidden behavior.
+permission_classifier = true
+# Optional separate (cheaper) model for the permission classifier; empty uses the main model.
+# permission_classifier_model = ""
+# Failure policy when the classifier call fails: deny (default, fail-closed) or ask (manual confirmation).
+# permission_classifier_on_error = "deny"
+# Stop the turn after this many classifier denials (consecutive / in the recent window).
+# permission_classifier_deny_streak = 3
+# permission_classifier_deny_window = 10
+# Bash foreground timeout (seconds) and the cap for an explicit timeout argument.
+# bash_timeout_seconds = 120
+# bash_max_timeout_seconds = 600
+# Exact tool-call cycle guard: a period repeated this many times trips the guard.
+# loop_guard_repeats = 3
+# loop_guard_period = 4
+# Background tasks (docs/adr/0006-async-tasks.md)
+# background_task_enabled = true
+# background_task_max_concurrent = 3
+# background_task_max_concurrent_global = 10
+# background_task_default_timeout_seconds = 300
+# background_task_max_timeout_seconds = 3600
+# background_task_max_steps = 100
+# background_task_wait_max_ms = 60000
+# background_task_allow_full_permission = false
+# background_task_max_output_chars = 4000
+# background_task_retention_count = 200
+# background_task_retention_days = 7
+# background_task_queue = false
+# background_task_max_retries = 0
+# background_task_worktree = false
+# background_notify_enabled = true
 # History message window and fallback thresholds
 # memory_window = 100
 # compress_threshold = 0

@@ -108,6 +108,31 @@ func TestProgressJudgeContinueResetsWarning(t *testing.T) {
 	}
 }
 
+func TestProgressJudgeSnapshotMarksVerifiedWait(t *testing.T) {
+	if !strings.Contains(progressJudgeSystemPrompt, "verified wait") {
+		t.Fatal("progress judge prompt should describe verified waits")
+	}
+	d := newToolDedupState(t.TempDir(), "s1")
+	d.setTurnGoal("wait for CI")
+	waitCmd := map[string]any{"command": "sleep 5; gh run view 123"}
+	for i := 0; i < progressJudgeMinCalls; i++ {
+		d.recordJudgeResult("Bash", waitCmd, "job still running", nil)
+	}
+	snap, ok := d.beginJudge()
+	if !ok {
+		t.Fatal("judge should trigger at the minimum call threshold")
+	}
+	if snap.WaitingCalls != progressJudgeWindow {
+		t.Fatalf("waiting_calls = %d, want %d", snap.WaitingCalls, progressJudgeWindow)
+	}
+	if snap.ConsecutiveSameResults != progressJudgeWindow {
+		t.Fatalf("consecutive_same_results = %d, want %d", snap.ConsecutiveSameResults, progressJudgeWindow)
+	}
+	if !snap.RecentCalls[len(snap.RecentCalls)-1].Waiting {
+		t.Fatal("wait call not marked waiting")
+	}
+}
+
 // TestProgressJudgeWarnsThenStopsRecurringLoop drives a full turn against a
 // mock provider. The main model issues distinct Bash commands (so the exact
 // cycle guard does not fire) while the judge sees the same failure-like output

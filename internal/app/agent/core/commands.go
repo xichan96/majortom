@@ -307,6 +307,26 @@ func (rt *Runtime) ConfigSummary() string {
 	if m := strings.TrimSpace(rt.Config.LoopJudgeModel); m != "" {
 		fmt.Fprintf(&b, "loop_judge_model: %s\n", m)
 	}
+	fmt.Fprintf(&b, "permission_classifier: %t\n", rt.Config.PermissionClassifier)
+	if m := strings.TrimSpace(rt.Config.PermissionClassifierModel); m != "" {
+		fmt.Fprintf(&b, "permission_classifier_model: %s\n", m)
+	}
+	fmt.Fprintf(&b, "permission_classifier_on_error: %s\n", rt.Config.PermissionClassifierOnError)
+	fmt.Fprintf(&b, "permission_classifier_deny_streak: %d\n", rt.Config.PermissionClassifierDenyStreak)
+	fmt.Fprintf(&b, "permission_classifier_deny_window: %d\n", rt.Config.PermissionClassifierDenyWindow)
+	fmt.Fprintf(&b, "bash_timeout_seconds: %d\n", rt.Config.BashTimeoutSeconds)
+	fmt.Fprintf(&b, "bash_max_timeout_seconds: %d\n", rt.Config.BashMaxTimeoutSeconds)
+	fmt.Fprintf(&b, "loop_guard_repeats: %d\n", rt.Config.LoopGuardRepeats)
+	fmt.Fprintf(&b, "loop_guard_period: %d\n", rt.Config.LoopGuardPeriod)
+	fmt.Fprintf(&b, "background_task_enabled: %t\n", rt.Config.BackgroundTaskEnabled)
+	fmt.Fprintf(&b, "background_task_max_concurrent: %d\n", rt.Config.BackgroundTaskMaxConcurrent)
+	fmt.Fprintf(&b, "background_task_max_concurrent_global: %d\n", rt.Config.BackgroundTaskMaxConcurrentGlobal)
+	fmt.Fprintf(&b, "background_task_default_timeout_seconds: %d\n", rt.Config.BackgroundTaskDefaultTimeoutSeconds)
+	fmt.Fprintf(&b, "background_task_max_steps: %d\n", rt.Config.BackgroundTaskMaxSteps)
+	fmt.Fprintf(&b, "background_task_queue: %t\n", rt.Config.BackgroundTaskQueue)
+	fmt.Fprintf(&b, "background_task_max_retries: %d\n", rt.Config.BackgroundTaskMaxRetries)
+	fmt.Fprintf(&b, "background_task_worktree: %t\n", rt.Config.BackgroundTaskWorktree)
+	fmt.Fprintf(&b, "background_notify_enabled: %t\n", rt.Config.BackgroundNotifyEnabled)
 	info := rt.ModelInfo()
 	fmt.Fprintf(&b, "context_window: %d (source=%s, reserve=%d)\n", info.ContextWindow, info.Source, rt.Config.ReserveTokens)
 	fmt.Fprintf(&b, "max_tokens: %d (source=%s)\n", info.MaxOutput, info.Source)

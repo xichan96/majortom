@@ -53,6 +53,7 @@ func DefaultSuggestions() []Suggestion {
 		{Command: "/summary", Description: "[clear] show or drop the compaction summary"},
 		{Command: "/plan", Description: "[status|show|on|off|approve|cancel] plan mode & goals"},
 		{Command: "/agents", Description: "Open subagent tasks panel (↑/↓ select · c cancel)"},
+		{Command: "/tasks", Description: "[list|cancel <id>] background tasks"},
 		{Command: "/theme", Description: "[tokyo|amber|light] switch theme"},
 		{Command: "/mouse", Description: "[on|off] toggle mouse capture (off allows native copy)"},
 		{Command: "/config", Description: "View current config (keys masked)"},

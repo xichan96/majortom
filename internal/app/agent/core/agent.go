@@ -124,6 +124,23 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 		return errors.New("agent runtime not initialized")
 	}
 	rt := a.rt
+	preSessionID := rt.ActiveSessionID()
+	var pendingInbox []inboxEntry
+	if rt.taskMgr != nil && strings.TrimSpace(preSessionID) != "" {
+		if entries := rt.taskMgr.store.pendingInbox(preSessionID); len(entries) > 0 {
+			pendingInbox = entries
+			rt.setPendingInbox(entries)
+			// Recreate the cortex session so sessionExtra includes the inbox
+			// context block for this turn.
+			rt.closeActiveSession()
+		}
+	}
+	if len(pendingInbox) > 0 {
+		defer func() {
+			rt.setPendingInbox(nil)
+			rt.closeActiveSession()
+		}()
+	}
 	sess, err := rt.ensureSession()
 	if err != nil {
 		return err
@@ -157,6 +174,7 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 
 	dedup := newToolDedupState(rt.workspaceDir(), sessionID)
 	dedup.setTurnGoal(input)
+	dedup.setLoopGuardLimits(rt.Config.LoopGuardRepeats, rt.Config.LoopGuardPeriod)
 	rt.toolDedup.Store(dedup)
 	defer rt.toolDedup.CompareAndSwap(dedup, nil)
 
@@ -190,6 +208,14 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 		return ctx.Err()
 	case <-sess.Context().Done():
 		return errors.New("session closed")
+	}
+	if len(pendingInbox) > 0 && rt.taskMgr != nil {
+		ids := make([]string, 0, len(pendingInbox))
+		for _, e := range pendingInbox {
+			ids = append(ids, e.ID)
+			a.emit(Event{Type: "notice", Content: "Background notification: " + clipRunes(e.Summary, 400)})
+		}
+		rt.taskMgr.store.markInboxDelivered(preSessionID, ids)
 	}
 
 	assistantEmitted := 0
@@ -340,6 +366,12 @@ func (a *Agent) handleEvent(ctx context.Context, rt *Runtime, sess *cortexsessio
 		// and signal that a new model request has really begun.
 		if tr := rt.currentTurn(); tr != nil {
 			tr.NoteToolInputDelta(time.Now())
+		}
+	case cortexsession.EventTypeSteer:
+		// Mid-turn injected messages (progress-monitor/loop-guard warnings and
+		// background task/shell notifications) are surfaced as UI notices.
+		if strings.TrimSpace(ev.Content) != "" {
+			a.emit(Event{Type: "notice", Content: ev.Content})
 		}
 	case cortexsession.EventTypeToolCall, cortexsession.EventTypeToolStart:
 		if ev.ToolName == "" {

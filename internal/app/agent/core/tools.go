@@ -43,7 +43,12 @@ func (rt *Runtime) currentToolPolicy() *sessionfactory.SessionToolPolicy {
 	var allowTools, denyTools []string
 	if r, ok := rt.ActiveRoleInfo(); ok {
 		allowTools = r.AllowTools
-		denyTools = r.DenyTools
+		denyTools = append(denyTools, r.DenyTools...)
+	}
+	if rt.Automated() {
+		// Unattended runs (scheduled/background tasks) have no human to answer
+		// questions and must not spawn nested background/scheduled tasks.
+		denyTools = append(denyTools, "question", backgroundTaskToolName, "schedule_task", subagentDelegateToolName)
 	}
 	known := rt.knownToolNames()
 	allowed := make([]string, 0, len(known))
@@ -96,8 +101,13 @@ func (rt *Runtime) sessionTools(sessionID string) []types.Tool {
 		out = append(out, &planTool{rt: rt})
 	}
 	out = append(out, newGetTimeTool())
-	if rt.Scheduler() != nil {
-		out = append(out, &scheduleTaskTool{rt: rt})
+	if !rt.Automated() {
+		if rt.Scheduler() != nil {
+			out = append(out, &scheduleTaskTool{rt: rt})
+		}
+		if rt.Config.BackgroundTaskEnabled && rt.taskMgr != nil {
+			out = append(out, &backgroundTaskTool{rt: rt})
+		}
 	}
 	if rt.mcp != nil {
 		out = append(out, rt.mcp.Tools()...)

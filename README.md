@@ -4,7 +4,7 @@ A standalone, local-first coding agent. It runs on your machine, keeps its state
 and talks to whichever OpenAI-compatible or Anthropic endpoint you point it at.
 
 - **Role packs + skills** — switch persona and tool allow/deny lists with `@<role>` or `/role`.
-- **Tool-call approval policies** — `manual` / `auto` modes plus permission profiles (`readonly` / `ask` / `auto` / `full`).
+- **Tool-call approval policies** — `manual` / `auto` modes plus permission profiles (`readonly` / `ask` / `auto` / `full`). In auto mode / the `auto` profile, prompt commands and writes are judged by a lightweight LLM permission classifier (`allow` / `ask` / `deny`) before running.
 - **Local, network and MCP tools** — Bash, file tools, web search/fetch, `memory`, `update_plan`, stdio MCP servers.
 - **Read-only subagents** — `delegate_to_agent` fans work out without giving away write access.
 - **Message queueing and automatic context compaction** — long sessions stay within the window.
@@ -66,7 +66,17 @@ When `MAJORTOM_API_KEY` is unset it falls back to `OPENAI_API_KEY` or `ANTHROPIC
 
 Frequently used `config.toml` keys: `provider`, `base_url`, `api_key`, `model`, `models`, `model_aliases`,
 `max_steps`, `approval_mode`, `permission_profile`, `role_permissions`, `workspace_permissions`,
-`auto_compact`, `compact_ratio`, `loop_judge`, `loop_judge_model`, `context_window`, `max_tokens`,
+`auto_compact`, `compact_ratio`, `loop_judge`, `loop_judge_model`, `permission_classifier`,
+`permission_classifier_model`, `permission_classifier_on_error`, `permission_classifier_deny_streak`,
+`permission_classifier_deny_window`, `bash_timeout_seconds`, `bash_max_timeout_seconds`,
+`loop_guard_repeats`, `loop_guard_period`, `background_task_enabled`,
+`background_task_max_concurrent`, `background_task_max_concurrent_global`,
+`background_task_default_timeout_seconds`, `background_task_max_timeout_seconds`,
+`background_task_max_steps`, `background_task_wait_max_ms`,
+`background_task_allow_full_permission`, `background_task_max_output_chars`,
+`background_task_retention_count`, `background_task_retention_days`,
+`background_task_queue`, `background_task_max_retries`, `background_task_worktree`,
+`background_notify_enabled`, `context_window`, `max_tokens`,
 `reasoning_effort`, `audit_log`, `telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
 
 `language` selects the UI language: `zh` (default) or `en`. It is also editable under

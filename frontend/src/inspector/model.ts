@@ -57,6 +57,18 @@ export function lookupTool(
   return index.get(toolIndexKey(turnId, callId))
 }
 
+/** 该工具调用是否属于后台任务：background_task 工具，或带 run_in_background 的 Bash。 */
+export function isBackgroundTaskCall(name: string, args?: string): boolean {
+  if (name === 'background_task') return true
+  if (name !== 'Bash' || !args) return false
+  try {
+    const parsed = JSON.parse(args) as Record<string, unknown>
+    return parsed?.run_in_background === true || parsed?.background === true
+  } catch {
+    return false
+  }
+}
+
 export interface BuildModelInput {
   /** 单个回合（旧调用方式）。 */
   turn?: TurnMeta | null
@@ -305,6 +317,7 @@ function buildTopRows(
       durationMs: usToMs(durUs),
       sizeLabel: sizeLabelFor(span, entry),
       status: spanStatus(span.status, ongoing && span.status === 'running'),
+      background: kind === 'tool' && isBackgroundTaskCall(name, entry?.args),
       callId: span.call_id,
       args: entry?.args,
       content: entry?.content,
@@ -370,6 +383,7 @@ function buildTopRows(
       sizeLabel: item.bytes !== undefined ? formatBytes(item.bytes) : content ? formatBytes(content.length) : '',
       status: item.provisional && turn.ongoing ? 'running' : spanStatus(item.status, false),
       provisional: true,
+      background: kind === 'tool' && isBackgroundTaskCall(name, args),
       callId: item.key,
       args,
       content,

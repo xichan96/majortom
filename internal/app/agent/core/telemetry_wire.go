@@ -9,9 +9,18 @@ import (
 	"github.com/xichan96/cortex/agent/pipeline"
 	cortextypes "github.com/xichan96/cortex/agent/types"
 
+	"github.com/xichan96/majortom/internal/app/agent/adapters/audit"
+	"github.com/xichan96/majortom/internal/app/agent/policy"
 	"github.com/xichan96/majortom/internal/app/agent/telemetry"
 	"github.com/xichan96/majortom/internal/app/agent/tools"
 )
+
+func sleepDurationSuffix(dur string) string {
+	if strings.TrimSpace(dur) == "" {
+		return ""
+	}
+	return " (" + dur + "s)"
+}
 
 func telemetryDisabled(cfg Config) bool {
 	v := strings.ToLower(strings.TrimSpace(os.Getenv("MAJORTOM_TELEMETRY")))
@@ -90,14 +99,8 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 			defer dedup.globMu.Unlock()
 		}
 		if dedup != nil {
-			if loopErr := dedup.checkLoop(name, c.Args); loopErr != nil {
-				// The cortex engine treats a tool error as a tool result for
-				// the model and keeps iterating, so unwinding requires
-				// cancelling the active turn as well.
-				rt.cancelActiveTurn()
-				return nil, &cortextypes.FatalToolError{Err: loopErr, Reason: loopErr.Error()}
-			}
-			if hint, hit := dedup.before(name, c.Args); hit {
+			conversationGuards := !rt.Automated()
+			handleHintCall := func(hint string) (any, error) {
 				if turn := rt.currentTurn(); turn != nil {
 					start := time.Now()
 					turn.ToolExecStart(c.ID, name)
@@ -105,17 +108,74 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 				}
 				dedup.recordJudgeResult(name, c.Args, hint, nil)
 				rt.maybeJudgeProgress(ctx, dedup)
+				if conversationGuards {
+					warn, hintErr := dedup.recordHintCall(name, c.Args)
+					if hintErr != nil {
+						rt.emitNotice("Guard stopped the turn: " + hintErr.Error())
+						rt.logAudit(audit.AuditEntry{Event: "guard", Tool: name, Decision: "hint_stop", Detail: hintErr.Error(), Error: true})
+						rt.cancelActiveTurn()
+						return nil, &cortextypes.FatalToolError{Err: hintErr, Reason: hintErr.Error()}
+					}
+					if warn != "" {
+						rt.steerActiveTurn("[guard] Warning: " + warn)
+					}
+				}
 				return hint, nil
+			}
+			// Waiting guard: reject foreground blocking sleep in conversation
+			// sessions and point the model at background jobs / bounded waits.
+			// Explicit background execution (run_in_background/background) is fine.
+			if conversationGuards && name == "Bash" {
+				background, _ := c.Args["run_in_background"].(bool)
+				if !background {
+					background, _ = c.Args["background"].(bool)
+				}
+				if cmd, _ := c.Args["command"].(string); !background && strings.TrimSpace(cmd) != "" {
+					if dur, blocked := policy.DetectBlockingSleep(cmd); blocked {
+						rt.logAudit(audit.AuditEntry{Event: "guard", Tool: name, Decision: "wait_guard_block", Detail: cmd})
+						hint := "Blocking foreground sleep" + sleepDurationSuffix(dur) + " is disabled. For waiting on CI/builds/jobs: run the command with run_in_background=true and use job_output, or use a bounded `until <check>; do sleep 2; done` with a timeout. Do not retry sleep with a different duration."
+						return handleHintCall(hint)
+					}
+				}
+			}
+			if hint, hit := dedup.before(name, c.Args); hit {
+				return handleHintCall(hint)
+			}
+			if conversationGuards {
+				warn, loopErr := dedup.checkLoop(name, c.Args)
+				if loopErr != nil {
+					// The cortex engine treats a tool error as a tool result for
+					// the model and keeps iterating, so unwinding requires
+					// cancelling the active turn as well.
+					rt.emitNotice("Loop guard stopped the turn: " + loopErr.Error())
+					rt.logAudit(audit.AuditEntry{Event: "guard", Tool: name, Decision: "loop_guard_stop", Detail: loopErr.Error(), Error: true})
+					rt.cancelActiveTurn()
+					return nil, &cortextypes.FatalToolError{Err: loopErr, Reason: loopErr.Error()}
+				}
+				if warn != "" {
+					// First detection: remind the model instead of killing the
+					// turn, so it can change approach after seeing the warning.
+					rt.emitNotice("Loop guard: " + warn)
+					rt.steerActiveTurn("[loop-guard] Warning: " + warn)
+				}
 			}
 		}
 		turn := rt.currentTurn()
 		execCtx := tools.WithCallID(ctx, c.ID)
+		if name == "Bash" && isBackgroundBashArgs(c.Args) {
+			// The pipeline cancels the per-call execution context right after
+			// Execute returns; a background shell must outlive the tool call,
+			// so detach cancellation here. The session's background manager
+			// still cancels it on session/factory close.
+			execCtx = context.WithoutCancel(execCtx)
+		}
 		if turn == nil {
 			out, err := c.Tool.Execute(execCtx, c.Args)
 			if dedup != nil {
 				out = dedup.after(name, c.Args, out, err)
 				rt.maybeJudgeProgress(execCtx, dedup)
 			}
+			rt.watchBackgroundShellResult(execCtx, name, c.Args, out)
 			return out, err
 		}
 		start := time.Now()
@@ -131,6 +191,7 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 			out = dedup.after(name, c.Args, out, err)
 			rt.maybeJudgeProgress(ctx, dedup)
 		}
+		rt.watchBackgroundShellResult(execCtx, name, c.Args, out)
 		return out, err
 	})
 }

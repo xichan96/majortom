@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xichan96/majortom/internal/app/agent/policy"
 )
 
 const (
@@ -19,6 +21,15 @@ const (
 	loopDetectRepeats = 3
 	// loopHistorySize bounds the per-turn signature ring kept for detection.
 	loopHistorySize = 64
+	// hintWarnAt / hintStopAt bound calls that are repeatedly intercepted by a
+	// guard/dedup hint instead of executing: the model gets a warning first,
+	// then the turn stops if it keeps issuing the same blocked call.
+	hintWarnAt = 3
+	hintStopAt = 5
+	// classifierErrorLimit stops the turn when the permission classifier is
+	// unavailable repeatedly, so a broken gateway does not burn the quota.
+	classifierErrorLimit = 3
+	classifierWindowMin  = 50
 )
 
 // toolDedupState caches same-turn read-only tool observations so a model that
@@ -50,9 +61,25 @@ type toolDedupState struct {
 	// never invalidated by a mutation: the observed runaway loop alternated
 	// "add debug log" and "remove debug log", so every command changed files
 	// and exact-repeat dedup alone never saw the same call twice in a row.
-	loopMu     sync.Mutex
-	recent     []string
-	stopReason string
+	loopMu      sync.Mutex
+	recent      []string
+	loopWarned  bool
+	loopRepeats int
+	loopPeriod  int
+	hintSig     string
+	hintStreak  int
+	hintWarned  bool
+	stopReason  string
+
+	// Permission classifier circuit breaker state (per turn). The classifier
+	// is consulted only in auto mode / the auto profile; too many denials or
+	// repeated failures stop the turn instead of letting the model keep
+	// trying variants forever.
+	classifierMu      sync.Mutex
+	classifierStreak  int
+	classifierRecent  []bool
+	classifierErrors  int
+	classifierTripped bool
 
 	// Semantic progress judge state (see progress_judge.go). judgeRecent holds
 	// a small window of tool calls/results for the periodic LLM check.
@@ -88,46 +115,176 @@ func toolCallSignature(name string, args map[string]any) string {
 	return name + ":" + string(b)
 }
 
-// checkLoop records the current call and reports an error when the tail of the
-// turn's call sequence is a short exact cycle repeated loopDetectRepeats times.
-// The caller turns that error into a fatal tool error so the engine unwinds
-// the iteration instead of feeding it back to the model, which would just
-// spend another model request on the same dead end.
-func (d *toolDedupState) checkLoop(name string, args map[string]any) error {
+// checkLoop records the current call and inspects the tail of the turn's call
+// sequence for a short exact cycle repeated loopDetectRepeats times in a row.
+//
+// A first detection returns a warning and lets the model correct course (the
+// same warn-then-stop policy as the progress judge): stopping a turn on the
+// first repeated polling/retry sequence is a false positive. Only a cycle that
+// persists after the warning returns an error, which the caller turns into a
+// fatal tool error so the engine unwinds the iteration instead of feeding the
+// same dead end back to the model.
+func (d *toolDedupState) checkLoop(name string, args map[string]any) (warn string, err error) {
 	if d == nil {
-		return nil
+		return "", nil
 	}
 	sig := toolCallSignature(name, args)
 	if sig == "" {
-		return nil
+		return "", nil
 	}
 	d.loopMu.Lock()
 	defer d.loopMu.Unlock()
+	// An executed call breaks any streak of hint-blocked calls.
+	d.hintSig, d.hintStreak, d.hintWarned = "", 0, false
 	d.recent = append(d.recent, sig)
 	if len(d.recent) > loopHistorySize {
 		d.recent = append([]string(nil), d.recent[len(d.recent)-loopHistorySize:]...)
 	}
+	repeats := d.loopRepeats
+	if repeats <= 0 {
+		repeats = loopDetectRepeats
+	}
+	periodMax := d.loopPeriod
+	if periodMax <= 0 {
+		periodMax = loopDetectPeriod
+	}
 	n := len(d.recent)
-	for period := 1; period <= loopDetectPeriod; period++ {
-		if n < period*loopDetectRepeats {
+	for period := 1; period <= periodMax; period++ {
+		if n < period*repeats {
 			continue
 		}
+		// Compare the last (repeats-1)*period entries with the entry one period
+		// before each of them, so every one of the repeats cycles is verified
+		// (not just the final cycle against the previous one).
 		repeated := true
-		for i := n - period; i < n; i++ {
+		for i := n - period*repeats + period; i < n; i++ {
 			if d.recent[i] != d.recent[i-period] {
 				repeated = false
 				break
 			}
 		}
-		if repeated {
-			msg := fmt.Sprintf("repeated tool-call cycle detected (%d-call sequence repeated %d times in a row); stopping the turn to avoid an infinite loop. Change the approach or split the task and retry", period, loopDetectRepeats)
-			if d.stopReason == "" {
-				d.stopReason = msg
-			}
-			return fmt.Errorf("%s", msg)
+		if !repeated {
+			continue
+		}
+		if !d.loopWarned {
+			d.loopWarned = true
+			return fmt.Sprintf("repeated tool-call cycle detected (%d-call sequence repeated %d times in a row); do not repeat it again. If you are waiting on an external job/CI, use Bash run_in_background=true with job_output or a bounded until-loop; otherwise change the approach or stop and explain what is blocking you.", period, repeats), nil
+		}
+		msg := fmt.Sprintf("repeated tool-call cycle detected (%d-call sequence repeated %d times in a row) after a warning; stopping the turn to avoid an infinite loop. Change the approach or split the task and retry", period, repeats)
+		if d.stopReason == "" {
+			d.stopReason = msg
+		}
+		return "", fmt.Errorf("%s", msg)
+	}
+	// The tail is no longer a cycle: re-arm the warning for a future one.
+	d.loopWarned = false
+	return "", nil
+}
+
+// setLoopGuardLimits configures the per-turn cycle thresholds.
+func (d *toolDedupState) setLoopGuardLimits(repeats, period int) {
+	if d == nil {
+		return
+	}
+	if repeats <= 0 {
+		repeats = loopDetectRepeats
+	}
+	if period <= 0 {
+		period = loopDetectPeriod
+	}
+	d.loopMu.Lock()
+	d.loopRepeats = repeats
+	d.loopPeriod = period
+	d.loopMu.Unlock()
+}
+
+// recordHintCall tracks a call that was blocked by a guard/dedup hint instead
+// of executing. The first repeats get the hint; the third identical blocked
+// call warns the model; the fifth stops the turn.
+func (d *toolDedupState) recordHintCall(name string, args map[string]any) (warn string, err error) {
+	if d == nil {
+		return "", nil
+	}
+	sig := toolCallSignature(name, args)
+	if sig == "" {
+		return "", nil
+	}
+	d.loopMu.Lock()
+	defer d.loopMu.Unlock()
+	if sig == d.hintSig {
+		d.hintStreak++
+	} else {
+		d.hintSig = sig
+		d.hintStreak = 1
+		d.hintWarned = false
+	}
+	if d.hintStreak >= hintStopAt {
+		msg := fmt.Sprintf("the same tool call was blocked by a guard/dedup hint %d times in a row (%s); stopping the turn to avoid an infinite loop. Change the approach or split the task and retry", d.hintStreak, clipRunes(sig, 160))
+		if d.stopReason == "" {
+			d.stopReason = msg
+		}
+		return "", fmt.Errorf("%s", msg)
+	}
+	if d.hintStreak >= hintWarnAt && !d.hintWarned {
+		d.hintWarned = true
+		return fmt.Sprintf("the same tool call has been blocked %d times in a row (%s). Do not issue it again; change the approach or stop and explain what is blocking you.", d.hintStreak, clipRunes(sig, 160)), nil
+	}
+	return "", nil
+}
+
+// recordClassifierOutcome updates the per-turn permission-classifier circuit
+// breaker. It returns a non-empty stop message when the turn must be aborted
+// (too many denials or repeated classifier failures).
+func (d *toolDedupState) recordClassifierOutcome(verdict string, failed bool, streakLimit, windowLimit int) (stopMsg string) {
+	if d == nil {
+		return ""
+	}
+	if streakLimit <= 0 {
+		streakLimit = 3
+	}
+	if windowLimit <= 0 {
+		windowLimit = 10
+	}
+	windowSize := classifierWindowMin
+	if windowLimit*5 > windowSize {
+		windowSize = windowLimit * 5
+	}
+	d.classifierMu.Lock()
+	defer d.classifierMu.Unlock()
+	if failed {
+		d.classifierErrors++
+		if d.classifierErrors >= classifierErrorLimit && !d.classifierTripped {
+			d.classifierTripped = true
+			msg := fmt.Sprintf("permission classifier unavailable %d times in a row; stopping the turn for safety", d.classifierErrors)
+			d.setTurnStop(msg)
+			return msg
+		}
+		return ""
+	}
+	d.classifierErrors = 0
+	if strings.EqualFold(strings.TrimSpace(verdict), policy.ClassifyDeny) {
+		d.classifierStreak++
+		d.classifierRecent = append(d.classifierRecent, true)
+	} else {
+		d.classifierStreak = 0
+		d.classifierRecent = append(d.classifierRecent, false)
+	}
+	if len(d.classifierRecent) > windowSize {
+		d.classifierRecent = append([]bool(nil), d.classifierRecent[len(d.classifierRecent)-windowSize:]...)
+	}
+	recentDenials := 0
+	for _, denied := range d.classifierRecent {
+		if denied {
+			recentDenials++
 		}
 	}
-	return nil
+	if !d.classifierTripped && (d.classifierStreak >= streakLimit || recentDenials >= windowLimit) {
+		d.classifierTripped = true
+		msg := fmt.Sprintf("permission classifier denied too many actions this turn (%d consecutive, %d in the last %d reviews); stopping the turn for user confirmation", d.classifierStreak, recentDenials, len(d.classifierRecent))
+		d.setTurnStop(msg)
+		return msg
+	}
+	return ""
 }
 
 type globRecord struct {
@@ -140,6 +297,8 @@ func newToolDedupState(workspace, sessionID string) *toolDedupState {
 	return &toolDedupState{
 		workspace:    workspace,
 		sessionID:    sessionID,
+		loopRepeats:  loopDetectRepeats,
+		loopPeriod:   loopDetectPeriod,
 		readSeen:     map[string]bool{},
 		readInFlight: map[string]bool{},
 		bashSeen:     map[string]string{},
@@ -418,9 +577,24 @@ func (d *toolDedupState) beforeBash(args map[string]any) (string, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if _, seen := d.bashSeen[cmd]; seen {
+		if isPollingCommand(cmd) {
+			return fmt.Sprintf("This polling/wait command already ran this turn and its output is above:\n$ %s\nIf you are waiting for a state change, use Bash run_in_background=true with job_output, or a bounded `until ...; do sleep 2; done`; do not repeat the same wait.", cmd), true
+		}
 		return fmt.Sprintf("This exact command already ran this turn and its output is above:\n$ %s\nUse the existing output instead of re-running it. If it did not give you what you need, change the command or explain what is still missing.", cmd), true
 	}
 	return "", false
+}
+
+// isPollingCommand reports whether a Bash command is a wait/status poll whose
+// output may legitimately change between runs.
+func isPollingCommand(cmd string) bool {
+	lower := strings.ToLower(cmd)
+	for _, marker := range []string{"sleep ", "job_output", "gh run view", "gh run watch", "gh pr checks"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // afterBash records the command so a repeat is caught. Commands that failed are

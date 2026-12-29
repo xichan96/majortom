@@ -68,45 +68,47 @@ type pendingApproval struct {
 }
 
 type model struct {
-	rt             *agent.Runtime
-	ctx            context.Context
-	width          int
-	height         int
-	viewport       viewport.Model
-	input          InputModel
-	renderer       *glamour.TermRenderer
-	messages       []chatMessage
-	styles         styles.Styles
-	thinking       bool
-	running        bool
-	turnCancel     context.CancelFunc
-	send           func(tea.Msg)
-	approvalCh     chan approvalReq
-	autoApprove    bool
-	pending        *pendingApproval
-	mouseEnabled   bool
-	picker         *sessionPicker
-	printed        int
-	statusText     string
-	ctrlCAt        time.Time
-	queued         []string
-	questionCh     chan questionReq
-	pendingQ       *pendingQuestionState
-	pendingImages  []agent.Attachment
-	streamText     strings.Builder
-	pendingClear   bool
-	turnStart      time.Time
-	showShortcuts  bool
-	expandTools    bool
-	modelPicker    *modelPicker
-	setup          *setupWizard
-	goal           *agent.GoalState
-	agentsOpen     bool
-	agentsTasks    []agent.SubagentInfo
-	agentsSel      int
-	agentsExpanded bool
-	shellRunning   bool
-	intro          welcomeIntroState
+	rt              *agent.Runtime
+	ctx             context.Context
+	width           int
+	height          int
+	viewport        viewport.Model
+	input           InputModel
+	renderer        *glamour.TermRenderer
+	messages        []chatMessage
+	styles          styles.Styles
+	thinking        bool
+	running         bool
+	turnCancel      context.CancelFunc
+	send            func(tea.Msg)
+	approvalCh      chan approvalReq
+	autoApprove     bool
+	pending         *pendingApproval
+	mouseEnabled    bool
+	picker          *sessionPicker
+	printed         int
+	statusText      string
+	ctrlCAt         time.Time
+	queued          []string
+	questionCh      chan questionReq
+	pendingQ        *pendingQuestionState
+	pendingImages   []agent.Attachment
+	streamText      strings.Builder
+	pendingClear    bool
+	turnStart       time.Time
+	showShortcuts   bool
+	expandTools     bool
+	modelPicker     *modelPicker
+	setup           *setupWizard
+	goal            *agent.GoalState
+	agentsOpen      bool
+	agentsTasks     []agent.SubagentInfo
+	agentsSel       int
+	agentsExpanded  bool
+	bgTasks         []agent.BackgroundTaskRecord
+	bgTickScheduled bool
+	shellRunning    bool
+	intro           welcomeIntroState
 }
 
 // sessionPicker is the interactive session picker state used by /resume.
@@ -202,6 +204,7 @@ func newModel(ctx context.Context, rt *agent.Runtime, approvalCh chan approvalRe
 	if rt.Goal != nil {
 		m.goal = rt.Goal.Snapshot()
 	}
+	m.refreshBackgroundTasks()
 	m.refresh()
 	return m
 }
@@ -464,6 +467,9 @@ func (m *model) View() string {
 		parts = append(parts, renderPendingImages(m.pendingImages, m.width, m.styles))
 	}
 	parts = append(parts, m.inputAreaView())
+	if panel := renderBackgroundTasksPanel(m.bgTasks, m.width, m.styles); panel != "" {
+		parts = append(parts, panel)
+	}
 	return strings.Join(parts, "\n")
 }
 
@@ -540,10 +546,16 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case bgTasksTickMsg:
+		m.bgTickScheduled = false
+		m.refreshBackgroundTasks()
+		return m, m.backgroundTasksTick()
+
 	case opEventMsg:
 		m.handleOpEvent(msg.ev)
+		m.refreshBackgroundTasks()
 		m.refresh()
-		return m, nil
+		return m, m.backgroundTasksTick()
 
 	case opDoneMsg:
 		m.running = false

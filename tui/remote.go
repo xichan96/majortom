@@ -41,40 +41,6 @@ type remoteQuestion struct {
 	answers  map[string]string
 }
 
-type remoteModel struct {
-	baseURL, sessionID                            string
-	conn                                          *websocket.Conn
-	sendMsg                                       func(tea.Msg)
-	width, height                                 int
-	provider, model, role, mode                   string
-	dataDir, usage, cwd, branch                   string
-	promptTok, completion, ctxTokens, ctxWindow   int
-	turnStart                                     time.Time
-	reasoning                                     string
-	costUSD                                       float64
-	permission                                    string
-	models                                        []agent.ModelInfo
-	ctrlCAt                                       time.Time
-	showShortcuts, expandTools                    bool
-	picker                                        *sessionPicker
-	modelPicker                                   *modelPicker
-	goal                                          *agent.GoalState
-	planMode, agentsOpen                          bool
-	agentsTasks                                   []agent.SubagentInfo
-	agentsSel                                     int
-	agentsExpanded                                bool
-	input                                         InputModel
-	stream                                        strings.Builder
-	thinking                                      bool
-	statusText                                    string
-	history                                       []chatMessage
-	transcript                                    []chatMessage
-	sized, ready, welcomed, needsClear, skipPrint bool
-	intro                                         welcomeIntroState
-	approval                                      *remoteApproval
-	question                                      *remoteQuestion
-}
-
 func newRemoteModel(baseURL, sessionID string) *remoteModel {
 	// 复用 InputModel 与 render 样式
 	m := &remoteModel{baseURL: strings.TrimRight(baseURL, "/"), sessionID: sessionID, width: 100, height: 30, needsClear: true}
@@ -235,6 +201,10 @@ func (m *remoteModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.remoteAgentsTick()
 		}
 		return m, nil
+	case bgTasksTickMsg:
+		m.bgTickScheduled = false
+		m.requestBackgroundTasks()
+		return m, nil
 	case remoteSessionsMsg:
 		if msg.err != nil {
 			return m, m.emit(chatMessage{Role: "error", Content: "Failed to list sessions: " + msg.err.Error()})
@@ -354,6 +324,7 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 			m.input.Suggestions = buildSuggestions(skills, roles)
 		}
 		m.ready = true
+		m.requestBackgroundTasks()
 		if m.sized && !m.welcomed {
 			return m, m.welcomeCmd()
 		}
@@ -417,6 +388,7 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 			if b, _ := msg["is_error"].(bool); b {
 				status = "error"
 			}
+			m.requestBackgroundTasks()
 			return m, m.emit(chatMessage{Role: "tool", ToolName: str("tool_name"), ToolSummary: str("summary"), Content: str("content"), ToolStatus: status, IsError: status == "error", Expanded: m.expandTools})
 		}
 	case "agents":
@@ -434,6 +406,19 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	case "background_tasks":
+		var tasks []agent.BackgroundTaskRecord
+		if raw, ok := msg["tasks"]; ok {
+			if b, err := json.Marshal(raw); err == nil {
+				_ = json.Unmarshal(b, &tasks)
+			}
+		}
+		m.bgTasks = tasks
+		if !hasActiveBackgroundTasks(m.bgTasks) {
+			m.bgTickScheduled = false
+			return m, nil
+		}
+		return m, m.backgroundTasksTick()
 	case "message":
 		role := "system"
 		if str("role") == "error" {
@@ -975,6 +960,9 @@ func (m *remoteModel) View() string {
 		StatusText:       m.statusText,
 		Elapsed:          elapsed,
 	}, renderStyles))
+	if panel := renderBackgroundTasksPanel(m.bgTasks, m.width, renderStyles); panel != "" {
+		parts = append(parts, panel)
+	}
 	return strings.Join(parts, "\n")
 }
 

@@ -129,6 +129,8 @@ export interface InspectorRow {
   sizeLabel: string
   status: RowStatus
   provisional?: boolean
+  /** 该工具调用属于后台任务（background_task 或带 run_in_background 的 Bash）。 */
+  background?: boolean
   callId?: string
   args?: string
   content?: string

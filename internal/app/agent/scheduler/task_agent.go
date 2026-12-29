@@ -23,34 +23,13 @@ func runAgentTask(ctx context.Context, task *Task, env *runEnv) (Run, error) {
 		return Run{}, errors.New("agent runtime not available")
 	}
 	rt := env.rt
-	sessionID := strings.TrimSpace(task.Config.SessionID)
-	if sessionID == "" {
-		id, err := agent.NewEmptySession(rt.Store)
-		if err != nil {
-			return Run{}, err
-		}
-		sessionID = id
-	}
-	srt, err := agent.NewSessionRuntime(rt, sessionID)
+	// Non-interactive approver: a scheduled run has no browser attached, so the WebSocket
+	// approver would block until timeout. Only this per-session runtime is affected.
+	srt, err := rt.NewIsolatedRuntime(task.Config.SessionID, task.Config.Model, task.Config.PermissionProfile, task.Config.MaxSteps, allowAllApprover{}, true)
 	if err != nil {
 		return Run{}, err
 	}
 	defer srt.Close()
-
-	if m := strings.TrimSpace(task.Config.Model); m != "" {
-		srt.Config.Model = m
-	}
-	if task.Config.MaxSteps > 0 {
-		srt.Config.MaxSteps = task.Config.MaxSteps
-	}
-	if p := task.Config.PermissionProfile; p != "" {
-		if err := srt.SetPermissionProfile(p); err != nil {
-			return Run{}, err
-		}
-	}
-	// Non-interactive approver: a scheduled run has no browser attached, so the WebSocket
-	// approver would block until timeout. Only this per-session runtime is affected.
-	srt.SetApprover(allowAllApprover{})
 
 	var out strings.Builder
 	srt.Agent.OnEvent = func(ev agent.Event) {

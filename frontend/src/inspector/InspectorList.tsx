@@ -134,6 +134,11 @@ const InspectorListRow = memo(function InspectorListRow({
           </span>
         )}
         <span className="insp-name-text">{row.name}</span>
+        {row.background && (
+          <span className="insp-bg-badge" title={t('后台任务')}>
+            {t('后台')}
+          </span>
+        )}
       </span>
       <TargetCell row={row} />
       <span className={`insp-dur${slow ? ' is-slow' : ''}`}>{formatRowMs(row.durationMs)}</span>

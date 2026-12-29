@@ -20,13 +20,14 @@ func toolCallSSEWithID(id, name, args string) string {
 }
 
 // TestAlternatingBashLoopStopsTurn reproduces the incident where the model
-// alternated two Bash commands forever. The turn must be unwound instead of
-// continuing to spend model requests.
+// alternated two Bash commands forever. The first full cycle only warns the
+// model; if it keeps looping the turn is unwound instead of continuing to
+// spend model requests.
 func TestAlternatingBashLoopStopsTurn(t *testing.T) {
 	dir := t.TempDir()
 	cmds := []string{`{"command":"echo a"}`, `{"command":"echo b"}`}
 	llm, calls := newScriptedLLM(t, func(call int) string {
-		if call > 6 {
+		if call > 7 {
 			return contentSSE("recovered")
 		}
 		return toolCallSSEWithID(fmt.Sprintf("call_%d", call), "Bash", cmds[(call-1)%2])
@@ -45,14 +46,14 @@ func TestAlternatingBashLoopStopsTurn(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "repeated tool-call cycle") {
 		t.Fatalf("RunTurn error = %v, want repeated tool-call cycle", err)
 	}
-	if *calls != 6 {
-		t.Fatalf("first turn model calls = %d, want 6 (guard trips on the 6th tool call)", *calls)
+	if *calls != 7 {
+		t.Fatalf("first turn model calls = %d, want 7 (6th call warns, 7th aborts)", *calls)
 	}
 	// The session must be clean after the aborted turn: a follow-up turn works.
 	if err := rt.Agent.RunTurn(context.Background(), "next"); err != nil {
 		t.Fatalf("follow-up turn after loop stop: %v", err)
 	}
-	if *calls != 7 {
-		t.Fatalf("total model calls = %d, want 7", *calls)
+	if *calls != 8 {
+		t.Fatalf("total model calls = %d, want 8", *calls)
 	}
 }

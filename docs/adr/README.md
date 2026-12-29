@@ -33,3 +33,4 @@ reader can derive from the code in under a minute.
 | 0003 | [Desktop shell on mygo](0003-desktop-shell-mygo.md) | Proposed |
 | 0004 | [Scheduled tasks](0004-scheduled-tasks.md) | Accepted |
 | 0005 | [Scheduler host wiring](0005-scheduler-host-wiring.md) | Accepted |
+| 0006 | [Async background tasks](0006-async-tasks.md) | Proposed |

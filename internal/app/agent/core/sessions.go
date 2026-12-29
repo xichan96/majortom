@@ -204,12 +204,24 @@ func TouchSession(st *store.Store, id string) error {
 	return store.TouchSession(st.Dir, id)
 }
 
-// ListSessions lists recent sessions.
+// ListSessions lists recent sessions. Internal background-task sessions are
+// hidden from user-facing lists.
 func ListSessions(st *store.Store, limit int) []SessionMeta {
 	if st == nil {
 		return nil
 	}
-	return store.ListSessions(st.Dir, limit)
+	all := store.ListSessions(st.Dir, 0)
+	out := make([]SessionMeta, 0, len(all))
+	for _, s := range all {
+		if strings.HasPrefix(s.ID, "task-") {
+			continue
+		}
+		out = append(out, s)
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }
 
 // LoadSession reads the persisted data of the given session.

@@ -109,6 +109,12 @@ func buildSessionFactoryConfig(cfg config.Config, workspace string, skillRoots [
 		dino.ToolTimeouts = make(map[string]time.Duration)
 	}
 	dino.ToolTimeouts["question"] = 0
+	// Bash: default foreground timeout is bash_timeout_seconds; an explicit
+	// timeout argument may raise it up to bash_max_timeout_seconds. Long waits
+	// should use run_in_background instead of blocking foreground sleep.
+	dino.ToolTimeoutCalculator = func(toolName string, input map[string]interface{}) time.Duration {
+		return bashToolTimeout(cfg, toolName, input)
+	}
 
 	// Keep the factory-level rule set permissive; real per-role filtering is provided by WithSessionToolPolicy,
 	// so the parent rule set for subagents does not accidentally block read-only tools.

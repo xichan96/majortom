@@ -98,7 +98,21 @@ type Runtime struct {
 	traceHub    *TraceHub
 	toolDedup   atomic.Pointer[toolDedupState]
 	planStopped bool
-	closeOnce   sync.Once
+	// automated marks a runtime driven by an unattended run (e.g. a scheduled
+	// agent.task): conversational guards (wait guard, loop guard, progress judge,
+	// permission classifier breaker) apply only to interactive conversation
+	// sessions and are skipped for automated runs.
+	automated bool
+
+	classifierMu    sync.Mutex
+	classifierCache map[string]classifierCacheEntry
+	closeOnce       sync.Once
+
+	// Background task manager is owned by the host runtime and shared with
+	// per-session runtimes (docs/adr/0006-async-tasks.md).
+	taskMgr         *backgroundTaskManager
+	sessionRuntimes map[string]*Runtime
+	pendingInbox    []inboxEntry
 
 	// borrowed marks a per-session runtime: it shares the host services (store, audit, hooks, policy,
 	// MCP) with its parent and must not close them in Close.
@@ -193,6 +207,8 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		rt.Toolbox.MCP = rt.mcp
 	}
 	rt.bridge = rt.buildBridge()
+	rt.sessionRuntimes = map[string]*Runtime{}
+	rt.taskMgr = newBackgroundTaskManager(rt)
 
 	// Initial session: session log (a new one is created if the caller did not specify one)
 	rt.RefreshInstructions()
@@ -230,6 +246,9 @@ func (rt *Runtime) Close() {
 }
 
 func (rt *Runtime) close() {
+	if !rt.borrowed && rt.taskMgr != nil {
+		rt.taskMgr.Shutdown()
+	}
 	rt.mu.Lock()
 	children := append([]*Runtime(nil), rt.children...)
 	rt.children = nil
@@ -241,7 +260,10 @@ func (rt *Runtime) close() {
 		// Drop ourselves from the parent's list so closed session runtimes do not accumulate.
 		rt.detachChild()
 	}
-	if rt.Toolbox != nil && rt.Toolbox.Scheduler != nil {
+	// The scheduler engine is owned by the host runtime (scheduler.Attach is the
+	// host's SchedulerHook). Per-session runtimes copy the shared pointer in
+	// NewSessionRuntime; closing one of them must not stop the shared engine.
+	if !rt.borrowed && rt.Toolbox != nil && rt.Toolbox.Scheduler != nil {
 		rt.Toolbox.Scheduler.Stop()
 	}
 	if rt.telemetry != nil {
@@ -530,7 +552,17 @@ func (rt *Runtime) sessionExtra() string {
 	if rt.Goal != nil {
 		planCtx = rt.Goal.RenderPlanContext()
 	}
-	return prompt.SessionExtra(roleName, rolePrompt, roleSkills, rt.RulesPrompt(), rt.PlanMode(), planCtx)
+	extra := prompt.SessionExtra(roleName, rolePrompt, roleSkills, rt.RulesPrompt(), rt.PlanMode(), planCtx)
+	rt.mu.Lock()
+	pending := append([]inboxEntry(nil), rt.pendingInbox...)
+	rt.mu.Unlock()
+	if note := formatInboxContext(pending); note != "" {
+		if strings.TrimSpace(extra) != "" {
+			extra += "\n\n"
+		}
+		extra += note
+	}
+	return extra
 }
 
 func (rt *Runtime) afterGoalUpdate(state *GoalState) {
@@ -619,6 +651,27 @@ func (rt *Runtime) SetApprover(a policy.Approver) {
 	if rt.Toolbox != nil {
 		rt.Toolbox.Approver = a
 	}
+}
+
+// SetAutomated marks this runtime as an unattended/automated run (scheduled
+// task, batch job). Conversational guards apply only when Automated() is false.
+func (rt *Runtime) SetAutomated(v bool) {
+	if rt == nil {
+		return
+	}
+	rt.mu.Lock()
+	rt.automated = v
+	rt.mu.Unlock()
+}
+
+// Automated reports whether this runtime is an unattended/automated run.
+func (rt *Runtime) Automated() bool {
+	if rt == nil {
+		return false
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.automated
 }
 
 func normalizePermissionProfile(p string) string {

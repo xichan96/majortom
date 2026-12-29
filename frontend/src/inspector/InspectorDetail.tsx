@@ -121,6 +121,11 @@ export function InspectorDetail({
         )}
         <span className={`insp-kind-dot k-${row.kind}`} title={t(KIND_LABELS[row.kind])} />
         <strong className="insp-detail-name">{row.name}</strong>
+        {row.background && (
+          <span className="insp-bg-badge" title={t('后台任务')}>
+            {t('后台')}
+          </span>
+        )}
         <span className={`insp-turn-tag t-${row.turnIndex}`} title={row.turnId}>
           {row.turnLabel}
         </span>

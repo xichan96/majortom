@@ -351,6 +351,11 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font: 650 10px var(--font-mono); color: var(--text);
 }
+.insp-bg-badge {
+  flex: 0 0 auto; padding: 0 4px; border-radius: 4px; font: 650 8px var(--font-mono);
+  line-height: 14px; white-space: nowrap;
+  background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--warn-text);
+}
 .insp-kind-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 6px; background: var(--muted-2); }
 .insp-kind-dot.k-llm { background: var(--muted); }
 .insp-kind-dot.k-approval { background: var(--amber); }

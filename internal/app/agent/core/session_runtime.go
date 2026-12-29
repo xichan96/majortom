@@ -54,6 +54,7 @@ func NewSessionRuntime(parent *Runtime, sessionID string) (*Runtime, error) {
 		baseCtx:    parent.baseCtx,
 		approver:   parent.approver,
 		borrowed:   true,
+		taskMgr:    parent.taskMgr,
 	}
 	// Each session gets its own trace recorder (same append-only file) so Current/LastSummary
 	// stay accurate while sessions run concurrently.
@@ -99,6 +100,7 @@ func NewSessionRuntime(parent *Runtime, sessionID string) (*Runtime, error) {
 		return nil, err
 	}
 	parent.addChild(rt)
+	parent.registerSessionRuntime(id, rt)
 	return rt, nil
 }
 
@@ -136,6 +138,7 @@ func (rt *Runtime) addChild(child *Runtime) {
 func (rt *Runtime) detachChild() {
 	rt.mu.Lock()
 	parent := rt.parent
+	sid := rt.sessionID
 	rt.parent = nil
 	rt.mu.Unlock()
 	if parent == nil {
@@ -147,6 +150,9 @@ func (rt *Runtime) detachChild() {
 			parent.children = append(parent.children[:i], parent.children[i+1:]...)
 			break
 		}
+	}
+	if sid != "" && parent.sessionRuntimes[sid] == rt {
+		delete(parent.sessionRuntimes, sid)
 	}
 	parent.mu.Unlock()
 }
@@ -173,6 +179,14 @@ func (rt *Runtime) buildBridge() *policy.ApprovalBridge {
 					tr.AddHook(time.Since(start))
 				}
 				return hr.Block, hr.Allow, hr.Reason
+			},
+			ClassifyAction: func(ctx context.Context, req policy.ActionClassifyRequest) (string, string, error) {
+				// The permission classifier is an auto-mode safety gate, not a
+				// conversational loop guard: automated runs keep it enabled.
+				if !rt.Config.PermissionClassifier {
+					return policy.ClassifyAllow, "", nil
+				}
+				return rt.classifyAction(ctx, req)
 			},
 			Audit: func(tool, decision, detail string, isErr bool) {
 				if rt.Audit == nil {

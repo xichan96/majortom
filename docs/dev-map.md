@@ -15,6 +15,7 @@ mirror is `.github/CODEOWNERS`.
 | Skill package install (upload) | `internal/app/skills/` | @xichan96 | 待指定 |
 | Telemetry / tracing | `internal/app/agent/telemetry/` | @xichan96 | 待指定 |
 | Scheduled tasks | `internal/app/agent/scheduler/` | @xichan96 | 待指定 |
+| Background tasks | `internal/app/agent/core/background_*.go`, `isolated_turn.go`, `runtime_inbox.go`, `cmd/server/handler/background_tasks.go`, `tui/commands.go` (`/tasks`) | @xichan96 | 待指定 |
 | Prompt, roles, tools | `internal/app/agent/{prompt,role,tools,usage}/` | @xichan96 | 待指定 |
 | HTTP / WS service | `cmd/server/{router,handler,middleware}/`, `cmd/server/run/server.go` | @xichan96 | 待指定 |
 | Desktop shell | `cmd/desktop/` | @xichan96 | 待指定 |

@@ -28,6 +28,11 @@ type BridgeHost struct {
 	Workspace func() string
 	// BeforeApproval runs the before_approval hook: block=true denies, allow=true lets it through.
 	BeforeApproval func(ctx context.Context, req ApprovalRequest) (block bool, allow *bool, reason string)
+	// ClassifyAction, when set, is consulted before auto mode / the auto
+	// permission profile auto-approves an action the rule engine marked prompt.
+	// It returns allow (auto-run), ask (fall back to manual confirmation) or
+	// deny (block). A nil callback keeps the legacy auto-approve behavior.
+	ClassifyAction func(ctx context.Context, req ActionClassifyRequest) (verdict, reason string, err error)
 	Audit          func(tool, decision, detail string, isErr bool)
 	// ObservePolicy/ObserveApproval are optional: record policy decisions and manual approval wait time.
 	// callID is the tool call id when the bridge knows it (empty for command checks).
@@ -103,7 +108,7 @@ func (b *ApprovalBridge) audit(tool, decision, detail string, isErr bool) {
 // Check implements cortex's session/policy.CommandPolicy: decide by policy before Bash runs.
 func (b *ApprovalBridge) Check(ctx context.Context, sessionID, command string) (cortexpolicy.CommandDecision, string) {
 	start := time.Now()
-	decision, reason := b.commandDecision(command, "")
+	decision, reason := b.commandDecision(ctx, command, "")
 	if b != nil && b.Host.ObservePolicy != nil {
 		b.Host.ObservePolicy("command_check", time.Since(start), decision, "")
 	}
@@ -118,7 +123,7 @@ func (b *ApprovalBridge) Check(ctx context.Context, sessionID, command string) (
 }
 
 // commandDecision returns allow / ask / deny plus an explanation.
-func (b *ApprovalBridge) commandDecision(command, cwd string) (string, string) {
+func (b *ApprovalBridge) commandDecision(ctx context.Context, command, cwd string) (string, string) {
 	if b == nil || b.Policy == nil {
 		return "ask", "approval policy not initialized"
 	}
@@ -138,20 +143,42 @@ func (b *ApprovalBridge) commandDecision(command, cwd string) (string, string) {
 		msg := "The read-only permission profile (readonly) denies commands that need confirmation or are forbidden:\n" + FormatPolicyResult(res)
 		b.audit("Bash", "denied_readonly", command, true)
 		return "deny", msg
-	case "auto":
-		if res.Decision == DecisionForbidden {
-			msg := "Under the auto permission profile forbidden commands are still denied:\n" + FormatPolicyResult(res)
-			b.audit("Bash", "denied_forbidden", command, true)
-			return "deny", msg
+	case "ask":
+		// The ask profile forces manual confirmation even in auto mode.
+	default:
+		if profile == "auto" || (b.Policy.Mode() == ApprovalAuto && profile != "ask") {
+			if res.Decision == DecisionForbidden {
+				msg := "Under the auto permission profile forbidden commands are still denied:\n" + FormatPolicyResult(res)
+				b.audit("Bash", "denied_forbidden", command, true)
+				return "deny", msg
+			}
+			if res.Decision == DecisionPrompt {
+				verdict, reason, classified := b.classifyAutoAction(ctx, ActionClassifyRequest{
+					Tool: "Bash", Command: command, Cwd: cwd, Workspace: b.workspace(),
+				})
+				if classified {
+					switch verdict {
+					case ClassifyAllow:
+						b.audit("Bash", "allowed_classifier", command, false)
+						return "allow", ""
+					case ClassifyAsk:
+						// Riskier than auto mode should handle: fall through to
+						// the manual confirmation path below.
+					default:
+						msg := "The permission classifier denied the command"
+						if reason != "" {
+							msg += ": " + reason
+						}
+						b.audit("Bash", "denied_classifier", command+" — "+reason, true)
+						return "deny", msg + "\n" + FormatPolicyResult(res)
+					}
+				} else {
+					return "allow", ""
+				}
+			} else {
+				return "allow", ""
+			}
 		}
-		return "allow", ""
-	}
-	if b.Policy.Mode() == ApprovalAuto && profile != "ask" {
-		if res.Decision == DecisionForbidden {
-			b.audit("Bash", "denied_forbidden", command, true)
-			return "deny", "Under auto approval mode forbidden commands are still denied:\n" + FormatPolicyResult(res)
-		}
-		return "allow", ""
 	}
 	if res.Decision == DecisionAllow {
 		return "allow", ""
@@ -292,16 +319,12 @@ func stringArg(args map[string]any, keys ...string) string {
 
 func (b *ApprovalBridge) authorizeCommand(ctx context.Context, command, cwd, callID string) (bool, error) {
 	cwd = b.effectiveCwd(cwd)
-	decision, reason := b.commandDecision(command, cwd)
+	decision, reason := b.commandDecision(ctx, command, cwd)
 	switch decision {
 	case "allow":
 		return true, nil
 	case "deny":
 		return false, errors.New(reason)
-	}
-	profile := b.profile()
-	if profile == "full" || profile == "auto" || (b.Policy.Mode() == ApprovalAuto && profile != "ask") {
-		return true, nil
 	}
 	req, key := b.shellRequest(command, cwd)
 	if req.DefaultDeny {
@@ -322,15 +345,36 @@ func (b *ApprovalBridge) authorizeCommand(ctx context.Context, command, cwd, cal
 func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, args map[string]any, callID string) (bool, error) {
 	profile := b.profile()
 	switch profile {
-	case "full", "auto":
+	case "full":
 		return true, nil
 	case "readonly":
 		path := stringArg(args, "file_path", "path")
 		b.audit(toolName, "denied_readonly", path, true)
 		return false, errors.New("The read-only permission profile (readonly) forbids writing files.")
 	}
-	if b.Policy.Mode() == ApprovalAuto && profile != "ask" {
-		return true, nil
+	if profile == "auto" || (b.Policy.Mode() == ApprovalAuto && profile != "ask") {
+		path := stringArg(args, "file_path", "path")
+		verdict, reason, classified := b.classifyAutoAction(ctx, ActionClassifyRequest{
+			Tool: toolName, Path: path, ContentPreview: writeContentPreview(toolName, args),
+			Cwd: b.workspace(), Workspace: b.workspace(),
+		})
+		if !classified {
+			return true, nil
+		}
+		switch verdict {
+		case ClassifyAllow:
+			b.audit(toolName, "allowed_classifier", path, false)
+			return true, nil
+		case ClassifyAsk:
+			// Riskier than auto mode should handle: fall through to manual confirmation.
+		default:
+			msg := "The permission classifier denied writing " + path
+			if reason != "" {
+				msg += ": " + reason
+			}
+			b.audit(toolName, "denied_classifier", path+" — "+reason, true)
+			return false, errors.New(msg)
+		}
 	}
 	req, key, path := b.writeRequest(toolName, args)
 	if b.Policy.rememberedFor(b.sessionID(), key, b.workspace()) {
@@ -403,7 +447,7 @@ func (b *ApprovalBridge) ask(ctx context.Context, req ApprovalRequest, callID st
 // AuthorizeShell is the approval entry point used when running a shell command directly (the TUI/Web ! command).
 func (b *ApprovalBridge) AuthorizeShell(ctx context.Context, command, cwd string) (bool, string) {
 	cwd = b.effectiveCwd(cwd)
-	decision, reason := b.commandDecision(command, cwd)
+	decision, reason := b.commandDecision(ctx, command, cwd)
 	switch decision {
 	case "allow":
 		return true, ""
