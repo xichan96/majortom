@@ -967,12 +967,3 @@ func (m *remoteModel) View() string {
 }
 
 func (m *remoteModel) stylesVal() styles.Styles { return renderStyles }
-
-// RunRemote 启动连接远端 majortom web 服务的 TUI 客户端。
-func RunRemote(baseURL, sessionID string) error {
-	m := newRemoteModel(baseURL, sessionID)
-	p := tea.NewProgram(m)
-	m.sendMsg = p.Send
-	_, err := p.Run()
-	return err
-}

@@ -17,6 +17,7 @@ Options:
   --model NAME                  model name (required: config / --model / MAJORTOM_MODEL)
   --max-steps N                 max model-call steps per turn (default 0 = unlimited)
   --approval-mode MODE          approval mode: manual (default) or auto (allow+prompt run automatically, forbidden is denied)
+  --session ID                  resume a saved session before starting
   --config FILE                 config file (default ~/.majortom/config.toml)
   --data-dir DIR                data directory (default ~/.majortom)
   --yes                         auto-approve all mutating operations (use with care)

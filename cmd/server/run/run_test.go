@@ -140,3 +140,23 @@ func TestMaxStepsZeroMeansUnlimited(t *testing.T) {
 		t.Fatal("parseFlags(--max-steps -1) should fail")
 	}
 }
+
+func TestParseFlagsSession(t *testing.T) {
+	f, err := parseFlags([]string{"--session", "sess-1"})
+	if err != nil {
+		t.Fatalf("parseFlags(--session): %v", err)
+	}
+	if f.resume != "sess-1" {
+		t.Fatalf("resume = %q, want sess-1", f.resume)
+	}
+	f, err = parseFlags([]string{"--session=sess-2"})
+	if err != nil {
+		t.Fatalf("parseFlags(--session=): %v", err)
+	}
+	if f.resume != "sess-2" {
+		t.Fatalf("inline resume = %q, want sess-2", f.resume)
+	}
+	if _, err := parseFlags([]string{"--session"}); err == nil {
+		t.Fatal("parseFlags(--session) without value should fail")
+	}
+}

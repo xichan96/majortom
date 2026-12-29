@@ -54,6 +54,7 @@ type flags struct {
 	showVer      bool
 	traceTurns   int
 	traceSession string
+	resume       string
 	traceFile    string
 	traceJSON    bool
 	positional   []string
@@ -116,6 +117,7 @@ func parseFlags(args []string) (flags, error) {
 				return f, err
 			}
 			f.traceSession = v
+			f.resume = v
 		case "--file":
 			v, err := take(&i, name, inline)
 			if err != nil {
@@ -289,6 +291,19 @@ func Main(opts Options) error {
 			input = expanded
 		}
 		return ag.RunTurn(ctx, input)
+	}
+
+	// Resume a saved session before entering the interactive UI.
+	if id := strings.TrimSpace(f.resume); id != "" {
+		resolved, rerr := agent.ResolveSessionRef(store, id)
+		if rerr != nil {
+			return fmt.Errorf("cannot resume session %q: %w", id, rerr)
+		}
+		data, rerr := rt.ResumeSession(resolved)
+		if rerr != nil {
+			return fmt.Errorf("cannot resume session %q: %w", id, rerr)
+		}
+		fmt.Fprintf(opts.Stdout, "resumed session %s (%d messages)\n", data.ID, len(data.Messages))
 	}
 
 	// Interactive mode: prefer the TUI on a TTY

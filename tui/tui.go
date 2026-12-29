@@ -4,6 +4,8 @@ package tui
 import (
 	"context"
 	"fmt"
+	"io"
+	"strings"
 
 	cortexlogger "github.com/xichan96/cortex/pkg/logger"
 
@@ -47,5 +49,27 @@ func Run(ctx context.Context, rt *agent.Runtime) error {
 	p := tea.NewProgram(m)
 	m.send = p.Send
 	_, err := p.Run()
+	printResumeHint(rt.Toolbox.Out, ResumeCommand(rt.ActiveSessionID(), ""))
 	return err
+}
+
+// ResumeCommand returns the shell command that reopens the given session, or "" when there is
+// nothing to resume. serverURL empty means the local agent; otherwise the remote TUI client.
+func ResumeCommand(sessionID, serverURL string) string {
+	id := strings.TrimSpace(sessionID)
+	if id == "" {
+		return ""
+	}
+	if base := strings.TrimRight(strings.TrimSpace(serverURL), "/"); base != "" {
+		return fmt.Sprintf("majortom tui --server %s --session %s", base, id)
+	}
+	return "majortom --session " + id
+}
+
+// printResumeHint writes the resume command after the TUI has left the terminal.
+func printResumeHint(out io.Writer, cmd string) {
+	if out == nil || cmd == "" {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "\nResume this session: %s\n", cmd)
 }

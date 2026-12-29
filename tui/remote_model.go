@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 
 type remoteModel struct {
 	baseURL, sessionID                            string
+	out                                           io.Writer
 	conn                                          *websocket.Conn
 	sendMsg                                       func(tea.Msg)
 	width, height                                 int
@@ -44,4 +47,26 @@ type remoteModel struct {
 	intro                                         welcomeIntroState
 	approval                                      *remoteApproval
 	question                                      *remoteQuestion
+}
+
+// printResumeHint writes the resume command after the remote TUI has left the terminal.
+func (m *remoteModel) printResumeHint() {
+	if m == nil {
+		return
+	}
+	out := m.out
+	if out == nil {
+		out = os.Stdout
+	}
+	printResumeHint(out, ResumeCommand(m.sessionID, m.baseURL))
+}
+
+// RunRemote 启动连接远端 majortom web 服务的 TUI 客户端。
+func RunRemote(baseURL, sessionID string) error {
+	m := newRemoteModel(baseURL, sessionID)
+	p := tea.NewProgram(m)
+	m.sendMsg = p.Send
+	_, err := p.Run()
+	m.printResumeHint()
+	return err
 }
