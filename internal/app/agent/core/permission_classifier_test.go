@@ -65,7 +65,6 @@ func newClassifierTestRuntime(t *testing.T, srvURL string, classifier bool) *Run
 
 func TestPermissionClassifierRuntimeWiringAndCache(t *testing.T) {
 	var classifyCalls int32
-	verdict := "allow"
 	reply := `{"verdict":"allow","reason":"routine command"}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -109,8 +108,7 @@ func TestPermissionClassifierRuntimeWiringAndCache(t *testing.T) {
 	}
 
 	// A different command is classified again; deny blocks it.
-	verdict = "deny"
-	reply = fmt.Sprintf(`{"verdict":%q,"reason":"dangerous"}`, verdict)
+	reply = `{"verdict":"deny","reason":"dangerous"}`
 	if ok, msg := rt.bridge.AuthorizeShell(ctx, "npm publish --access public", rt.Workspace); ok || !strings.Contains(msg, "dangerous") {
 		t.Fatalf("classifier deny should block: ok=%v msg=%s", ok, msg)
 	}

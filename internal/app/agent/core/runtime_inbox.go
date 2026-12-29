@@ -25,17 +25,6 @@ func (rt *Runtime) registerSessionRuntime(sessionID string, child *Runtime) {
 	rt.mu.Unlock()
 }
 
-func (rt *Runtime) unregisterSessionRuntime(sessionID string, child *Runtime) {
-	if rt == nil {
-		return
-	}
-	rt.mu.Lock()
-	if rt.sessionRuntimes[sessionID] == child {
-		delete(rt.sessionRuntimes, sessionID)
-	}
-	rt.mu.Unlock()
-}
-
 func (rt *Runtime) findSessionRuntime(sessionID string) *Runtime {
 	if rt == nil || strings.TrimSpace(sessionID) == "" {
 		return nil

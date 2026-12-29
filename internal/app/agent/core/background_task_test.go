@@ -330,9 +330,9 @@ func TestTaskStoreRejectsInvalidID(t *testing.T) {
 	if err := st.saveTask(BackgroundTaskRecord{ID: "../evil"}); err == nil {
 		t.Fatal("invalid task id must be rejected")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "tasks")); err == nil {
-		// directory may be created only on valid writes; not a hard failure
-	}
+	// The task directory may be created only on valid writes; a leftover empty
+	// directory is tolerated, so there is nothing to assert here.
+	_, _ = os.Stat(filepath.Join(dir, "tasks"))
 }
 
 func TestBackgroundTaskQueueCancelAndTimeout(t *testing.T) {
