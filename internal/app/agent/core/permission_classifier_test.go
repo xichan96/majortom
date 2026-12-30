@@ -185,3 +185,59 @@ func TestClassifierBreakerStopsTurn(t *testing.T) {
 		t.Fatalf("stop reason = %q", dedup.turnStopReason())
 	}
 }
+
+func TestLightweightLLMConfigDisablesThinking(t *testing.T) {
+	ccfg := lightweightLLMConfig(config.Config{
+		Provider: "anthropic", BaseURL: "http://gateway.local/llm/anthropic/v1", Model: "auto", APIKey: "k",
+	}, "auto", 200)
+	if ccfg.ThinkingLevel != "off" {
+		t.Fatalf("ThinkingLevel = %q, want off", ccfg.ThinkingLevel)
+	}
+	if ccfg.MaxTokens != 200 || ccfg.Temperature != 0.01 {
+		t.Fatalf("MaxTokens=%d Temperature=%v, want 200 / 0.01", ccfg.MaxTokens, ccfg.Temperature)
+	}
+	if ccfg.Provider.BaseURL != "http://gateway.local/llm/anthropic" {
+		t.Fatalf("BaseURL = %q, want trailing /v1 stripped for anthropic", ccfg.Provider.BaseURL)
+	}
+}
+
+func TestClassifierSendsThinkingDisabledForAnthropic(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &gotBody)
+		sse := "" +
+			"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"auto\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n" +
+			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" +
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"{\\\"verdict\\\":\\\"allow\\\",\\\"reason\\\":\\\"routine\\\"}\"}}\n\n" +
+			"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
+			"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\n" +
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, sse)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	cfg := config.Config{
+		Provider: "anthropic", BaseURL: srv.URL + "/v1", Model: "auto", APIKey: "x",
+		ApprovalMode: "auto", MaxSteps: 0, MemoryWindow: 50, DataDir: dir,
+		CompressThreshold: 100000, PermissionClassifier: true,
+	}
+	rt, err := NewRuntime(Options{Config: cfg, ConfigPath: filepath.Join(dir, "config.toml"), Workspace: dir, Out: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rt.Close)
+
+	verdict, reason, err := rt.classifyAction(context.Background(), policy.ActionClassifyRequest{
+		Tool: "Bash", Command: "go test ./...", Cwd: rt.Workspace, Workspace: rt.Workspace,
+	})
+	if err != nil || verdict != "allow" || reason != "routine" {
+		t.Fatalf("classifyAction = (%q, %q, %v), want (allow, routine, nil)", verdict, reason, err)
+	}
+	thinking, ok := gotBody["thinking"].(map[string]any)
+	if !ok || thinking["type"] != "disabled" {
+		t.Fatalf("request thinking = %#v, want {\"type\":\"disabled\"}; body=%v", gotBody["thinking"], gotBody)
+	}
+}

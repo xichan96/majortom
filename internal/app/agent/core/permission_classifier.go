@@ -84,17 +84,7 @@ func (rt *Runtime) classifyAction(ctx context.Context, req policy.ActionClassify
 	if v, r, ok := rt.classifierCacheGet(key); ok {
 		return v, r, nil
 	}
-	provider := providerName(cfg)
-	ccfg := cortexconfig.DefaultConfig()
-	ccfg.DefaultModel = model
-	ccfg.DefaultProvider = provider
-	ccfg.Provider = cortexconfig.ProviderConfig{
-		Type:    provider,
-		APIKey:  providerAPIKey(cfg),
-		BaseURL: providerBaseURL(provider, cfg.BaseURL),
-	}
-	ccfg.MaxTokens = permissionClassifierMaxOutputToken
-	ccfg.Temperature = 0.01
+	ccfg := lightweightLLMConfig(cfg, model, permissionClassifierMaxOutputToken)
 	llm, err := cortexconfig.CreateLLMProvider(ccfg)
 	if err != nil {
 		return rt.classifierFailure(err)

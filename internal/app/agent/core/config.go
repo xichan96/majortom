@@ -3,6 +3,8 @@ package core
 import (
 	"strings"
 
+	cortexconfig "github.com/xichan96/cortex/session/config"
+
 	"github.com/xichan96/majortom/internal/app/agent/adapters/instructions"
 	"github.com/xichan96/majortom/internal/config"
 )
@@ -72,4 +74,27 @@ func providerName(cfg config.Config) string {
 		return "anthropic"
 	}
 	return "openai"
+}
+
+// lightweightLLMConfig builds the cortex provider config for the small
+// auxiliary LLM calls (permission classifier, progress judge).
+//
+// Thinking is explicitly disabled: gateways fronting reasoning models default
+// to hidden thinking when the thinking field is absent, which eats the small
+// MaxTokens budget and leaves an empty or truncated reply (no closing JSON
+// brace), so the call fails to parse.
+func lightweightLLMConfig(cfg config.Config, model string, maxTokens int) *cortexconfig.Config {
+	provider := providerName(cfg)
+	ccfg := cortexconfig.DefaultConfig()
+	ccfg.DefaultModel = model
+	ccfg.DefaultProvider = provider
+	ccfg.Provider = cortexconfig.ProviderConfig{
+		Type:    provider,
+		APIKey:  providerAPIKey(cfg),
+		BaseURL: providerBaseURL(provider, cfg.BaseURL),
+	}
+	ccfg.MaxTokens = maxTokens
+	ccfg.Temperature = 0.01
+	ccfg.ThinkingLevel = "off"
+	return ccfg
 }

@@ -296,17 +296,7 @@ func (rt *Runtime) callProgressJudge(ctx context.Context, snap progressJudgeSnap
 	if judgeModel == "" {
 		return "", "", errors.New("progress judge: no model configured")
 	}
-	provider := providerName(cfg)
-	ccfg := cortexconfig.DefaultConfig()
-	ccfg.DefaultModel = judgeModel
-	ccfg.DefaultProvider = provider
-	ccfg.Provider = cortexconfig.ProviderConfig{
-		Type:    provider,
-		APIKey:  providerAPIKey(cfg),
-		BaseURL: providerBaseURL(provider, cfg.BaseURL),
-	}
-	ccfg.MaxTokens = progressJudgeMaxOutputToken
-	ccfg.Temperature = 0.01
+	ccfg := lightweightLLMConfig(cfg, judgeModel, progressJudgeMaxOutputToken)
 	llm, err := cortexconfig.CreateLLMProvider(ccfg)
 	if err != nil {
 		return "", "", err
