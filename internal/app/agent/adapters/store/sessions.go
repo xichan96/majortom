@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -191,6 +190,7 @@ func DeleteSession(root, id string) error {
 		unforgetSessionCache(path)
 		return err
 	}
+	sessionIndexForget(root, clean)
 	if err := os.Remove(strings.TrimSuffix(path, ".json") + ".md"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -283,55 +283,10 @@ func splitSkillPrompt(content string) (name, request string, ok bool) {
 	return name, request, true
 }
 
-// ListSessions lists recent sessions (newest update first).
+// ListSessions lists recent sessions (newest update first). The summaries come from the
+// sidecar index (session_index.go), so listing does not deserialise every session history.
 func ListSessions(root string, limit int) []SessionMeta {
-	dir := SessionsDir(root)
-	if dir == "" {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var out []SessionMeta
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		id := strings.TrimSuffix(e.Name(), ".json")
-		data, err := LoadSession(root, id)
-		if err != nil || len(data.Messages) == 0 {
-			continue
-		}
-		meta := SessionMeta{ID: id, Title: data.Title}
-		if t, err := time.Parse(time.RFC3339, data.Updated); err == nil {
-			meta.Updated = t
-		} else if info, err := e.Info(); err == nil {
-			meta.Updated = info.ModTime()
-		}
-		for _, m := range data.Messages {
-			if m.Role == "user" {
-				meta.Turns++
-				if meta.Preview == "" {
-					meta.Preview = sessionPreview(m.Content)
-				}
-			}
-		}
-		if meta.Turns == 0 {
-			continue
-		}
-		out = append(out, meta)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].Updated.Equal(out[j].Updated) {
-			return out[i].Updated.After(out[j].Updated)
-		}
-		return out[i].ID > out[j].ID
-	})
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out
+	return listSessionsIndexed(root, limit)
 }
 
 // FormatSessionList formats the session list.

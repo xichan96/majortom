@@ -76,3 +76,43 @@ func BenchmarkRoutingStoreReadLoop(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkListSessions measures the session list over a directory of histories. Before the
+// sidecar index (session_index.go) every call deserialised and cloned each session file.
+func BenchmarkListSessions(b *testing.B) {
+	for _, sessions := range []int{10, 50} {
+		b.Run(fmt.Sprintf("sessions=%d", sessions), func(b *testing.B) {
+			dir := b.TempDir()
+			payload := make([]byte, 4096)
+			for i := range payload {
+				payload[i] = 'x'
+			}
+			for i := 0; i < sessions; i++ {
+				id, err := NewSessionFile(dir)
+				if err != nil {
+					b.Fatal(err)
+				}
+				msgs := make([]Msg, 0, 40)
+				for j := 0; j < 20; j++ {
+					msgs = append(msgs,
+						Msg{Role: "user", Content: fmt.Sprintf("question-%d-%s", j, payload)},
+						Msg{Role: "assistant", Content: fmt.Sprintf("answer-%d-%s", j, payload)},
+					)
+				}
+				if err := SaveSession(dir, SessionData{ID: id, Messages: msgs}); err != nil {
+					b.Fatal(err)
+				}
+			}
+			// Warm the index so the benchmark measures the steady-state list path.
+			if got := ListSessions(dir, 0); len(got) != sessions {
+				b.Fatalf("expected %d sessions, got %d", sessions, len(got))
+			}
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if got := ListSessions(dir, 0); len(got) != sessions {
+					b.Fatalf("expected %d sessions, got %d", sessions, len(got))
+				}
+			}
+		})
+	}
+}

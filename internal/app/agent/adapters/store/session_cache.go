@@ -244,6 +244,7 @@ func cachedSaveSession(root string, data SessionData) error {
 		return err
 	}
 	entry.dirty = false
+	sessionIndexPut(root, entry.data, time.Now())
 	return nil
 }
 
@@ -264,6 +265,7 @@ func cachedTouchSession(root, id string) error {
 		return err
 	}
 	entry.dirty = false
+	sessionIndexPut(root, entry.data, time.Now())
 	return nil
 }
 
@@ -318,6 +320,7 @@ func cachedSaveSessionTitle(root, id, title string) error {
 	entry.data.Title = title
 	entry.dirty = true
 	entry.cortexCache = nil
+	sessionIndexPut(root, entry.data, time.Now())
 	return nil
 }
 
@@ -363,5 +366,8 @@ func cachedNewSessionFile(root string) (string, error) {
 	entry.dirty = false
 	entry.cortexCache = nil
 	entry.mu.Unlock()
+	// The id may have been reused from a deleted session: drop any stale summary so the fresh
+	// (empty) session is re-derived from its file instead of inheriting the old one.
+	sessionIndexForget(root, id)
 	return id, nil
 }
