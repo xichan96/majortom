@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	agentutils "github.com/xichan96/cortex/agent/utils"
+
 	"github.com/xichan96/majortom/internal/app/agent/policy"
 )
 
@@ -82,16 +84,9 @@ type toolDedupState struct {
 	classifierErrors  int
 	classifierTripped bool
 
-	// Semantic progress judge state (see progress_judge.go). judgeRecent holds
-	// a small window of tool calls/results for the periodic LLM check.
-	judgeMu       sync.Mutex
-	judgeGoal     string
-	judgeStarted  time.Time
-	judgeCalls    int
-	judgeRecent   []progressJudgeCall
-	judgeLastAt   int
-	judgeInFlight bool
-	judgeWarned   bool
+	// progress is the semantic progress monitor (cortex agent/utils): it keeps
+	// a small window of recent tool calls/results for the periodic LLM check.
+	progress *agentutils.ProgressMonitor
 }
 
 // toolCallSignature returns the exact identity of a tool call for cycle
@@ -305,7 +300,7 @@ func newToolDedupState(workspace, sessionID string) *toolDedupState {
 		readSeen:     map[string]bool{},
 		readInFlight: map[string]bool{},
 		bashSeen:     map[string]string{},
-		judgeStarted: time.Now(),
+		progress:     agentutils.NewProgressMonitor(time.Now()),
 	}
 }
 
@@ -613,6 +608,64 @@ func (d *toolDedupState) afterBash(args map[string]any, out any, err error) {
 	d.mu.Lock()
 	d.bashSeen[cmd] = "seen"
 	d.mu.Unlock()
+}
+
+// setTurnGoal records the user request the progress monitor compares recent
+// tool calls against.
+func (d *toolDedupState) setTurnGoal(goal string) {
+	if d == nil || d.progress == nil {
+		return
+	}
+	d.progress.SetGoal(goal)
+}
+
+// recordJudgeResult appends one tool call/result pair to the small recent
+// window inspected by the progress monitor. It never triggers anything itself.
+func (d *toolDedupState) recordJudgeResult(name string, args map[string]any, out any, err error) {
+	if d == nil || d.progress == nil {
+		return
+	}
+	resultText := ""
+	if out != nil {
+		resultText = formatToolOutput(out)
+	}
+	if strings.TrimSpace(resultText) == "" && err != nil {
+		resultText = err.Error()
+	}
+	d.progress.Record(name, args, resultText, err != nil || toolResultIsError(out))
+}
+
+// beginJudge claims the next judge evaluation if enough tool calls have
+// happened since the previous one. The snapshot is a copy, so the judge call
+// runs without holding any lock.
+func (d *toolDedupState) beginJudge() (agentutils.ProgressJudgeSnapshot, bool) {
+	if d == nil || d.progress == nil {
+		return agentutils.ProgressJudgeSnapshot{}, false
+	}
+	return d.progress.Begin()
+}
+
+// abortJudge releases the in-flight slot after a failed judge call so a later
+// check can run again.
+func (d *toolDedupState) abortJudge() {
+	if d == nil || d.progress == nil {
+		return
+	}
+	d.progress.Abort()
+}
+
+// finishJudge applies a verdict. A first "stop" is downgraded to a warning so
+// the main model gets one chance to correct course; a second stop ends the
+// turn.
+func (d *toolDedupState) finishJudge(verdict, reason string) (agentutils.ProgressAction, string) {
+	if d == nil || d.progress == nil {
+		return agentutils.ProgressActionNone, ""
+	}
+	action, msg := d.progress.Finish(verdict, reason)
+	if action == agentutils.ProgressActionStop {
+		d.setTurnStopOutcome(TurnOutcomeProgressJudge, msg)
+	}
+	return action, msg
 }
 
 // turnStopReason returns the reason that aborted this turn (cycle guard or

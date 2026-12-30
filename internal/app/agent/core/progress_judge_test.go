@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	agentutils "github.com/xichan96/cortex/agent/utils"
+
 	"github.com/xichan96/majortom/internal/config"
 )
 
@@ -29,18 +31,18 @@ func TestParseProgressJudgeVerdict(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			v, r, err := parseProgressJudgeVerdict(tc.content)
+			v, err := agentutils.ParseProgressJudgeVerdict(tc.content)
 			if tc.wantErr {
 				if err == nil {
-					t.Fatalf("expected error, got verdict=%q reason=%q", v, r)
+					t.Fatalf("expected error, got verdict=%q reason=%q", v.Verdict, v.Reason)
 				}
 				return
 			}
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if v != tc.wantVerdict || r != tc.wantReason {
-				t.Fatalf("got (%q,%q), want (%q,%q)", v, r, tc.wantVerdict, tc.wantReason)
+			if v.Verdict != tc.wantVerdict || v.Reason != tc.wantReason {
+				t.Fatalf("got (%q,%q), want (%q,%q)", v.Verdict, v.Reason, tc.wantVerdict, tc.wantReason)
 			}
 		})
 	}
@@ -71,11 +73,11 @@ func TestProgressJudgeTriggerAndWarnThenStop(t *testing.T) {
 		t.Fatal("second judge call started while one was in flight")
 	}
 	// First stop verdict is downgraded to a warning.
-	if action, msg := d.finishJudge("stop", "test keeps failing"); action != "warn" || !strings.Contains(msg, "keeps failing") {
+	if action, msg := d.finishJudge("stop", "test keeps failing"); action != agentutils.ProgressActionWarn || !strings.Contains(msg, "keeps failing") {
 		t.Fatalf("first stop should warn: action=%q msg=%q", action, msg)
 	}
-	// Fewer than progressJudgeEvery new calls must not re-trigger.
-	for i := 0; i < progressJudgeEvery-1; i++ {
+	// Fewer than ProgressJudgeEvery new calls must not re-trigger.
+	for i := 0; i < agentutils.ProgressJudgeEvery-1; i++ {
 		d.recordJudgeResult("Bash", cmd, "same failure output", nil)
 		if _, ok := d.beginJudge(); ok {
 			t.Fatalf("judge retriggered after only %d new calls", i+1)
@@ -86,7 +88,7 @@ func TestProgressJudgeTriggerAndWarnThenStop(t *testing.T) {
 		t.Fatal("judge should re-trigger after the interval")
 	}
 	action, msg := d.finishJudge("stop", "still failing with no changes")
-	if action != "stop" || !strings.Contains(msg, "Progress monitor stopped the turn") {
+	if action != agentutils.ProgressActionStop || !strings.Contains(msg, "Progress monitor stopped the turn") {
 		t.Fatalf("second stop should end turn: action=%q msg=%q", action, msg)
 	}
 	if got := d.turnStopReason(); !strings.Contains(got, "still failing with no changes") {
@@ -96,37 +98,37 @@ func TestProgressJudgeTriggerAndWarnThenStop(t *testing.T) {
 
 func TestProgressJudgeContinueResetsWarning(t *testing.T) {
 	d := newToolDedupState(t.TempDir(), "s1")
-	if action, _ := d.finishJudge("warn", "suspicious"); action != "warn" {
+	if action, _ := d.finishJudge("warn", "suspicious"); action != agentutils.ProgressActionWarn {
 		t.Fatalf("warn action = %q", action)
 	}
-	if action, _ := d.finishJudge("continue", "making progress"); action != "" {
+	if action, _ := d.finishJudge("continue", "making progress"); action != agentutils.ProgressActionNone {
 		t.Fatalf("continue action = %q", action)
 	}
 	// After progress resumes, a later stop must warn again rather than stop immediately.
-	if action, _ := d.finishJudge("stop", "stuck again"); action != "warn" {
+	if action, _ := d.finishJudge("stop", "stuck again"); action != agentutils.ProgressActionWarn {
 		t.Fatalf("stop after continue should warn first: %q", action)
 	}
 }
 
 func TestProgressJudgeSnapshotMarksVerifiedWait(t *testing.T) {
-	if !strings.Contains(progressJudgeSystemPrompt, "verified wait") {
+	if !strings.Contains(agentutils.ProgressJudgeSystemPrompt, "verified wait") {
 		t.Fatal("progress judge prompt should describe verified waits")
 	}
 	d := newToolDedupState(t.TempDir(), "s1")
 	d.setTurnGoal("wait for CI")
 	waitCmd := map[string]any{"command": "sleep 5; gh run view 123"}
-	for i := 0; i < progressJudgeMinCalls; i++ {
+	for i := 0; i < agentutils.ProgressJudgeMinCalls; i++ {
 		d.recordJudgeResult("Bash", waitCmd, "job still running", nil)
 	}
 	snap, ok := d.beginJudge()
 	if !ok {
 		t.Fatal("judge should trigger at the minimum call threshold")
 	}
-	if snap.WaitingCalls != progressJudgeWindow {
-		t.Fatalf("waiting_calls = %d, want %d", snap.WaitingCalls, progressJudgeWindow)
+	if snap.WaitingCalls != agentutils.ProgressJudgeWindow {
+		t.Fatalf("waiting_calls = %d, want %d", snap.WaitingCalls, agentutils.ProgressJudgeWindow)
 	}
-	if snap.ConsecutiveSameResults != progressJudgeWindow {
-		t.Fatalf("consecutive_same_results = %d, want %d", snap.ConsecutiveSameResults, progressJudgeWindow)
+	if snap.ConsecutiveSameResults != agentutils.ProgressJudgeWindow {
+		t.Fatalf("consecutive_same_results = %d, want %d", snap.ConsecutiveSameResults, agentutils.ProgressJudgeWindow)
 	}
 	if !snap.RecentCalls[len(snap.RecentCalls)-1].Waiting {
 		t.Fatal("wait call not marked waiting")
@@ -261,7 +263,7 @@ func TestProgressJudgeFailureNeverStopsTurn(t *testing.T) {
 			t.Cleanup(func() { rt.toolDedup.Store(nil) })
 			dedup.setTurnGoal("fix the bug")
 			cmd := map[string]any{"command": "go test ./..."}
-			for i := 0; i < progressJudgeMinCalls; i++ {
+			for i := 0; i < agentutils.ProgressJudgeMinCalls; i++ {
 				dedup.recordJudgeResult("Bash", cmd, "same failure output", nil)
 			}
 
@@ -275,7 +277,7 @@ func TestProgressJudgeFailureNeverStopsTurn(t *testing.T) {
 			if _, ok := dedup.beginJudge(); ok {
 				t.Fatal("judge re-triggered without new tool calls")
 			}
-			for i := 0; i < progressJudgeEvery; i++ {
+			for i := 0; i < agentutils.ProgressJudgeEvery; i++ {
 				dedup.recordJudgeResult("Bash", cmd, "same failure output", nil)
 			}
 			if _, ok := dedup.beginJudge(); !ok {
