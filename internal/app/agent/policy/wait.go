@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"path/filepath"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -40,13 +41,13 @@ func stmtHasBlockingSleep(stmt *syntax.Stmt) (string, bool) {
 		}
 		argv := make([]string, 0, len(c.Args))
 		for _, w := range c.Args {
-			v, ok := wordValue(w)
+			v, ok := wordLiteral(w)
 			if !ok {
-				v = dynamicToken
+				v = dynamicWord
 			}
 			argv = append(argv, v)
 		}
-		if commandBasename(argv[0]) != "sleep" {
+		if commandName(argv[0]) != "sleep" {
 			return "", false
 		}
 		for _, a := range argv[1:] {
@@ -77,4 +78,44 @@ func stmtHasBlockingSleep(stmt *syntax.Stmt) (string, bool) {
 	// UntilClause / WhileClause / ForClause / IfClause bodies are intentionally
 	// not inspected: sleep inside them is a bounded wait, not a blocking sleep.
 	return "", false
+}
+
+// dynamicWord stands in for a word that cannot be reduced to a literal
+// (expansions, substitutions) when inspecting a command's argv.
+const dynamicWord = "\x00dynamic"
+
+// wordLiteral tries to reduce a word to a literal; returns false when it
+// contains dynamic parts such as expansions.
+func wordLiteral(word *syntax.Word) (string, bool) {
+	if word == nil {
+		return "", false
+	}
+	var b strings.Builder
+	for _, part := range word.Parts {
+		switch p := part.(type) {
+		case *syntax.Lit:
+			b.WriteString(p.Value)
+		case *syntax.SglQuoted:
+			b.WriteString(p.Value)
+		case *syntax.DblQuoted:
+			for _, sub := range p.Parts {
+				lit, ok := sub.(*syntax.Lit)
+				if !ok {
+					return "", false
+				}
+				b.WriteString(lit.Value)
+			}
+		default:
+			return "", false
+		}
+	}
+	return b.String(), true
+}
+
+// commandName normalizes absolute paths to their basename (/bin/sleep → sleep).
+func commandName(name string) string {
+	if strings.Contains(name, "/") {
+		return filepath.Base(name)
+	}
+	return name
 }

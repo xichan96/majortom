@@ -335,7 +335,7 @@ internal/
     agent.go         stable entry point (public aliases)
     core/            runtime host: cortex session/factory wiring, sessions, tool policy, goal plan, model switching
     adapters/        host capability adapters (instructions / skills / store / memory / workspace / hooks / audit)
-    policy/          approval policy engine + cortex approval pipeline Bridge / CommandPolicy
+    policy/          host approval layer (ApprovalPolicy / Bridge / CommandPolicy) on cortex agent/policy
     prompt/          system prompts and per-session appended prompts
     role/            role pack discovery
     tools/           majortom-specific tools (stdio MCP, get_time, ...)
