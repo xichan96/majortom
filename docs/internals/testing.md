@@ -17,7 +17,7 @@ Total: **45.3%** (CI floor **44%** — a regression gate, not a target).
 | `internal/app/agent/adapters/memory` | 37.2% | |
 | `internal/app/agent/adapters/store` | 55.4% | |
 | `internal/app/agent/core` | 55.7% | the big one; target 70% |
-| `internal/app/agent/policy` | 61.6% | |
+| `internal/app/agent/policy` | 58.9% | |
 | `internal/app/agent/prompt` | 5.3% | prompt text only; low value |
 | `internal/app/agent/telemetry` | 82.6% | |
 | `internal/pkg/toolfmt` | 67.1% | |
