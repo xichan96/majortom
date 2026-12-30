@@ -45,7 +45,7 @@ const (
 
 // Event is an event emitted while the agent runs (consumed by the TUI / plain-text / web output).
 type Event struct {
-	Type       string // assistant_delta / assistant / tool_call / tool_result / notice / plan
+	Type       string // assistant_delta / assistant / thinking_delta / tool_call / tool_result / notice / plan
 	ToolCallID string
 	ToolName   string
 	Summary    string

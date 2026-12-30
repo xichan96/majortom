@@ -49,13 +49,15 @@ func (a *Agent) handleEvent(ctx context.Context, rt *Runtime, sess *cortexsessio
 		}
 		a.emit(Event{Type: "assistant_delta", Content: ev.Content})
 	case cortexsession.EventTypeThinking:
-		// The thinking stream is a no-op (the host UI does not render thinking yet), but it is the first
-		// model output frame of the turn, so TTFT must be recorded; also remember whether the model produced only thinking.
+		// The thinking stream is the first model output frame of the turn, so TTFT must be recorded;
+		// also remember whether the model produced only thinking. The text itself is forwarded to the
+		// UI as a separate event kind so it never mixes into the assistant body.
 		if ev.Content != "" {
 			st.sawThinking = true
 			if tr := rt.currentTurn(); tr != nil {
 				tr.NoteLLMEvent(time.Now())
 			}
+			a.emit(Event{Type: "thinking_delta", Content: ev.Content})
 		}
 	case cortexsession.EventTypeToolInputDelta:
 		// Streaming tool-argument deltas are model output frames (tool_use arguments) too, so they count toward TTFT

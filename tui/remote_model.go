@@ -41,6 +41,7 @@ type remoteModel struct {
 	bgTickScheduled                               bool
 	input                                         InputModel
 	stream                                        strings.Builder
+	thinkingText                                  strings.Builder
 	thinking                                      bool
 	statusText                                    string
 	history                                       []chatMessage

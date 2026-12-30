@@ -48,6 +48,7 @@ export type ToolItem = {
 export type Item =
   | { kind: 'user'; id: string; content: string; attachments?: Attachment[] }
   | { kind: 'assistant'; id: string; content: string; streaming?: boolean }
+  | { kind: 'thinking'; id: string; content: string; streaming?: boolean }
   | { kind: 'notice'; id: string; content: string; error?: boolean }
   | ToolItem
 export interface QueueItem { id: string; text: string; attachments: Attachment[] }

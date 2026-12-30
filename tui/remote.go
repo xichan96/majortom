@@ -2,7 +2,6 @@ package tui
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"github.com/xichan96/majortom/internal/app/agent"
 	"github.com/xichan96/majortom/internal/pkg/charmbracelet/bubbles/textarea"
 	tea "github.com/xichan96/majortom/internal/pkg/charmbracelet/bubbletea"
-	"github.com/xichan96/majortom/internal/pkg/charmbracelet/lipgloss"
 	"github.com/xichan96/majortom/tui/styles"
 )
 
@@ -334,6 +332,9 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 		switch kind {
 		case "assistant_delta":
 			m.stream.WriteString(str("content"))
+			return m, nil
+		case "thinking_delta":
+			m.recordRemoteThinking(str("content"))
 			return m, nil
 		case "assistant":
 			m.stream.Reset()
@@ -920,108 +921,4 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // cycleApprovalMode 在 manual / auto 之间切换并把新值发给服务端。
-func (m *remoteModel) cycleApprovalMode() {
-	next := string(agent.ApprovalAuto)
-	if strings.EqualFold(m.mode, string(agent.ApprovalAuto)) {
-		next = string(agent.ApprovalManual)
-	}
-	m.mode = next
-	m.writeJSON(map[string]any{"type": "set_mode", "mode": next})
-	_ = m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched: %s (shift+tab to cycle)", next)})
-}
-
-func (m *remoteModel) handleThemeCommand(t string) tea.Cmd {
-	_, rest := agent.SplitSlashCommand(t)
-	if strings.TrimSpace(rest) == "" {
-		return m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Current theme: %s (available: %s)", styles.ThemeName(), strings.Join(styles.ThemeNames(), " / "))})
-	}
-	if err := applyTheme(rest); err != nil {
-		return m.emit(chatMessage{Role: "error", Content: err.Error()})
-	}
-	// 需要刷新所有已打印历史：清屏后按新主题重绘
-	m.transcript = append(m.transcript, chatMessage{Role: "system", Content: "Theme switched: " + styles.ThemeName()})
-	return m.repaint()
-}
-
-func (m *remoteModel) View() string {
-	if m.intro.active {
-		return m.introView()
-	}
-	var parts []string
-	if m.stream.Len() > 0 {
-		txt := strings.TrimSpace(m.stream.String())
-		parts = append(parts, trimRenderedLines(lipgloss.NewStyle().PaddingLeft(2).Width(max(20, m.width-4)).Render(txt)))
-	}
-	if m.approval != nil {
-		parts = append(parts, renderApproval(pendingApproval{req: m.approval.req, selected: m.approval.selected, showDetail: m.approval.showDetail}, m.width, m.stylesVal()))
-	}
-	if m.question != nil && m.question.idx < len(m.question.items) {
-		parts = append(parts, renderQuestionPanel(pendingQuestionState{
-			req:      agent.QuestionRequest{Questions: m.question.items},
-			idx:      m.question.idx,
-			selected: m.question.selected,
-			checked:  m.question.checked,
-		}, m.width, m.stylesVal()))
-	}
-	if m.picker != nil {
-		parts = append(parts, renderSessionPicker(*m.picker, m.width, m.stylesVal()))
-	}
-	if m.modelPicker != nil {
-		parts = append(parts, renderModelPicker(*m.modelPicker, m.width, m.stylesVal()))
-	}
-	if m.showShortcuts {
-		parts = append(parts, renderShortcutOverlay(m.width, m.stylesVal()))
-	}
-	if m.goal != nil && m.goal.Goal != "" && (m.goal.Status == "awaiting_approval" || m.goal.Status == "blocked" || m.goal.Status == "planning") {
-		parts = append(parts, renderPlanPanel(*m.goal, m.width, m.stylesVal()))
-	}
-	if m.agentsOpen {
-		parts = append(parts, renderAgentsPanel(m.agentsTasks, m.agentsSel, m.agentsExpanded, m.width, m.stylesVal()))
-	}
-	var elapsed time.Duration
-	if m.thinking && !m.turnStart.IsZero() {
-		elapsed = time.Since(m.turnStart)
-	}
-	spin := ""
-	if m.thinking && m.question == nil {
-		mode := dotMatrixThinking
-		if m.approval != nil {
-			mode = dotMatrixApproval
-		} else if strings.HasPrefix(strings.TrimSpace(m.statusText), "Running ") {
-			mode = dotMatrixPending
-		}
-		spin = renderDotMatrix(mode, dotMatrixPhaseAt(elapsed, dotMatrixPeriodFor(mode)), renderStyles)
-	}
-	parts = append(parts, RenderInputArea(InputAreaOptions{
-		Width:            m.width,
-		InputView:        m.input.View(),
-		Suggestions:      m.input.SuggestionList(),
-		SuggestionIdx:    m.input.SuggestionIdx,
-		Provider:         m.provider,
-		Model:            m.model,
-		DataDir:          m.dataDir,
-		Role:             m.role,
-		ApprovalMode:     m.mode,
-		Permission:       m.permission,
-		Cwd:              m.cwd,
-		Branch:           m.branch,
-		PromptTokens:     m.promptTok,
-		CompletionTokens: m.completion,
-		ContextTokens:    m.ctxTokens,
-		ContextWindow:    m.ctxWindow,
-		Reasoning:        m.reasoning,
-		CostUSD:          m.costUSD,
-		PlanMode:         m.planMode,
-		Goal:             m.goal,
-		Working:          m.thinking && m.question == nil,
-		Spinner:          spin,
-		StatusText:       m.statusText,
-		Elapsed:          elapsed,
-	}, renderStyles))
-	if panel := renderBackgroundTasksPanelWithItems(m.bgTasks, m.bgShells, m.bgPanel, m.width, renderStyles); panel != "" {
-		parts = append(parts, panel)
-	}
-	return strings.Join(parts, "\n")
-}
-
 func (m *remoteModel) stylesVal() styles.Styles { return renderStyles }

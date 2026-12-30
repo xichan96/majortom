@@ -201,7 +201,7 @@ export default function App() {
       if (r.session_id) { sidRef.current = r.session_id; setSid(r.session_id); localStorage.setItem('majortom_sid', r.session_id) }
       setGoal(r.goal || null)
       setStreamingBoth(false)
-      setTimeline((prev) => prev.map((it) => (it.kind === 'assistant' && it.streaming ? { ...it, streaming: false } : it)))
+      setTimeline((prev) => prev.map((it) => ((it.kind === 'assistant' || it.kind === 'thinking') && it.streaming ? { ...it, streaming: false } : it)))
       void refreshSessions()
       // Inspector：ready 后订阅该会话的 trace 广播（连接级订阅，跨回合持续）。
       // ready 在每回合结束也会重发；同一条连接只订阅一次。
@@ -231,6 +231,16 @@ export default function App() {
             return [...prev.slice(0, -1), { ...last, content: last.content + content }]
           }
           return [...prev, { kind: 'assistant', id: uid(), content, streaming: true }]
+        })
+      } else if (kind === 'thinking_delta') {
+        // Thinking is kept in its own collapsed item so it never mixes into the
+        // assistant body; the first delta of a segment creates the item.
+        setTimeline((prev) => {
+          const last = prev[prev.length - 1]
+          if (last && last.kind === 'thinking' && last.streaming) {
+            return [...prev.slice(0, -1), { ...last, content: last.content + content }]
+          }
+          return [...prev, { kind: 'thinking', id: uid(), content, streaming: true }]
         })
       } else if (kind === 'assistant') {
         setTimeline((prev) => {
@@ -325,7 +335,7 @@ export default function App() {
       setTimeline((prev) => [...prev, { kind: 'notice', id: uid(), content: String(m.content || ''), error: role === 'error' }])
     } else if (type === 'done') {
       setStreamingBoth(false)
-      setTimeline((prev) => prev.map((it) => (it.kind === 'assistant' && it.streaming ? { ...it, streaming: false } : it)))
+      setTimeline((prev) => prev.map((it) => ((it.kind === 'assistant' || it.kind === 'thinking') && it.streaming ? { ...it, streaming: false } : it)))
       void refreshSessions()
       drainQueue()
       // Inspector：done 不立刻取消 running 行，等 turn end summary（有界超时兜底）
@@ -646,6 +656,14 @@ export default function App() {
                       </div>
                       <CopyMessageButton text={it.content} />
                     </div>
+                  )
+                }
+                if (it.kind === 'thinking') {
+                  return (
+                    <details key={it.id} className="thinking-row">
+                      <summary>{t('思考过程')}{it.streaming ? ' …' : ''}</summary>
+                      <div className="thinking-body">{it.content}</div>
+                    </details>
                   )
                 }
                 if (it.kind === 'assistant') {

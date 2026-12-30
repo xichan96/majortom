@@ -94,6 +94,7 @@ type model struct {
 	pendingQ        *pendingQuestionState
 	pendingImages   []agent.Attachment
 	streamText      strings.Builder
+	thinkingText    strings.Builder
 	pendingClear    bool
 	turnStart       time.Time
 	showShortcuts   bool
@@ -435,6 +436,11 @@ func (m *model) View() string {
 		return m.welcomeIntroView()
 	}
 	var parts []string
+	if m.thinkingText.Len() > 0 {
+		// Collapsed one-line hint: the full reasoning is never dumped into the
+		// dynamic area, only a running indicator with its last line.
+		parts = append(parts, renderThinkingHint(m.thinkingText.String(), m.width, &m.styles))
+	}
 	if m.streamText.Len() > 0 {
 		txt := strings.TrimSpace(m.streamText.String())
 		if txt != "" {
@@ -660,8 +666,13 @@ func (m *model) handleOpEvent(ev agent.Event) {
 	switch ev.Type {
 	case "assistant_delta":
 		m.streamText.WriteString(ev.Content)
+	case "thinking_delta":
+		// Thinking is rendered as a collapsed one-line hint in the dynamic area; it
+		// never enters the assistant body or the scrollback transcript.
+		m.thinkingText.WriteString(ev.Content)
 	case "assistant":
 		m.streamText.Reset()
+		m.thinkingText.Reset()
 		m.messages = append(m.messages, chatMessage{Role: "assistant", Content: ev.Content})
 	case "notice":
 		m.messages = append(m.messages, chatMessage{Role: "system", Content: ev.Content})
