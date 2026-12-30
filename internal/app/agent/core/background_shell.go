@@ -23,16 +23,12 @@ func isBackgroundBashArgs(args map[string]any) bool {
 	return false
 }
 
-// watchBackgroundShellResult starts a completion watcher for a Bash call that
-// was launched in the background. It only emits notifications for interactive
-// conversation runtimes; automated runtimes keep completion in their own task
-// context.
+// watchBackgroundShellResult records a Bash call launched in the background in
+// the runtime's shell registry and starts a completion watcher. Interactive
+// conversation runtimes also emit a completion notification; automated runtimes
+// keep completion in their own task context.
 func (rt *Runtime) watchBackgroundShellResult(ctx context.Context, name string, args map[string]any, out any) {
-	if rt == nil || rt.Automated() || !rt.Config.BackgroundNotifyEnabled || name != "Bash" {
-		return
-	}
-	background := isBackgroundBashArgs(args)
-	if !background {
+	if rt == nil || name != "Bash" || !isBackgroundBashArgs(args) {
 		return
 	}
 	result, ok := out.(map[string]interface{})
@@ -53,19 +49,33 @@ func (rt *Runtime) watchBackgroundShellResult(ctx context.Context, name string, 
 	}
 	cmd, _ := args["command"].(string)
 	origin := rt.ActiveSessionID()
+	rt.bgShells.register(origin, shellID, cmd, mgr, bs)
+	notify := !rt.Automated() && rt.Config.BackgroundNotifyEnabled
 	go func() {
 		bs.Wait()
 		// A killed/closed shell is removed from the manager; do not report a
 		// false completion for it.
 		if _, still := mgr.Get(shellID); !still {
+			rt.bgShells.markGone(shellID)
 			return
 		}
-		_, _, _, err := bs.GetOutput()
+		stdout, stderr, _, err := bs.GetOutput()
 		status := "done"
 		exitCode := 0
 		if err != nil {
 			status = "failed"
 			exitCode = shell.ExitCode(err)
+		}
+		output := strings.TrimSpace(stdout)
+		if errOut := strings.TrimSpace(stderr); errOut != "" {
+			if output != "" {
+				output += "\n"
+			}
+			output += errOut
+		}
+		rt.bgShells.complete(shellID, status, exitCode, output, err)
+		if !notify {
+			return
 		}
 		summary := fmt.Sprintf("background shell %s finished: status=%s exit_code=%d command=%s",
 			shellID, status, exitCode, clipRunes(strings.TrimSpace(cmd), 200))

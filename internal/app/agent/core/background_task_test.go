@@ -314,6 +314,16 @@ func TestBackgroundShellCompletionNotification(t *testing.T) {
 		entries := rt.taskMgr.store.pendingInbox(sid)
 		for _, e := range entries {
 			if e.Kind == "background_shell" && strings.Contains(e.Summary, "background shell") {
+				shells := rt.BackgroundShells(sid)
+				if len(shells) != 1 {
+					t.Fatalf("BackgroundShells = %+v, want 1 entry", shells)
+				}
+				if !strings.Contains(shells[0].Command, "bg-done") || shells[0].Status != "done" || !strings.Contains(shells[0].Output, "bg-done") {
+					t.Fatalf("shell record = %+v, want done with command/output", shells[0])
+				}
+				if len(rt.BackgroundShells("other-session")) != 0 {
+					t.Fatal("shells must be scoped to their origin session")
+				}
 				return
 			}
 		}

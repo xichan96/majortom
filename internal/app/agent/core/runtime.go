@@ -110,6 +110,7 @@ type Runtime struct {
 	// Background task manager is owned by the host runtime and shared with
 	// per-session runtimes (docs/adr/0006-async-tasks.md).
 	taskMgr         *backgroundTaskManager
+	bgShells        *backgroundShellRegistry
 	sessionRuntimes map[string]*Runtime
 	pendingInbox    []inboxEntry
 
@@ -209,6 +210,7 @@ func NewRuntime(opts Options) (*Runtime, error) {
 	rt.bridge = rt.buildBridge()
 	rt.sessionRuntimes = map[string]*Runtime{}
 	rt.taskMgr = newBackgroundTaskManager(rt)
+	rt.bgShells = newBackgroundShellRegistry()
 
 	// Initial session: session log (a new one is created if the caller did not specify one)
 	rt.RefreshInstructions()

@@ -294,7 +294,9 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 			h.goSession(slot, func() { sendBackgroundTasks(slot.rt, slot.id, c) })
 		case "background_tasks_cancel":
 			h.goSession(slot, func() {
-				_, _ = slot.rt.CancelBackgroundTask(slot.id, msg.TaskID)
+				if _, err := slot.rt.CancelBackgroundTask(slot.id, msg.TaskID); err != nil {
+					_ = slot.rt.CancelBackgroundShell(slot.id, msg.TaskID)
+				}
 				sendBackgroundTasks(slot.rt, slot.id, c)
 			})
 		case "resume":

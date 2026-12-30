@@ -59,6 +59,7 @@ type (
 	ActiveTurn      = core.ActiveTurn
 
 	BackgroundTaskRecord = core.BackgroundTaskRecord
+	BackgroundShellInfo  = core.BackgroundShellInfo
 )
 
 var (

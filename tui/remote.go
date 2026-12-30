@@ -413,9 +413,16 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 				_ = json.Unmarshal(b, &tasks)
 			}
 		}
+		var shells []agent.BackgroundShellInfo
+		if raw, ok := msg["shells"]; ok {
+			if b, err := json.Marshal(raw); err == nil {
+				_ = json.Unmarshal(b, &shells)
+			}
+		}
 		m.bgTasks = tasks
-		m.bgPanel.clamp(m.bgTasks)
-		if !hasActiveBackgroundTasks(m.bgTasks) {
+		m.bgShells = shells
+		m.bgPanel.clamp(m.bgItems())
+		if !hasActiveBgItems(m.bgItems()) {
 			m.bgTickScheduled = false
 			return m, nil
 		}
@@ -545,11 +552,12 @@ func (m *remoteModel) repaint() tea.Cmd {
 // remoteBgTaskKey handles keys while the background task panel is open on a
 // remote session; unknown keys are ignored by the caller.
 func (m *remoteModel) remoteBgTaskKey(msg tea.KeyMsg) {
+	items := m.bgItems()
 	switch msg.String() {
 	case "up", "k":
-		m.bgPanel.move(m.bgTasks, -1)
+		m.bgPanel.move(items, -1)
 	case "down", "j":
-		m.bgPanel.move(m.bgTasks, 1)
+		m.bgPanel.move(items, 1)
 	case "enter":
 		m.bgPanel.expanded = !m.bgPanel.expanded
 	case "c":
@@ -564,8 +572,8 @@ func (m *remoteModel) remoteBgTaskKey(msg tea.KeyMsg) {
 
 // cancelSelectedBgTask asks the server to cancel the task under the cursor.
 func (m *remoteModel) cancelSelectedBgTask() {
-	if t, ok := m.bgPanel.selectedTask(m.bgTasks); ok && (t.Status == "running" || t.Status == "queued") {
-		m.writeJSON(map[string]any{"type": "background_tasks_cancel", "task_id": t.ID})
+	if it, ok := m.bgPanel.selected(m.bgItems()); ok && it.active() {
+		m.writeJSON(map[string]any{"type": "background_tasks_cancel", "task_id": it.ID})
 	}
 	m.requestBackgroundTasks()
 }
@@ -1010,7 +1018,7 @@ func (m *remoteModel) View() string {
 		StatusText:       m.statusText,
 		Elapsed:          elapsed,
 	}, renderStyles))
-	if panel := renderBackgroundTasksPanelWithState(m.bgTasks, m.bgPanel, m.width, renderStyles); panel != "" {
+	if panel := renderBackgroundTasksPanelWithItems(m.bgTasks, m.bgShells, m.bgPanel, m.width, renderStyles); panel != "" {
 		parts = append(parts, panel)
 	}
 	return strings.Join(parts, "\n")

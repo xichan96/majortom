@@ -56,6 +56,7 @@ func NewSessionRuntime(parent *Runtime, sessionID string) (*Runtime, error) {
 		approver:   parent.approver,
 		borrowed:   true,
 		taskMgr:    parent.taskMgr,
+		bgShells:   parent.bgShells,
 	}
 	// Each session gets its own trace recorder (same append-only file) so Current/LastSummary
 	// stay accurate while sessions run concurrently.

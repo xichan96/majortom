@@ -106,6 +106,7 @@ type model struct {
 	agentsSel       int
 	agentsExpanded  bool
 	bgTasks         []agent.BackgroundTaskRecord
+	bgShells        []agent.BackgroundShellInfo
 	bgPanel         bgTaskPanelState
 	bgTickScheduled bool
 	shellRunning    bool
@@ -468,7 +469,7 @@ func (m *model) View() string {
 		parts = append(parts, renderPendingImages(m.pendingImages, m.width, m.styles))
 	}
 	parts = append(parts, m.inputAreaView())
-	if panel := renderBackgroundTasksPanelWithState(m.bgTasks, m.bgPanel, m.width, m.styles); panel != "" {
+	if panel := renderBackgroundTasksPanelWithItems(m.bgTasks, m.bgShells, m.bgPanel, m.width, m.styles); panel != "" {
 		parts = append(parts, panel)
 	}
 	return strings.Join(parts, "\n")
@@ -586,6 +587,14 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.input.TextInput.Focus()
+		m.refreshBackgroundTasks()
+		if tick := m.backgroundTasksTick(); tick != nil {
+			if rearm != nil {
+				rearm = tea.Batch(rearm, tick)
+			} else {
+				rearm = tick
+			}
+		}
 		m.refresh()
 		return m, m.drainQueue(rearm)
 

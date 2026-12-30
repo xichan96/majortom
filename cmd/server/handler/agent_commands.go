@@ -95,11 +95,15 @@ func cmdAgents(rt *agent.Runtime, rest string) string {
 
 func cmdTasks(rt *agent.Runtime, rest string) string {
 	if f := strings.Fields(rest); len(f) >= 2 && strings.EqualFold(f[0], "cancel") {
-		rec, err := rt.CancelBackgroundTask(rt.ActiveSessionID(), f[1])
-		if err != nil {
-			return "error: " + err.Error()
+		sessionID := rt.ActiveSessionID()
+		rec, err := rt.CancelBackgroundTask(sessionID, f[1])
+		if err == nil {
+			return fmt.Sprintf("background task %s: %s", rec.ID, rec.Status)
 		}
-		return fmt.Sprintf("background task %s: %s", rec.ID, rec.Status)
+		if shellErr := rt.CancelBackgroundShell(sessionID, f[1]); shellErr == nil {
+			return fmt.Sprintf("background shell %s: killed", f[1])
+		}
+		return "error: " + err.Error()
 	}
 	if trimmed := strings.TrimSpace(rest); trimmed != "" && !strings.EqualFold(trimmed, "list") {
 		return "usage: /tasks | /tasks list | /tasks cancel <task_id>"

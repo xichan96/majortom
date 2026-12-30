@@ -270,12 +270,17 @@ Keys:
 	case "tasks":
 		f := strings.Fields(rest)
 		if len(f) >= 2 && strings.EqualFold(f[0], "cancel") {
-			rec, err := m.rt.CancelBackgroundTask(m.rt.ActiveSessionID(), f[1])
+			sessionID := m.rt.ActiveSessionID()
+			rec, err := m.rt.CancelBackgroundTask(sessionID, f[1])
 			role := "system"
 			content := fmt.Sprintf("background task %s: %s", rec.ID, rec.Status)
 			if err != nil {
-				role = "error"
-				content = err.Error()
+				if shellErr := m.rt.CancelBackgroundShell(sessionID, f[1]); shellErr == nil {
+					content = fmt.Sprintf("background shell %s: killed", f[1])
+				} else {
+					role = "error"
+					content = err.Error()
+				}
 			}
 			m.messages = append(m.messages, chatMessage{Role: role, Content: content})
 			return true, nil
@@ -292,7 +297,7 @@ Keys:
 		m.bgPanel.open = true
 		m.bgPanel.expanded = false
 		m.bgPanel.sel = 0
-		m.bgPanel.clamp(m.bgTasks)
+		m.bgPanel.clamp(m.bgItems())
 		return true, m.backgroundTasksTick()
 	case "theme":
 		if strings.TrimSpace(rest) == "" {
