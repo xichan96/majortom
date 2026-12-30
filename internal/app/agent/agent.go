@@ -181,6 +181,7 @@ var (
 var (
 	NewStore           = store.NewStore
 	FormatNoteList     = store.FormatNoteList
+	SaveSession        = store.SaveSession
 	AuditPathFor       = audit.AuditPathFor
 	ErrSessionNotFound = store.ErrSessionNotFound
 )

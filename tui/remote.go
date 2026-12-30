@@ -542,6 +542,12 @@ func (m *remoteModel) repaint() tea.Cmd {
 }
 
 func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// shift+tab 切换审批模式：--session 走的是 remote 客户端，切换必须发给服务端
+	// （set_mode 帧），由服务端改 Policy 并回一帧 ready 同步显示。
+	if msg.String() == "shift+tab" {
+		m.cycleApprovalMode()
+		return m, nil
+	}
 	if m.approval != nil {
 		opts := approvalOptions(m.approval.req)
 		n := len(opts)
@@ -870,6 +876,17 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	return m, cmd
+}
+
+// cycleApprovalMode 在 manual / auto 之间切换并把新值发给服务端。
+func (m *remoteModel) cycleApprovalMode() {
+	next := string(agent.ApprovalAuto)
+	if strings.EqualFold(m.mode, string(agent.ApprovalAuto)) {
+		next = string(agent.ApprovalManual)
+	}
+	m.mode = next
+	m.writeJSON(map[string]any{"type": "set_mode", "mode": next})
+	_ = m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched: %s (shift+tab to cycle)", next)})
 }
 
 func (m *remoteModel) handleThemeCommand(t string) tea.Cmd {

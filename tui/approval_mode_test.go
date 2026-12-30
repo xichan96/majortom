@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/xichan96/majortom/internal/app/agent"
@@ -39,5 +40,75 @@ func TestShiftTabTogglesApprovalModeDespiteOverlays(t *testing.T) {
 				t.Fatalf("config approval mode = %q, want auto", got.rt.Config.ApprovalMode)
 			}
 		})
+	}
+}
+
+// --session 走 remote 客户端：shift+tab 必须把 set_mode 发给服务端并切换本地显示，
+// 否则恢复会话后按键完全没反应（前两次只修了本地 model 的 keybinding）。
+func TestRemoteShiftTabTogglesApprovalMode(t *testing.T) {
+	m := newRemoteModel("http://127.0.0.1:1", "s1")
+	m.width, m.height = 80, 24
+	m.sized, m.ready, m.welcomed = true, true, true
+	m.mode = "manual"
+
+	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	got := nm.(*remoteModel)
+	if got.mode != "auto" {
+		t.Fatalf("mode = %q, want auto", got.mode)
+	}
+	if len(got.transcript) == 0 || !strings.Contains(got.transcript[len(got.transcript)-1].Content, "auto") {
+		t.Fatalf("expected system notice about auto mode, transcript=%+v", got.transcript)
+	}
+
+	nm, _ = got.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	got = nm.(*remoteModel)
+	if got.mode != "manual" {
+		t.Fatalf("mode after second toggle = %q, want manual", got.mode)
+	}
+}
+
+// 服务端回帧的 approval_mode 必须覆盖本地显示，保持与服务端 Policy 一致。
+func TestRemoteReadySyncsApprovalMode(t *testing.T) {
+	m := newRemoteModel("http://127.0.0.1:1", "s1")
+	m.width, m.height = 80, 24
+	m.sized = true
+	m.mode = "manual"
+	_, _ = m.Update(remoteMsg{"type": "ready", "session_id": "s1", "provider": "p", "model": "m", "role": "ops", "approval_mode": "auto"})
+	if m.mode != "auto" {
+		t.Fatalf("mode = %q, want auto after ready frame", m.mode)
+	}
+}
+
+// 恢复 session 之后 shift+tab 仍必须能切换审批模式：/resume 会把 m.pendingClear 置位、
+// 重建 welcome 消息并把 m.printed 归零，这些副作用不能让按键失效。
+func TestShiftTabTogglesApprovalModeAfterResume(t *testing.T) {
+	rt := newSteerTestRuntime(t, "http://127.0.0.1:1/v1")
+	if _, err := rt.SetApprovalMode("manual"); err != nil {
+		t.Fatal(err)
+	}
+	// 造一条已保存的 session，供 /resume 恢复。
+	id := rt.ActiveSessionID()
+	if id == "" {
+		t.Fatal("runtime has no active session id")
+	}
+	if err := agent.SaveSession(rt.Store.Dir, agent.SessionData{
+		ID:       id,
+		Messages: []agent.Msg{{Role: "user", Content: "hello"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	m := newModel(context.Background(), rt, make(chan approvalReq), false)
+	if handled, _ := m.handleLocalCommand("/resume " + id); !handled {
+		t.Fatal("/resume not handled")
+	}
+	if !m.pendingClear {
+		t.Fatal("resume should set pendingClear")
+	}
+
+	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	got := nm.(*model)
+	if got.rt.Policy.Mode() != agent.ApprovalAuto {
+		t.Fatalf("policy mode = %q, want auto", got.rt.Policy.Mode())
 	}
 }
