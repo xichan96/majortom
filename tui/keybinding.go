@@ -12,6 +12,12 @@ import (
 )
 
 func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocognit,gocyclo,funlen // moved verbatim from model.go; pre-existing complexity
+	// shift+tab 切换审批模式必须在最前面处理：恢复 session 后 m.pending / m.picker / 建议列表
+	// 等状态都可能残留，放在后面会被这些分支提前 return 吞掉（表现为按键完全没反应）。
+	if msg.String() == "shift+tab" {
+		m.cycleApprovalMode()
+		return m, nil
+	}
 	if m.setup != nil {
 		m.handleSetupKey(msg)
 		return m, nil
@@ -189,9 +195,6 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocogn
 			m.refreshBottom()
 			return m, nil
 		}
-	case "shift+tab":
-		m.cycleApprovalMode()
-		return m, nil
 	case "pgup", "pgdown":
 		if msg.String() == "pgup" {
 			m.viewport.PageUp()

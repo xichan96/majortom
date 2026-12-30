@@ -306,7 +306,7 @@ func (m *model) approvalMode() string {
 }
 
 func (m *model) cycleApprovalMode() {
-	if m.rt.Policy == nil {
+	if m.rt == nil || m.rt.Policy == nil {
 		m.messages = append(m.messages, chatMessage{Role: "error", Content: "Approval policy is not enabled"})
 		m.refresh()
 		return
