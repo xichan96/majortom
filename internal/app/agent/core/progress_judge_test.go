@@ -215,3 +215,72 @@ func TestProgressJudgeWarnsThenStopsRecurringLoop(t *testing.T) {
 		t.Fatalf("no progress monitor notice emitted: %v", notices)
 	}
 }
+
+// TestProgressJudgeFailureNeverStopsTurn pins the fail-open contract of the
+// progress judge: a judge error (HTTP failure, unparsable reply, unknown
+// verdict) must release the in-flight slot and leave the turn running, so a
+// broken judge model can never block real work.
+func TestProgressJudgeFailureNeverStopsTurn(t *testing.T) {
+	cases := []struct {
+		name string
+		body func(w http.ResponseWriter)
+	}{
+		{name: "http error", body: func(w http.ResponseWriter) {
+			http.Error(w, "judge down", http.StatusInternalServerError)
+		}},
+		{name: "unparsable reply", body: func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, contentSSE("not json at all"))
+		}},
+		{name: "unknown verdict", body: func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, contentSSE(`{"verdict":"maybe","reason":"x"}`))
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				tc.body(w)
+			}))
+			defer srv.Close()
+
+			dir := t.TempDir()
+			cfg := config.Config{
+				Provider: "openai", BaseURL: srv.URL + "/v1", Model: "m", APIKey: "x",
+				ApprovalMode: "auto", MaxSteps: 0, MemoryWindow: 50, DataDir: dir,
+				CompressThreshold: 100000, LoopJudge: true,
+			}
+			rt, err := NewRuntime(Options{Config: cfg, ConfigPath: filepath.Join(dir, "config.toml"), Workspace: dir, Out: io.Discard})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(rt.Close)
+
+			dedup := newToolDedupState(rt.Workspace, rt.ActiveSessionID())
+			rt.toolDedup.Store(dedup)
+			t.Cleanup(func() { rt.toolDedup.Store(nil) })
+			dedup.setTurnGoal("fix the bug")
+			cmd := map[string]any{"command": "go test ./..."}
+			for i := 0; i < progressJudgeMinCalls; i++ {
+				dedup.recordJudgeResult("Bash", cmd, "same failure output", nil)
+			}
+
+			rt.maybeJudgeProgress(context.Background(), dedup)
+
+			if got := dedup.turnStopReason(); got != "" {
+				t.Fatalf("judge failure must not stop the turn: %q", got)
+			}
+			// The failed attempt must release the in-flight slot so a later
+			// check can run again instead of wedging the judge forever.
+			if _, ok := dedup.beginJudge(); ok {
+				t.Fatal("judge re-triggered without new tool calls")
+			}
+			for i := 0; i < progressJudgeEvery; i++ {
+				dedup.recordJudgeResult("Bash", cmd, "same failure output", nil)
+			}
+			if _, ok := dedup.beginJudge(); !ok {
+				t.Fatal("judge slot stayed in flight after a failed call")
+			}
+		})
+	}
+}
