@@ -191,6 +191,10 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		go prewarmGateway(rt.baseCtx, cfg.BaseURL)
 	}
 
+	// Drop spilled tool output left over from earlier runs; the retention window
+	// keeps recent spills readable by resumed sessions.
+	cleanupToolResultSpill(cfg, time.Now())
+
 	rt.initExtras()
 	if servers := rt.mcpServerConfigs(); len(servers) > 0 {
 		rt.mcp = tools.NewMCPManager(servers)
