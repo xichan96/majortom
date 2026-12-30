@@ -90,6 +90,46 @@ Switch the language in the console and the whole UI re-renders on the next paint
 Project-level rules live in `.mjt/AGENTS.md` (or a root `AGENTS.md`) or `.majortom/rules/*.md` at the
 project root.
 
+### Lifecycle hooks
+
+`[[hooks]]` entries run a shell command at a lifecycle node; the payload is passed as JSON on stdin
+and the hook may print `{"block":true,"reason":"..."}` / `{"allow":true}` on stdout. Every hook
+also gets `MAJORTOM_HOOK_EVENT`, `MAJORTOM_HOOK_NAME` and `MAJORTOM_HOOK_SESSION_ID` in its
+environment, and the JSON payload carries `session` / `session_id`.
+
+Decision hooks (their result changes the flow; `fail_closed` blocks on error):
+
+| event | when |
+|---|---|
+| `before_tool` | before a shell command runs (a block denies it) |
+| `after_tool` | after a tool call returns (result and error) |
+| `before_approval` | before an approval is requested (block denies, allow auto-approves) |
+
+Notification hooks (observability only — run in the background, `block`/`allow` and `fail_closed`
+are ignored, and a slow or failing script never delays the turn):
+
+| event | when |
+|---|---|
+| `session_start` | a session starts a turn / is resumed |
+| `session_end` | the runtime is closed |
+| `turn_start` | a turn begins (`turn_id`, `ordinal`, `input`) |
+| `turn_end` | a turn finished normally (`turn_id`, `outcome`) |
+| `turn_error` | a turn ended with an error/cancel (`turn_id`, `outcome`, `reason`) |
+| `approval_waiting` | an approval is about to wait for the user (`title`, `device`, `detail`) |
+| `plan_awaiting_approval` | a plan was submitted and awaits `/plan approve` (`goal`, `plan`) |
+| `goal_completed` | the goal status became `completed` (`goal`, `plan`) |
+| `question_waiting` | the agent is waiting for an answer to `question` |
+
+Example:
+
+```toml
+[[hooks]]
+name = "notify-turn-end"
+event = "turn_end"
+command = "~/.majortom/hooks/notify.sh"
+timeout_seconds = 5
+```
+
 ## Tools
 
 Generic built-in tools (provided by cortex): `Bash`, `Read`/`Write`/`Edit`/`Glob`/`Grep`,

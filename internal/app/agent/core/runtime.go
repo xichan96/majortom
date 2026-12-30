@@ -249,6 +249,7 @@ func (rt *Runtime) Close() {
 }
 
 func (rt *Runtime) close() {
+	rt.NotifyHook(context.Background(), HooksSessionEnd, map[string]any{"reason": "close"})
 	if !rt.borrowed && rt.taskMgr != nil {
 		rt.taskMgr.Shutdown()
 	}
@@ -590,6 +591,16 @@ func (rt *Runtime) afterGoalUpdate(state *GoalState) {
 			sess.CancelCurrentTurn()
 		}
 	}
+	if state.Status == "awaiting_approval" {
+		rt.NotifyHook(context.Background(), HooksPlanAwaitingApproval, map[string]any{
+			"goal": state.Goal, "status": state.Status, "plan": state.FormatMarkdown(),
+		})
+	}
+	if state.Status == "completed" {
+		rt.NotifyHook(context.Background(), HooksGoalCompleted, map[string]any{
+			"goal": state.Goal, "status": state.Status, "plan": state.FormatMarkdown(),
+		})
+	}
 }
 
 func (rt *Runtime) consumePlanStopped() bool {
@@ -598,6 +609,39 @@ func (rt *Runtime) consumePlanStopped() bool {
 	v := rt.planStopped
 	rt.planStopped = false
 	return v
+}
+
+// NotifyHook fires a notification-only lifecycle hook in the background. The
+// result is discarded: notification hooks never block or alter the flow.
+// Every payload carries the session id ("session") and "session_id" so a hook
+// script can tell which conversation the notification belongs to.
+func (rt *Runtime) NotifyHook(ctx context.Context, event string, payload map[string]any) {
+	if rt == nil || rt.Hooks == nil {
+		return
+	}
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	if _, ok := payload["role"]; !ok && rt.activeRoleName() != "" {
+		payload["role"] = rt.activeRoleName()
+	}
+	sid := rt.ActiveSessionID()
+	if sid == "" && rt.SessionLog != nil {
+		sid = rt.SessionLog.ID()
+	}
+	if _, ok := payload["session"]; !ok && sid != "" {
+		payload["session"] = sid
+	}
+	if _, ok := payload["session_id"]; !ok && sid != "" {
+		payload["session_id"] = sid
+	}
+	if _, ok := payload["workspace"]; !ok {
+		payload["workspace"] = rt.workspaceDir()
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	rt.Hooks.Notify(ctx, event, payload)
 }
 
 // RunHook lets the runtime fire a lifecycle hook.

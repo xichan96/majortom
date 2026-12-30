@@ -158,10 +158,19 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 		if retErr != nil {
 			reason = retErr.Error()
 		}
+		outcome := classifyTurnOutcome(retErr, ctx, dedup, st.stopCause)
 		a.setLastTurnResult(TurnResult{
-			Outcome: classifyTurnOutcome(retErr, ctx, dedup, st.stopCause),
+			Outcome: outcome,
 			Reason:  reason,
 		})
+		payload := map[string]any{
+			"turn_id": rt.LastTurnID(), "outcome": string(outcome), "reason": reason,
+		}
+		if retErr != nil {
+			rt.NotifyHook(context.Background(), HooksTurnError, payload)
+			return
+		}
+		rt.NotifyHook(context.Background(), HooksTurnEnd, payload)
 	}()
 	preSessionID := rt.ActiveSessionID()
 	var pendingInbox []inboxEntry
@@ -185,7 +194,9 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 		return err
 	}
 	sessionID := sess.ID()
-
+	if rt.CurrentTurnID() == "" {
+		rt.NotifyHook(ctx, HooksSessionStart, map[string]any{"reason": "turn"})
+	}
 	// Serialize turns of one session. The Web host also holds its own slot lock;
 	// this gate is the guarantee that lives with the turn identity.
 	gate := gateFor(sessionID)
@@ -196,6 +207,9 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 	startedAt := time.Now()
 	meta := rt.beginTurn(turnID, startedAt)
 	defer rt.endTurn(turnID)
+	rt.NotifyHook(ctx, HooksTurnStart, map[string]any{
+		"turn_id": turnID, "ordinal": meta.ordinal, "input": clipUTF8(input, 500),
+	})
 
 	// The store scope is the only proof of ownership for message stamping; it is
 	// closed on every exit path, including errors, cancellation and panics.
@@ -665,6 +679,9 @@ func (a *Agent) handleQuestion(ctx context.Context, rt *Runtime, sess *cortexses
 	if len(req.Questions) == 0 {
 		return
 	}
+	rt.NotifyHook(ctx, HooksQuestionWaiting, map[string]any{
+		"question_id": ev.QuestionID, "count": len(req.Questions), "first": req.Questions[0].Question,
+	})
 	answers := map[string]string{}
 	if rt.Toolbox != nil && rt.Toolbox.Questioner != nil {
 		if got, err := rt.Toolbox.Questioner.Ask(ctx, req); err == nil && got != nil {

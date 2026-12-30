@@ -811,7 +811,11 @@ export function CtxSection({ ctx }: { ctx: SectionCtx }) {
 
 // ---------- MCP 与 Hooks ----------
 
-const HOOK_EVENTS = ['before_tool', 'after_tool', 'before_approval', 'session_start', 'session_end']
+const HOOK_EVENTS = [
+  'before_tool', 'after_tool', 'before_approval', 'session_start', 'session_end',
+  'turn_start', 'turn_end', 'turn_error', 'approval_waiting',
+  'plan_awaiting_approval', 'goal_completed', 'question_waiting',
+]
 
 export function ExtSection({ ctx }: { ctx: SectionCtx }) {
   const { draft, set } = ctx

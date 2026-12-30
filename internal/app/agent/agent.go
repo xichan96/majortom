@@ -129,6 +129,14 @@ const (
 	HookBeforeApproval = hooks.HookBeforeApproval
 	HookSessionStart   = hooks.HookSessionStart
 	HookSessionEnd     = hooks.HookSessionEnd
+
+	HookTurnStart            = hooks.HookTurnStart
+	HookTurnEnd              = hooks.HookTurnEnd
+	HookTurnError            = hooks.HookTurnError
+	HookApprovalWaiting      = hooks.HookApprovalWaiting
+	HookPlanAwaitingApproval = hooks.HookPlanAwaitingApproval
+	HookGoalCompleted        = hooks.HookGoalCompleted
+	HookQuestionWaiting      = hooks.HookQuestionWaiting
 )
 
 var (

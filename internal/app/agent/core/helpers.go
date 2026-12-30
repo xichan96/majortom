@@ -12,6 +12,14 @@ const (
 	HooksBeforeApproval = hooks.HookBeforeApproval
 	HooksSessionStart   = hooks.HookSessionStart
 	HooksSessionEnd     = hooks.HookSessionEnd
+
+	HooksTurnStart            = hooks.HookTurnStart
+	HooksTurnEnd              = hooks.HookTurnEnd
+	HooksTurnError            = hooks.HookTurnError
+	HooksApprovalWaiting      = hooks.HookApprovalWaiting
+	HooksPlanAwaitingApproval = hooks.HookPlanAwaitingApproval
+	HooksGoalCompleted        = hooks.HookGoalCompleted
+	HooksQuestionWaiting      = hooks.HookQuestionWaiting
 )
 
 func clipUTF8(s string, maxRunes int) string {

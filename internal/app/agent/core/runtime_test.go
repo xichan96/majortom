@@ -6,9 +6,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	cortextypes "github.com/xichan96/cortex/agent/types"
 
@@ -44,6 +46,46 @@ func newTestRuntime(t *testing.T, baseURL string) *Runtime {
 	}
 	t.Cleanup(rt.Close)
 	return rt
+}
+
+func TestTurnNotificationHooksCarrySessionID(t *testing.T) {
+	llm := newMockLLM(t, "ok")
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "turn_end.txt")
+	cfg := config.Config{
+		Provider: "openai", BaseURL: strings.TrimRight(llm.URL, "/") + "/v1", Model: "m", APIKey: "x",
+		ApprovalMode: "manual", MaxSteps: 5, MemoryWindow: 50, DataDir: dir, CompressThreshold: 100000,
+		Hooks: []config.HookConfig{{
+			Name: "turn-end", Event: "turn_end",
+			Command:        "printf '%s' \"$MAJORTOM_HOOK_SESSION_ID\" > " + marker,
+			TimeoutSeconds: 5,
+		}},
+	}
+	rt, err := NewRuntime(Options{Config: cfg, ConfigPath: filepath.Join(dir, "config.toml"), Workspace: dir, Out: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(rt.Close)
+	sid := rt.ActiveSessionID()
+	if sid == "" {
+		t.Fatal("empty session id")
+	}
+	if err := rt.Agent.RunTurn(context.Background(), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if raw, err := os.ReadFile(marker); err == nil {
+			if got := strings.TrimSpace(string(raw)); got != sid {
+				t.Fatalf("turn_end hook session id = %q, want %q", got, sid)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("turn_end notification hook did not run")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func TestTurnHistoryAndResume(t *testing.T) {

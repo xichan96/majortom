@@ -179,6 +179,12 @@ func (rt *Runtime) buildBridge() *policy.ApprovalBridge {
 				if tr := rt.currentTurn(); tr != nil {
 					tr.AddHook(time.Since(start))
 				}
+				// Notification: the approval is about to wait for the user.
+				if !hr.Block && (hr.Allow == nil || !*hr.Allow) {
+					rt.NotifyHook(ctx, HooksApprovalWaiting, map[string]any{
+						"title": req.Title, "device": req.Device, "detail": req.Detail,
+					})
+				}
 				return hr.Block, hr.Allow, hr.Reason
 			},
 			GrantTool: func(toolName string) bool {

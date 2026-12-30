@@ -323,9 +323,11 @@ func normalizeHook(i int, h config.HookConfig) (config.HookConfig, bool, error) 
 		return h, false, nil
 	}
 	switch h.Event {
-	case "before_tool", "after_tool", "before_approval", "session_start", "session_end":
+	case "before_tool", "after_tool", "before_approval", "session_start", "session_end",
+		"turn_start", "turn_end", "turn_error", "approval_waiting",
+		"plan_awaiting_approval", "goal_completed", "question_waiting":
 	default:
-		return h, false, fmt.Errorf("invalid event %q on hook row %d (before_tool / after_tool / before_approval / session_start / session_end)", h.Event, i+1)
+		return h, false, fmt.Errorf("invalid event %q on hook row %d (before_tool / after_tool / before_approval / session_start / session_end / turn_start / turn_end / turn_error / approval_waiting / plan_awaiting_approval / goal_completed / question_waiting)", h.Event, i+1)
 	}
 	if h.Command == "" {
 		return h, false, fmt.Errorf("hook row %d is missing command", i+1)
