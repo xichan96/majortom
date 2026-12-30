@@ -41,6 +41,11 @@ type Config struct {
 	// allow 自动放行，ask 回退人工确认，deny 拒绝。分类器不可用时按 deny 处理（fail-closed）。
 	PermissionClassifier      bool   `toml:"permission_classifier"`
 	PermissionClassifierModel string `toml:"permission_classifier_model,omitempty"` // 空值沿用当前主模型
+	// 工具结果落盘：超预算的工具输出写到磁盘，模型只看到首尾预览 + 文件路径。
+	// 默认开启；目录默认 <DataDir>/tool-results，保留期默认 7 天。
+	ToolResultSpill              bool   `toml:"tool_result_spill"`
+	ToolResultSpillDir           string `toml:"tool_result_spill_dir,omitempty"`
+	ToolResultSpillRetentionDays int    `toml:"tool_result_spill_retention_days,omitempty"`
 	// 对话 session 的守卫参数（定时任务等自动化 run 不启用这些对话守卫）。
 	BashTimeoutSeconds             int    `toml:"bash_timeout_seconds,omitempty"`
 	BashMaxTimeoutSeconds          int    `toml:"bash_max_timeout_seconds,omitempty"`
@@ -189,6 +194,8 @@ func defaultConfig() Config {
 		ReserveTokens:                       defaultReserveTokens,
 		AutoCompact:                         true,
 		CompactRatio:                        0.75,
+		ToolResultSpill:                     true,
+		ToolResultSpillRetentionDays:        7,
 		LoopJudge:                           true,
 		PermissionClassifier:                true,
 		BashTimeoutSeconds:                  120,
@@ -399,6 +406,9 @@ func clampDefaults(cfg *Config) {
 	if cfg.CompactRatio <= 0 || cfg.CompactRatio >= 1 {
 		cfg.CompactRatio = 0.75
 	}
+	if cfg.ToolResultSpillRetentionDays <= 0 {
+		cfg.ToolResultSpillRetentionDays = 7
+	}
 	if cfg.BashTimeoutSeconds <= 0 {
 		cfg.BashTimeoutSeconds = 120
 	}
@@ -532,6 +542,11 @@ permission_classifier = true
 # Exact tool-call cycle guard: a period repeated this many times trips the guard.
 # loop_guard_repeats = 3
 # loop_guard_period = 4
+# Tool output over the per-result budget (~120KB) is written to a session-private
+# file and the model gets a path hint it can read back with Read/Grep.
+# tool_result_spill = true
+# tool_result_spill_dir = ""            # default: <data_dir>/tool-results
+# tool_result_spill_retention_days = 7
 # Background tasks (docs/adr/0006-async-tasks.md)
 # background_task_enabled = true
 # background_task_max_concurrent = 3
