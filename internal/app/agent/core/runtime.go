@@ -540,6 +540,11 @@ func (rt *Runtime) ensureSession() (*cortexsession.Session, error) {
 	ctx := store.WithSessionID(rt.baseContext(), sid)
 	created, err := f.CreateSession(ctx, sid,
 		cortexsession.WithExtraSystemPrompt(rt.sessionExtra()),
+		// The default output channel holds only 10 events and emit drops events
+		// once it is full (after a 5s block). Thinking deltas arrive far more
+		// frequently than body chunks, so a small buffer would start losing
+		// assistant_delta frames too once thinking is forwarded to the UI.
+		cortexsession.WithOutputBufferSize(sessionOutputBufferSize),
 		// 0 = no timeout while waiting for the user to answer; the wait is still
 		// interrupted by turn cancellation (user interrupt / session close).
 		cortexsession.WithQuestionBlocking(true, 0),
