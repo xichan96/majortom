@@ -3,10 +3,8 @@ package core
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,7 +29,6 @@ import (
 	"github.com/xichan96/majortom/internal/app/agent/tools"
 	"github.com/xichan96/majortom/internal/app/agent/usage"
 	"github.com/xichan96/majortom/internal/config"
-	"github.com/xichan96/majortom/internal/pkg/util"
 )
 
 const (
@@ -611,59 +608,6 @@ func (rt *Runtime) consumePlanStopped() bool {
 	return v
 }
 
-// NotifyHook fires a notification-only lifecycle hook in the background. The
-// result is discarded: notification hooks never block or alter the flow.
-// Every payload carries the session id ("session") and "session_id" so a hook
-// script can tell which conversation the notification belongs to.
-func (rt *Runtime) NotifyHook(ctx context.Context, event string, payload map[string]any) {
-	if rt == nil || rt.Hooks == nil {
-		return
-	}
-	if payload == nil {
-		payload = map[string]any{}
-	}
-	if _, ok := payload["role"]; !ok && rt.activeRoleName() != "" {
-		payload["role"] = rt.activeRoleName()
-	}
-	sid := rt.ActiveSessionID()
-	if sid == "" && rt.SessionLog != nil {
-		sid = rt.SessionLog.ID()
-	}
-	if _, ok := payload["session"]; !ok && sid != "" {
-		payload["session"] = sid
-	}
-	if _, ok := payload["session_id"]; !ok && sid != "" {
-		payload["session_id"] = sid
-	}
-	if _, ok := payload["workspace"]; !ok {
-		payload["workspace"] = rt.workspaceDir()
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	rt.Hooks.Notify(ctx, event, payload)
-}
-
-// RunHook lets the runtime fire a lifecycle hook.
-func (rt *Runtime) RunHook(ctx context.Context, event string, payload map[string]any) hooks.HookResult {
-	if rt == nil || rt.Hooks == nil {
-		return hooks.HookResult{}
-	}
-	if payload == nil {
-		payload = map[string]any{}
-	}
-	if _, ok := payload["role"]; !ok && rt.activeRoleName() != "" {
-		payload["role"] = rt.activeRoleName()
-	}
-	if _, ok := payload["session"]; !ok && rt.SessionLog != nil {
-		payload["session"] = rt.SessionLog.ID()
-	}
-	if _, ok := payload["workspace"]; !ok {
-		payload["workspace"] = rt.workspaceDir()
-	}
-	return rt.Hooks.Run(ctx, event, payload)
-}
-
 // AuditSession returns the current audit session ID.
 func (rt *Runtime) AuditSession() string {
 	if rt == nil || rt.Toolbox == nil {
@@ -727,112 +671,4 @@ func (rt *Runtime) Automated() bool {
 	return rt.automated
 }
 
-func normalizePermissionProfile(p string) string {
-	switch strings.ToLower(strings.TrimSpace(p)) {
-	case "readonly", "ask", "auto", "full":
-		return strings.ToLower(strings.TrimSpace(p))
-	default:
-		return ""
-	}
-}
-
-// EffectivePermissionProfile returns the effective permission profile: role override > workspace prefix override > global config.
-func (rt *Runtime) EffectivePermissionProfile() string {
-	if rt == nil {
-		return ""
-	}
-	if p := normalizePermissionProfile(rt.Config.RolePermissions[rt.activeRoleName()]); p != "" {
-		return p
-	}
-	ws := rt.workspaceDir()
-	bestLen := -1
-	best := ""
-	for rawPath, prof := range rt.Config.WorkspacePermissions {
-		p := normalizePermissionProfile(prof)
-		if p == "" {
-			continue
-		}
-		path := util.ExpandHomePath(strings.TrimSpace(rawPath))
-		if abs, err := filepath.Abs(path); err == nil {
-			path = abs
-		}
-		if path == "" {
-			continue
-		}
-		if ws == path || strings.HasPrefix(ws, strings.TrimRight(path, string(filepath.Separator))+string(filepath.Separator)) {
-			if len(path) > bestLen {
-				bestLen = len(path)
-				best = p
-			}
-		}
-	}
-	if best != "" {
-		return best
-	}
-	return normalizePermissionProfile(rt.Config.PermissionProfile)
-}
-
-// ApplyPermissionProfile syncs the effective permission profile to the Toolbox.
-func (rt *Runtime) ApplyPermissionProfile() {
-	if rt == nil || rt.Toolbox == nil {
-		return
-	}
-	rt.Toolbox.PermissionProfile = rt.EffectivePermissionProfile()
-}
-
-// SetPermissionProfile sets the global permission profile and applies it immediately.
-func (rt *Runtime) SetPermissionProfile(profile string) error {
-	raw := strings.ToLower(strings.TrimSpace(profile))
-	if raw != "" && normalizePermissionProfile(raw) == "" {
-		return fmt.Errorf("unknown permission profile %q (expected readonly / ask / auto / full)", profile)
-	}
-	rt.Config.PermissionProfile = normalizePermissionProfile(raw)
-	rt.ApplyPermissionProfile()
-	return nil
-}
-
-// PermissionSummary returns the /permission output.
-func (rt *Runtime) PermissionSummary() string {
-	effective := rt.EffectivePermissionProfile()
-	if effective == "" {
-		effective = "follow approval_mode (delegates to the approval mode)"
-	}
-	lines := []string{
-		fmt.Sprintf("effective permission profile: %s", effective),
-		fmt.Sprintf("global permission_profile: %s", orDash(rt.Config.PermissionProfile)),
-	}
-	if p := rt.Config.RolePermissions[rt.activeRoleName()]; p != "" {
-		lines = append(lines, fmt.Sprintf("role @%s override: %s", rt.activeRoleName(), p))
-	}
-	if len(rt.Config.WorkspacePermissions) > 0 {
-		lines = append(lines, "workspace override rules:")
-		for k, v := range rt.Config.WorkspacePermissions {
-			lines = append(lines, fmt.Sprintf("  %s -> %s", k, v))
-		}
-	}
-	lines = append(lines, "profile notes: readonly=allow read-only commands, deny the rest; ask=manual confirmation; auto=allow/prompt run automatically, forbidden is denied; full=allow everything (use with care)")
-	lines = append(lines, "usage: /permission [readonly|ask|auto|full]")
-	return strings.Join(lines, "\n")
-}
-
-func orDash(s string) string {
-	if strings.TrimSpace(s) == "" {
-		return "-"
-	}
-	return s
-}
-
-// PermissionCommand handles the /permission [profile] command.
-func (rt *Runtime) PermissionCommand(rest string) string {
-	rest = strings.TrimSpace(rest)
-	if rest == "" {
-		return rt.PermissionSummary()
-	}
-	if err := rt.SetPermissionProfile(rest); err != nil {
-		return "error: " + err.Error()
-	}
-	return "permission profile switched to: " + normalizePermissionProfile(rest) + "\n" + rt.PermissionSummary()
-}
-
-// SkillDirs returns the skill search directories currently in effect.
 func (rt *Runtime) SkillDirs() []string { return rt.skillRoots() }
