@@ -199,6 +199,8 @@ github.com/xichan96/cortex v1.75.14 h1:4BhVJdtQB0D/N7L5f6vXgDGBG3RLXPPvFGPNo8vEo
 github.com/xichan96/cortex v1.75.14/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
 github.com/xichan96/cortex v1.75.15 h1:wDUCzcWKjTHwiXBHJcSWoZCbjxm6MtkBk1kU6nw8sAs=
 github.com/xichan96/cortex v1.75.15/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
+github.com/xichan96/cortex v1.75.16 h1:7DzcNzJhVhvRj/4mTlCEo1Z6AY5kJxygP9el/eQ6idU=
+github.com/xichan96/cortex v1.75.16/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
 github.com/xo/terminfo v1.3.1 h1:4ZwPCuu4PEFw0PkNp3Hv/x3gqvgLCzYhurszsj101cM=
 github.com/xo/terminfo v1.3.1/go.mod h1:lGzkSo8Fe7IRh/w+Gqz7n5mDog4FVXCj3gy/DYTBqio=
 github.com/yosida95/uritemplate/v3 v3.0.2 h1:Ed3Oyj9yrmi9087+NczuL5BwkIc4wvTb5zIM+UJPGz4=

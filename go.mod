@@ -23,7 +23,7 @@ require (
 	github.com/muesli/termenv v0.16.0
 	github.com/rivo/uniseg v0.4.7
 	github.com/robfig/cron/v3 v3.0.1
-	github.com/xichan96/cortex v1.75.15
+	github.com/xichan96/cortex v1.75.16
 	github.com/xo/terminfo v1.3.1
 	github.com/yuin/goldmark v1.8.8
 	github.com/yuin/goldmark-emoji v1.0.6
