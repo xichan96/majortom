@@ -241,3 +241,83 @@ func TestClassifierSendsThinkingDisabledForAnthropic(t *testing.T) {
 		t.Fatalf("request thinking = %#v, want {\"type\":\"disabled\"}; body=%v", gotBody["thinking"], gotBody)
 	}
 }
+
+// TestClassifierFailurePolicy pins the fail-closed contract of the permission
+// classifier: with the default on_error=deny a failure surfaces as an error so
+// the approval bridge denies the action, on_error=ask downgrades it to a manual
+// confirmation, and three consecutive failures trip the turn breaker.
+func TestClassifierFailurePolicy(t *testing.T) {
+	cases := []struct {
+		name        string
+		onError     string
+		wantVerdict string
+		wantErr     bool
+		wantReason  string
+	}{
+		{name: "default is fail-closed", onError: "", wantErr: true},
+		{name: "explicit deny", onError: "deny", wantErr: true},
+		{name: "ask downgrades to confirmation", onError: "ask", wantVerdict: policy.ClassifyAsk, wantReason: "manual confirmation required"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// A 500 makes CreateLLMProvider succeed but the chat call fail,
+			// which exercises classifierFailure.
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, "gateway down", http.StatusInternalServerError)
+			}))
+			defer srv.Close()
+
+			rt := newClassifierTestRuntime(t, srv.URL, true)
+			rt.Config.PermissionClassifierOnError = tc.onError
+			verdict, reason, err := rt.classifyAction(context.Background(), policy.ActionClassifyRequest{
+				Tool: "Bash", Command: "npm publish --access public", Cwd: rt.Workspace, Workspace: rt.Workspace,
+			})
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("classifyAction = (%q, %q, nil), want error (fail-closed)", verdict, reason)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if verdict != tc.wantVerdict || !strings.Contains(reason, tc.wantReason) {
+				t.Fatalf("classifyAction = (%q, %q), want (%q, %q)", verdict, reason, tc.wantVerdict, tc.wantReason)
+			}
+		})
+	}
+}
+
+// TestClassifierErrorBreakerStopsTurn verifies that repeated classifier
+// failures abort the turn instead of burning the step budget.
+func TestClassifierErrorBreakerStopsTurn(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "gateway down", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	rt := newClassifierTestRuntime(t, srv.URL, true)
+	dedup := newToolDedupState(rt.Workspace, rt.ActiveSessionID())
+	rt.toolDedup.Store(dedup)
+	t.Cleanup(func() { rt.toolDedup.Store(nil) })
+
+	ctx := context.Background()
+	for i := 1; i <= 2; i++ {
+		if _, _, err := rt.classifyAction(ctx, policy.ActionClassifyRequest{
+			Tool: "Bash", Command: fmt.Sprintf("npm publish --tag t%d", i), Cwd: rt.Workspace, Workspace: rt.Workspace,
+		}); err == nil {
+			t.Fatalf("call %d: want error", i)
+		}
+		if dedup.turnStopReason() != "" {
+			t.Fatalf("turn stopped too early on call %d: %s", i, dedup.turnStopReason())
+		}
+	}
+	verdict, reason, err := rt.classifyAction(ctx, policy.ActionClassifyRequest{
+		Tool: "Bash", Command: "npm publish --tag t3", Cwd: rt.Workspace, Workspace: rt.Workspace,
+	})
+	if err != nil || verdict != policy.ClassifyDeny || !strings.Contains(reason, "unavailable") {
+		t.Fatalf("third failure should trip breaker: verdict=%q reason=%q err=%v", verdict, reason, err)
+	}
+	if dedup.turnStopOutcome() != TurnOutcomeClassifier {
+		t.Fatalf("stop outcome = %q, want %q", dedup.turnStopOutcome(), TurnOutcomeClassifier)
+	}
+}
