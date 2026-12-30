@@ -81,6 +81,12 @@ Frequently used `config.toml` keys: `provider`, `base_url`, `api_key`, `model`, 
 `background_notify_enabled`, `extensions` (`[[extensions]]`: name, path, enabled, env, timeout_seconds, approve_tools), `context_window`, `max_tokens`,
 `reasoning_effort`, `audit_log`, `telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
 
+Tool output that exceeds the per-result budget (~120KB) is written to a session-private file under
+`<data_dir>/tool-results/` and the model gets a path hint instead of a middle-truncated body, so it can
+read the rest back with `Read`/`Grep`. `tool_result_spill` (default true) toggles it,
+`tool_result_spill_dir` overrides the directory, and `tool_result_spill_retention_days` (default 7)
+controls how long spilled files are kept before startup cleanup removes them.
+
 `language` selects the UI language: `zh` (default) or `en`. It is also editable under
 设置 → 通用 in the web console. The web console ships a small i18n layer
 (`frontend/src/i18n.ts`): components call `t('中文原文')`, which returns the Chinese text for
@@ -281,7 +287,8 @@ HTTP routes:
 
 WebSocket messages — the client sends `chat`, `command`, `shell`, `interrupt`, `approval_response`,
 `question_response`, `resume`, `agents_list`, `agents_cancel`, `subscribe_trace`, `unsubscribe_trace`;
-the server sends `ready`, `event` (`assistant_delta`, `assistant`, `tool_call`, `tool_result`, `notice`),
+the server sends `ready`, `event` (`assistant_delta`, `assistant`, `thinking_delta`, `tool_call`,
+`tool_result`, `notice`),
 `message`, `approval_request`, `question_request`, `done`, `turn_started`, `trace`, `trace_subscribed`.
 
 Sessions run in parallel: each session gets its own runtime (conversation history, goal/plan, plan mode,
