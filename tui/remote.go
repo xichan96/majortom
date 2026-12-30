@@ -414,6 +414,7 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.bgTasks = tasks
+		m.bgPanel.clamp(m.bgTasks)
 		if !hasActiveBackgroundTasks(m.bgTasks) {
 			m.bgTickScheduled = false
 			return m, nil
@@ -541,11 +542,43 @@ func (m *remoteModel) repaint() tea.Cmd {
 	return tea.Sequence(func() tea.Msg { return tea.ClearScreen() }, printCmd)
 }
 
+// remoteBgTaskKey handles keys while the background task panel is open on a
+// remote session; unknown keys are ignored by the caller.
+func (m *remoteModel) remoteBgTaskKey(msg tea.KeyMsg) {
+	switch msg.String() {
+	case "up", "k":
+		m.bgPanel.move(m.bgTasks, -1)
+	case "down", "j":
+		m.bgPanel.move(m.bgTasks, 1)
+	case "enter":
+		m.bgPanel.expanded = !m.bgPanel.expanded
+	case "c":
+		m.cancelSelectedBgTask()
+	case "r":
+		m.requestBackgroundTasks()
+	case "esc", "escape", "q", "ctrl+c":
+		m.bgPanel.open = false
+		m.bgPanel.expanded = false
+	}
+}
+
+// cancelSelectedBgTask asks the server to cancel the task under the cursor.
+func (m *remoteModel) cancelSelectedBgTask() {
+	if t, ok := m.bgPanel.selectedTask(m.bgTasks); ok && (t.Status == "running" || t.Status == "queued") {
+		m.writeJSON(map[string]any{"type": "background_tasks_cancel", "task_id": t.ID})
+	}
+	m.requestBackgroundTasks()
+}
+
 func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// shift+tab 切换审批模式：--session 走的是 remote 客户端，切换必须发给服务端
 	// （set_mode 帧），由服务端改 Policy 并回一帧 ready 同步显示。
 	if msg.String() == "shift+tab" {
 		m.cycleApprovalMode()
+		return m, nil
+	}
+	if m.bgPanel.open {
+		m.remoteBgTaskKey(msg)
 		return m, nil
 	}
 	if m.approval != nil {
@@ -977,7 +1010,7 @@ func (m *remoteModel) View() string {
 		StatusText:       m.statusText,
 		Elapsed:          elapsed,
 	}, renderStyles))
-	if panel := renderBackgroundTasksPanel(m.bgTasks, m.width, renderStyles); panel != "" {
+	if panel := renderBackgroundTasksPanelWithState(m.bgTasks, m.bgPanel, m.width, renderStyles); panel != "" {
 		parts = append(parts, panel)
 	}
 	return strings.Join(parts, "\n")

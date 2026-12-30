@@ -36,6 +36,7 @@ type remoteModel struct {
 	agentsSel                                     int
 	agentsExpanded                                bool
 	bgTasks                                       []agent.BackgroundTaskRecord
+	bgPanel                                       bgTaskPanelState
 	bgTickScheduled                               bool
 	input                                         InputModel
 	stream                                        strings.Builder

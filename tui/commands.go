@@ -55,7 +55,7 @@ func (m *model) handleLocalCommand(text string) (bool, tea.Cmd) { //nolint:gocog
   /summary [clear]         Show the current compaction summary, or drop it (history kept)
   /plan [status|show|on|off|approve|cancel] Plan mode & goal plan approval
   /agents                  Open subagent tasks panel (list/cancel supported)
-  /tasks                   List/cancel background tasks
+  /tasks                   Open background tasks panel (list/cancel supported)
   /resume [index|id]       Resume a saved session (filter supported)
   /model                   Open searchable model picker
   /reasoning [level]       View/set reasoning effort (off/low/medium/high/xhigh)
@@ -284,8 +284,16 @@ Keys:
 			m.messages = append(m.messages, chatMessage{Role: "system", Content: "Usage: /tasks | /tasks list | /tasks cancel <task_id>"})
 			return true, nil
 		}
-		m.messages = append(m.messages, chatMessage{Role: "system", Content: m.rt.FormatBackgroundTasks(m.rt.ActiveSessionID())})
-		return true, nil
+		if strings.EqualFold(strings.TrimSpace(rest), "list") {
+			m.messages = append(m.messages, chatMessage{Role: "system", Content: m.rt.FormatBackgroundTasks(m.rt.ActiveSessionID())})
+			return true, nil
+		}
+		m.refreshBackgroundTasks()
+		m.bgPanel.open = true
+		m.bgPanel.expanded = false
+		m.bgPanel.sel = 0
+		m.bgPanel.clamp(m.bgTasks)
+		return true, m.backgroundTasksTick()
 	case "theme":
 		if strings.TrimSpace(rest) == "" {
 			m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Current theme: %s (available: %s)\nUsage: /theme <name>", styles.ThemeName(), strings.Join(styles.ThemeNames(), " / "))})

@@ -30,6 +30,10 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocogn
 		}
 		return m, nil
 	}
+	if m.bgPanel.open {
+		m.handleBackgroundTaskKey(msg)
+		return m, nil
+	}
 	if m.agentsOpen {
 		switch msg.String() {
 		case "up", "k":

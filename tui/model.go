@@ -106,6 +106,7 @@ type model struct {
 	agentsSel       int
 	agentsExpanded  bool
 	bgTasks         []agent.BackgroundTaskRecord
+	bgPanel         bgTaskPanelState
 	bgTickScheduled bool
 	shellRunning    bool
 	intro           welcomeIntroState
@@ -467,7 +468,7 @@ func (m *model) View() string {
 		parts = append(parts, renderPendingImages(m.pendingImages, m.width, m.styles))
 	}
 	parts = append(parts, m.inputAreaView())
-	if panel := renderBackgroundTasksPanel(m.bgTasks, m.width, m.styles); panel != "" {
+	if panel := renderBackgroundTasksPanelWithState(m.bgTasks, m.bgPanel, m.width, m.styles); panel != "" {
 		parts = append(parts, panel)
 	}
 	return strings.Join(parts, "\n")
