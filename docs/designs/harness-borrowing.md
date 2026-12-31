@@ -299,7 +299,7 @@ mjt 当前的三个确定性缺口：
 
 **若未来要做**：cortex 新增 `agent/ptc` 运行时接口与 `agent/toolregistry/ptc`；mjt 在 `config.go`/`factory.go`/`tools.go`/`policy/bridge.go`/`agent_events.go` 与 `tui`/`frontend` 接入。工作量 4-8 周以上，风险很高。
 
-### 3.9 todo 渲染出口（P1，方向待定）
+### 3.9 todo 渲染出口（P1，**已完成**）
 
 **目标**：模型调用 `todo` 后，TUI 和 Web 显示当前会话的待办清单（pending/in_progress/completed/cancelled），状态按会话隔离。
 
@@ -319,7 +319,7 @@ mjt 当前的三个确定性缺口：
 
 **工作量与风险**：1-2 天；风险低到中等（每次返回完整列表略增 token、跨 session 隔离、UI 状态同步）。
 
-**待你裁决**：补齐 UI 出口，还是把 `todo` 从 `builtinToolNames` 移除（与 `update_plan` 功能重叠）。
+**已落地**（cortex v1.75.18 + mjt `bea7588`）：cortex todo 按 ctx sessionID 分桶，add/remove/update 均返回完整 `tasks` 快照；mjt 新增 `appdto.TodoState`、`core/todo_events.go`（在 `telemetry_wire.go` 工具执行后 emit `todo` 事件）、TUI 清单面板（`tui/todo_panel.go`，含远端 TUI）与 Web 待办卡（`frontend/src/App.tsx` + `styles.css`），纯文本输出打印清单。持久化（`SessionData.Todos`）未做，仍为会话内内存。
 
 ### 3.10 thinking 事件透传（P1）
 
@@ -358,7 +358,7 @@ mjt 当前的三个确定性缺口：
 | **P1** | 会话标题生成：fallback + 异步轻量 LLM + 用户改名 pin | mjt 只有手动改名；复用 `lightweightLLMConfig`，不阻塞 turn | 1-2 天 | 低到中 |
 | **P1** | 重复工具调用提醒：3/5/8 建议 + 保留周期检测 | 现有 `checkLoop` 第 4 次精确重复就停 turn，容易误杀 | 1-2 天 | 中 |
 | **P1** | 工具结果落盘 Phase B：head/tail 保留、省略字节数、路径提示、`SkipTools` | 在 Phase A 基础上对齐 harness 的“可恢复预览”体验；cortex 加字段默认关闭。安全 writer 已在 Phase A 完成 | 1-2 天 | 中 |
-| **P1** | todo 渲染出口：cortex 按 session 分桶 + 返回完整 tasks；mjt 事件 + TUI/Web 清单 | 工具已注册但用户只能看到 JSON；修复 rebuild 丢状态和会话隔离 | 1-2 天 | 低到中 |
+| **P1** | todo 渲染出口：cortex 按 session 分桶 + 返回完整 tasks；mjt 事件 + TUI/Web 清单 | 工具已注册但用户只能看到 JSON；修复 rebuild 丢状态和会话隔离。**已完成**（cortex v1.75.18 + mjt `bea7588`） | 1-2 天 | 低到中 |
 | **P1** | thinking 事件透传：mjt emit `thinking_delta` + **调大 OutputBufferSize**，TUI/Web 折叠展示 | cortex 已发 `EventTypeThinking`，mjt 在 `agent_events.go:51-59` 丢弃；透传前必须把 `OutputBufferSize` 从 10 调大否则丢事件 | 1 天 | 低到中 |
 | **P1** | 权限预设（配置级 + 当前会话切换） | 已有 `readonly/ask/auto/full` 事实预设，缺具名表、默认值和 UI | 2-3 天 | 中 |
 | **P2** | 权限预设持久化与完整 UI | 依赖 P1 预设模型；需处理 session JSON 兼容、TUI/Web 同步和确认流程 | 2-3 天 | 中 |
@@ -373,7 +373,7 @@ mjt 当前的三个确定性缺口：
 2. ~~**读前写保护（1-2 天）**~~ — **已完成**：cortex `fs/observation.go`（按 ctx sessionID 分桶的 ObservationStore，`NewObserving{Read,Write,Edit}Tool` + `Tools.FsObservationPolicy`），mjt `fs_observation_policy`（默认 true）+ 基础提示词指引。
 3. **thinking 透传 + OutputBufferSize 调大（1 天）** — 信任问题；透传前必须把 `OutputBufferSize` 从 10 调大（≥256）否则丢事件。**已完成**。
 4. ~~**重复提醒（1-2 天）**~~ — **已完成**（`core/tool_repeat_reminder.go` + `checkLoop` 只保留 period 2-4；`loop_guard_hard_stop` 可回退）。
-5. **todo 渲染出口（1-2 天）** — 长任务进度可见性。
+5. ~~**todo 渲染出口（1-2 天）**~~ — **已完成**（cortex v1.75.18 按 session 分桶 + 快照；mjt `todo` 事件 + TUI/Web 清单）。
 6. ~~**会话列表元数据索引（1-2 天，旁路 JSON）**~~ — **已完成**（`store/session_index.go`，`ListSessions` 只做 `ReadDir`+`stat`）。
 7. **权限预设（1-2 天）** — `policy/bridge.go` 三处都要改用会话级 approval mode。
 8. **会话标题（1-2 天）** — 复用 `lightweightLLMConfig`。
@@ -386,7 +386,7 @@ mjt 当前的三个确定性缺口：
 ## 5. 待决事项
 
 1. 从哪一项开始动手（**建议先做「工具结果落盘 Phase A+B 合并」**——它直接卡在 coding 循环上，是最高频的损耗；thinking 透传可与之并行，1 天见效）。
-2. `todo` 工具是补齐 TUI/Web 渲染出口，还是从 `builtinToolNames` 移除（**建议补齐出口**：`todo` 是任务清单，`update_plan` 是执行计划，语义不同，移除会丢能力，成本仅 1-2 天）。
+2. `todo` 工具是补齐 TUI/Web 渲染出口，还是从 `builtinToolNames` 移除（**已解决**：选择补齐出口，见 §3.9）。
 3. `AllowedReadRoots` 放开 spill 目录写权限是否接受，还是先在 cortex 引入只读 root 概念（**建议后者**：改动小，且避免安全模型退化）。**已解决**：cortex `ExternalPathApprovalTool` 改为只对读工具应用 `extraRoots`，写工具照常审批，`AllowedReadRoots` 不会再顺带放开写权限（见 §3.1）。
 4. cortex 改动是否打包成一次版本升级（**建议是**：落盘阈值、只读 root、todo 分桶、OutputBufferSize 四项一起走）。
 
