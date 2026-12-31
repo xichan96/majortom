@@ -531,7 +531,9 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
             skipConfirm={ready?.permission_skip_confirmations}
             onPick={(preset, confirm) => { setPop(null); onSetPreset?.(preset, confirm) }}
           />
-          {!ready?.permission_presets?.length && (
+          {/* 权限预设 chip 已经同时携带 profile + approval_mode，只要服务端给了预设表（或
+              至少给了当前预设名）就不再渲染审批模式 chip，避免出现 custom + manual 两个 chip。 */}
+          {!ready?.permission_presets?.length && !ready?.permission_preset && (
             <ApprovalModeSwitch
               current={ready?.approval_mode}
               onPick={(m) => { setPop(null); onSetMode?.(m) }}

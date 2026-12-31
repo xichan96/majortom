@@ -69,6 +69,27 @@ func TestPermissionCatalogCustomFallsBackToProfilePreset(t *testing.T) {
 	}
 }
 
+// A config row named "custom" must never reach the catalog: "custom" is the reserved
+// derived name and a selectable chip with that label would show up next to the approval
+// mode chip in the web console.
+func TestPermissionCatalogDropsCustomRow(t *testing.T) {
+	rt := newPresetTestRuntime(t, func(c *Config) {
+		c.PermissionPresets = []config.PermissionPreset{
+			{Name: "custom", Profile: "ro", ApprovalMode: "manual"},
+			{Name: "review", Profile: "ro", ApprovalMode: "manual"},
+		}
+	})
+	cat := rt.PermissionCatalog()
+	for _, p := range cat.Presets {
+		if p.Name == appdto.PermissionPresetCustom {
+			t.Fatalf("catalog must not expose %q: %+v", p.Name, cat.Presets)
+		}
+	}
+	if len(cat.Presets) != 5 {
+		t.Fatalf("expected 5 presets (4 built-in + review), got %d", len(cat.Presets))
+	}
+}
+
 func TestPermissionPresetCatalogConfigOverride(t *testing.T) {
 	rt := newPresetTestRuntime(t, func(c *Config) {
 		c.PermissionPresets = []config.PermissionPreset{

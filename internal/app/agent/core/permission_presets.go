@@ -163,6 +163,12 @@ func (rt *Runtime) PermissionCatalog() appdto.PermissionCatalog {
 		SkipConfirmations: rt != nil && rt.Config.PermissionSkipConfirmations,
 	}
 	for _, p := range presets {
+		// "custom" is the reserved derived name reported when the live profile +
+		// approval mode matches no preset; a config row with that name must never
+		// reach the catalog or the UI would render a selectable "custom" chip.
+		if p.Name == appdto.PermissionPresetCustom {
+			continue
+		}
 		out.Presets = append(out.Presets, appdto.PresetOption{
 			Name:                 p.Name,
 			Profile:              p.Profile,
