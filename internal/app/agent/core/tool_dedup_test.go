@@ -165,8 +165,9 @@ func TestBashDedupCatchesAlternatingLoop(t *testing.T) {
 
 // TestLoopDetectionDoesNotTripOnPollingRepeat is the regression test for the
 // CI-polling incident: distinct polling commands followed by one repeat of the
-// last command must not be treated as a cycle. Only the third identical call
-// in a row warns, and a fourth aborts.
+// last command must not be treated as a cycle. An exact repeat is now owned by
+// the advisory repeat reminder (thresholds 3/5/8), so the cycle guard stays
+// silent for it; loop_guard_hard_stop restores the old warn-then-abort behavior.
 func TestLoopDetectionDoesNotTripOnPollingRepeat(t *testing.T) {
 	d := newToolDedupState(t.TempDir(), "s1")
 	a := map[string]any{"command": "gh run view 52322859551 | sed -n '1,14p'"}
@@ -181,12 +182,28 @@ func TestLoopDetectionDoesNotTripOnPollingRepeat(t *testing.T) {
 	if warn, err := d.checkLoop("Bash", c); err != nil || warn != "" {
 		t.Fatalf("second identical polling call must not trip: warn=%q err=%v", warn, err)
 	}
-	// Third identical call in a row warns, fourth aborts.
-	if warn, err := d.checkLoop("Bash", c); err != nil || !strings.Contains(warn, "cycle") {
-		t.Fatalf("third identical call should warn, got warn=%q err=%v", warn, err)
+	// Exact repeats are advisory now: the cycle guard stays silent for them.
+	for i := 3; i <= 4; i++ {
+		if warn, err := d.checkLoop("Bash", c); err != nil || warn != "" {
+			t.Fatalf("identical call %d must not trip the cycle guard: warn=%q err=%v", i, warn, err)
+		}
 	}
-	if _, err := d.checkLoop("Bash", c); err == nil || !strings.Contains(err.Error(), "cycle") {
-		t.Fatalf("fourth identical call should abort, got %v", err)
+	// A long run of the same call is still a 2-call cycle (b,c,b,c,...) for the
+	// period>=2 guard, which warns first and aborts only on a repeat after it.
+	// loop_guard_hard_stop restores the old warn-then-abort behavior.
+	hard := newToolDedupState(t.TempDir(), "s1")
+	hard.setLoopGuardHardStop(true)
+	for _, args := range []map[string]any{a, b, c} {
+		hard.checkLoop("Bash", args)
+	}
+	if warn, err := hard.checkLoop("Bash", c); err != nil || warn != "" {
+		t.Fatalf("hard stop: second identical call flagged: warn=%q err=%v", warn, err)
+	}
+	if warn, err := hard.checkLoop("Bash", c); err != nil || !strings.Contains(warn, "cycle") {
+		t.Fatalf("hard stop: third identical call should warn, got warn=%q err=%v", warn, err)
+	}
+	if _, err := hard.checkLoop("Bash", c); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("hard stop: fourth identical call should abort, got %v", err)
 	}
 }
 

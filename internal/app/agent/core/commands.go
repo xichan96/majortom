@@ -318,6 +318,8 @@ func (rt *Runtime) ConfigSummary() string {
 	fmt.Fprintf(&b, "bash_max_timeout_seconds: %d\n", rt.Config.BashMaxTimeoutSeconds)
 	fmt.Fprintf(&b, "loop_guard_repeats: %d\n", rt.Config.LoopGuardRepeats)
 	fmt.Fprintf(&b, "loop_guard_period: %d\n", rt.Config.LoopGuardPeriod)
+	fmt.Fprintf(&b, "loop_guard_hard_stop: %t\n", rt.Config.LoopGuardHardStop)
+	fmt.Fprintf(&b, "repeat_reminder_thresholds: %v\n", rt.Config.RepeatReminderThresholds)
 	fmt.Fprintf(&b, "background_task_enabled: %t\n", rt.Config.BackgroundTaskEnabled)
 	fmt.Fprintf(&b, "background_task_max_concurrent: %d\n", rt.Config.BackgroundTaskMaxConcurrent)
 	fmt.Fprintf(&b, "background_task_max_concurrent_global: %d\n", rt.Config.BackgroundTaskMaxConcurrentGlobal)

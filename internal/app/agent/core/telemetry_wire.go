@@ -110,6 +110,8 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 				dedup.recordJudgeResult(name, c.Args, hint, nil)
 				rt.maybeJudgeProgress(ctx, dedup)
 				if conversationGuards {
+					// A hint-blocked call still counts toward the repeat chain.
+					rt.remindRepeat(dedup, name, c.Args, false)
 					warn, hintErr := dedup.recordHintCall(name, c.Args)
 					if hintErr != nil {
 						rt.emitNotice("Guard stopped the turn: " + hintErr.Error())
@@ -206,6 +208,9 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 			if dedup != nil {
 				out = dedup.after(name, c.Args, out, err)
 				rt.maybeJudgeProgress(execCtx, dedup)
+				if conversationGuards {
+					rt.remindRepeat(dedup, name, c.Args, err == nil && !toolResultIsError(out))
+				}
 			}
 			if gerr := guardOutput(out, err); gerr != nil {
 				return nil, gerr
@@ -225,6 +230,9 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 		if dedup != nil {
 			out = dedup.after(name, c.Args, out, err)
 			rt.maybeJudgeProgress(ctx, dedup)
+			if conversationGuards {
+				rt.remindRepeat(dedup, name, c.Args, err == nil && !toolResultIsError(out))
+			}
 		}
 		if gerr := guardOutput(out, err); gerr != nil {
 			return nil, gerr
@@ -232,6 +240,18 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 		rt.watchBackgroundShellResult(execCtx, name, c.Args, out)
 		return out, err
 	})
+}
+
+// remindRepeat appends an advisory repeat reminder to the model context when
+// the same tool call has been repeated past a configured threshold. It never
+// blocks the call or changes its result.
+func (rt *Runtime) remindRepeat(dedup *toolDedupState, name string, args map[string]any, succeeded bool) {
+	reminder := dedup.observeRepeat(name, args, succeeded)
+	if reminder == "" {
+		return
+	}
+	rt.emitNotice("Repeat reminder: " + reminder)
+	rt.steerActiveTurn("[repeat-reminder] " + reminder)
 }
 
 func (rt *Runtime) activeToolDedup() *toolDedupState {

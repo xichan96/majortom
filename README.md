@@ -71,7 +71,9 @@ Frequently used `config.toml` keys: `provider`, `base_url`, `api_key`, `model`, 
 `auto_compact`, `compact_ratio`, `loop_judge`, `loop_judge_model`, `permission_classifier`,
 `permission_classifier_model`, `permission_classifier_on_error`, `permission_classifier_deny_streak`,
 `permission_classifier_deny_window`, `bash_timeout_seconds`, `bash_max_timeout_seconds`,
-`loop_guard_repeats`, `loop_guard_period`, `background_task_enabled`,
+`loop_guard_repeats`, `loop_guard_period`, `loop_guard_hard_stop`,
+`repeat_reminder_thresholds`, `repeat_reminder_include`, `repeat_reminder_exclude`,
+`repeat_reminder_restart_after`, `background_task_enabled`,
 `background_task_max_concurrent`, `background_task_max_concurrent_global`,
 `background_task_default_timeout_seconds`, `background_task_max_timeout_seconds`,
 `background_task_max_steps`, `background_task_wait_max_ms`,
@@ -91,6 +93,13 @@ controls how long spilled files are kept before startup cleanup removes them.
 `Write`/`Edit` require the session to have read the target file first: overwriting a file the
 session never read is refused, and so is an edit onto content that changed after the read (re-read,
 then retry). `fs_observation_policy` (default true) toggles this guard.
+
+Repeating the exact same tool call is advised, not blocked: at the 3rd, 5th and 8th identical call in
+a row the model gets a reminder appended to its context (`repeat_reminder_thresholds`, default
+`[3, 5, 8]`). `repeat_reminder_exclude` (default `todo`, `update_plan`) lists tools that are
+transparent to the chain, and `repeat_reminder_restart_after` (default `job_output`,
+`background_task`, `question`) resets it on success. The cycle guard now only handles multi-call
+cycles (A-B-A-B); set `loop_guard_hard_stop = true` to restore stopping the turn on an exact repeat.
 
 `language` selects the UI language: `zh` (default) or `en`. It is also editable under
 设置 → 通用 in the web console. The web console ships a small i18n layer

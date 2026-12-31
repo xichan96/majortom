@@ -50,10 +50,17 @@ type Config struct {
 	// 默认开启；关闭后恢复「不读也能改」的旧行为。
 	FsObservationPolicy bool `toml:"fs_observation_policy"`
 	// 对话 session 的守卫参数（定时任务等自动化 run 不启用这些对话守卫）。
-	BashTimeoutSeconds             int    `toml:"bash_timeout_seconds,omitempty"`
-	BashMaxTimeoutSeconds          int    `toml:"bash_max_timeout_seconds,omitempty"`
-	LoopGuardRepeats               int    `toml:"loop_guard_repeats,omitempty"`
-	LoopGuardPeriod                int    `toml:"loop_guard_period,omitempty"`
+	BashTimeoutSeconds    int `toml:"bash_timeout_seconds,omitempty"`
+	BashMaxTimeoutSeconds int `toml:"bash_max_timeout_seconds,omitempty"`
+	LoopGuardRepeats      int `toml:"loop_guard_repeats,omitempty"`
+	LoopGuardPeriod       int `toml:"loop_guard_period,omitempty"`
+	// 重复工具调用提醒（建议式，不阻断）：同一调用连续重复到阈值时追加一条提醒。
+	RepeatReminderThresholds   []int    `toml:"repeat_reminder_thresholds,omitempty"`
+	RepeatReminderInclude      []string `toml:"repeat_reminder_include,omitempty"`
+	RepeatReminderExclude      []string `toml:"repeat_reminder_exclude,omitempty"`
+	RepeatReminderRestartAfter []string `toml:"repeat_reminder_restart_after,omitempty"`
+	// LoopGuardHardStop 为 true 时恢复旧行为：精确重复也由周期守卫停 turn。
+	LoopGuardHardStop              bool   `toml:"loop_guard_hard_stop"`
 	PermissionClassifierDenyStreak int    `toml:"permission_classifier_deny_streak,omitempty"`
 	PermissionClassifierDenyWindow int    `toml:"permission_classifier_deny_window,omitempty"`
 	PermissionClassifierOnError    string `toml:"permission_classifier_on_error,omitempty"` // deny (默认) / ask
@@ -208,6 +215,9 @@ func defaultConfig() Config {
 		BashMaxTimeoutSeconds:               600,
 		LoopGuardRepeats:                    3,
 		LoopGuardPeriod:                     4,
+		RepeatReminderThresholds:            []int{3, 5, 8},
+		RepeatReminderExclude:               []string{"todo", "update_plan"},
+		RepeatReminderRestartAfter:          []string{"job_output", "background_task", "question"},
 		PermissionClassifierDenyStreak:      3,
 		PermissionClassifierDenyWindow:      10,
 		PermissionClassifierOnError:         "deny",
@@ -434,6 +444,15 @@ func clampDefaults(cfg *Config) {
 	if cfg.LoopGuardPeriod <= 0 {
 		cfg.LoopGuardPeriod = 4
 	}
+	if len(cfg.RepeatReminderThresholds) == 0 {
+		cfg.RepeatReminderThresholds = []int{3, 5, 8}
+	}
+	if len(cfg.RepeatReminderExclude) == 0 {
+		cfg.RepeatReminderExclude = []string{"todo", "update_plan"}
+	}
+	if len(cfg.RepeatReminderRestartAfter) == 0 {
+		cfg.RepeatReminderRestartAfter = []string{"job_output", "background_task", "question"}
+	}
 	if cfg.PermissionClassifierDenyStreak <= 0 {
 		cfg.PermissionClassifierDenyStreak = 3
 	}
@@ -561,6 +580,13 @@ permission_classifier = true
 # Exact tool-call cycle guard: a period repeated this many times trips the guard.
 # loop_guard_repeats = 3
 # loop_guard_period = 4
+# Repeat reminder (advisory, never blocks): the same tool call repeated this many
+# times in a row appends a reminder to the model context.
+# repeat_reminder_thresholds = [3, 5, 8]
+# repeat_reminder_exclude = ["todo", "update_plan"]
+# repeat_reminder_restart_after = ["job_output", "background_task", "question"]
+# Set true to restore the old behavior where an exact repeat also stops the turn.
+# loop_guard_hard_stop = false
 # Tool output over the per-result budget (~120KB) is written to a session-private
 # file and the model gets a path hint it can read back with Read/Grep.
 # tool_result_spill = true

@@ -258,6 +258,13 @@ mjt 当前的三个确定性缺口：
 
 ### 3.6 重复工具调用提醒（P1）
 
+**状态：已完成**。落地实现与下列计划的差异：
+
+- 新增 `internal/app/agent/core/tool_repeat_reminder.go`：`repeatChain`（规范化 JSON 参数键、阈值 `[3,5,8]`、`include/exclude/restart_after`）；`exclude` 工具透明、`restart_after` 成功调用清链且自身不计数；被 hint 阻断的调用同样计数（`observeRepeat(..., false)`）。
+- `telemetry_wire.go` 三处调用点（hint 分支、无 turn 分支、正常执行分支）在 `dedup.after` 之后调 `rt.remindRepeat`，命中时 `emitNotice` + `steerActiveTurn("[repeat-reminder] ...")`，不阻断调用、不改写结果。
+- `checkLoop` 的 period-1 分支默认关闭（交给提醒链），只保留 period 2-4 的 A-B-A-B 检测；`loop_guard_hard_stop = true` 可恢复旧行为。`invalidate()` 不清 `repeatChain`（chain 是独立结构，不受文件缓存失效影响）。
+- 配置键：`repeat_reminder_thresholds` / `_include` / `_exclude` / `_restart_after` / `loop_guard_hard_stop`。
+
 **目标**：引入 harness 式“建议而非阻断”的精确重复提醒；保留现有周期检测与 progress judge 作兜底；降低 `checkLoop` 在 3-4 次重复就停 turn 的误杀。
 
 **改哪里（mjt）**
@@ -365,7 +372,7 @@ mjt 当前的三个确定性缺口：
 1. ~~**工具结果落盘 Phase A（1-1.5 天）**~~ — **已完成**：cortex `SpillThresholdFactor`（mjt 传 1）+ `SecureSessionSpillWriter`，mjt `core/tool_spill.go` 接线 + 启动清理。**Phase B 未做**（head/tail 保留、省略字节数、`SkipTools`），当前模型看到的是 cortex 默认的路径提示 + 截断正文。`AllowedReadRoots` 写权限副作用已由 cortex 只读 root 修复（写工具照常审批）。
 2. ~~**读前写保护（1-2 天）**~~ — **已完成**：cortex `fs/observation.go`（按 ctx sessionID 分桶的 ObservationStore，`NewObserving{Read,Write,Edit}Tool` + `Tools.FsObservationPolicy`），mjt `fs_observation_policy`（默认 true）+ 基础提示词指引。
 3. **thinking 透传 + OutputBufferSize 调大（1 天）** — 信任问题；透传前必须把 `OutputBufferSize` 从 10 调大（≥256）否则丢事件。**已完成**。
-4. **重复提醒（1-2 天）** — 模型卡在同一个 grep 上反复试是高频失败模式；先写清与 `checkLoop` period=1 分支的重叠。
+4. ~~**重复提醒（1-2 天）**~~ — **已完成**（`core/tool_repeat_reminder.go` + `checkLoop` 只保留 period 2-4；`loop_guard_hard_stop` 可回退）。
 5. **todo 渲染出口（1-2 天）** — 长任务进度可见性。
 6. ~~**会话列表元数据索引（1-2 天，旁路 JSON）**~~ — **已完成**（`store/session_index.go`，`ListSessions` 只做 `ReadDir`+`stat`）。
 7. **权限预设（1-2 天）** — `policy/bridge.go` 三处都要改用会话级 approval mode。

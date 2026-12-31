@@ -224,6 +224,13 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 	dedup = newToolDedupState(rt.workspaceDir(), sessionID)
 	dedup.setTurnGoal(input)
 	dedup.setLoopGuardLimits(rt.Config.LoopGuardRepeats, rt.Config.LoopGuardPeriod)
+	dedup.setLoopGuardHardStop(rt.Config.LoopGuardHardStop)
+	dedup.setRepeatReminderConfig(repeatReminderConfig{
+		thresholds:   rt.Config.RepeatReminderThresholds,
+		include:      rt.Config.RepeatReminderInclude,
+		exclude:      rt.Config.RepeatReminderExclude,
+		restartAfter: rt.Config.RepeatReminderRestartAfter,
+	})
 	rt.toolDedup.Store(dedup)
 	defer rt.toolDedup.CompareAndSwap(dedup, nil)
 
