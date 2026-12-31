@@ -81,6 +81,10 @@ type Runtime struct {
 	sessionID string
 	// sessionPreset is the permission preset chosen for this session (docs/designs/harness-borrowing.md §3.4).
 	sessionPreset string
+	// todoCache is the checklist last read from the session file, keyed by
+	// session id (docs/designs/harness-borrowing.md §3.9). It keeps the ready
+	// snapshot from re-reading the session file on every turn.
+	todoCache     todoCacheEntry
 	cortexSession *cortexsession.Session
 	baseCtx       context.Context
 	cancel        context.CancelFunc
@@ -470,9 +474,12 @@ func (rt *Runtime) ActiveSessionID() string {
 	return ""
 }
 
+// setActiveSessionID points the runtime at another session. The cached
+// checklist belongs to the previous session, so it is dropped.
 func (rt *Runtime) setActiveSessionID(id string) {
 	rt.mu.Lock()
 	rt.sessionID = id
+	rt.todoCache = todoCacheEntry{}
 	rt.mu.Unlock()
 }
 

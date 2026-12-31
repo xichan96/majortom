@@ -159,6 +159,67 @@ func TestTodoStateIsPersistedOnTheSession(t *testing.T) {
 	}
 }
 
+// TestStoredTodoStateIsCachedPerSession proves the ready snapshot does not re-read the
+// session file on every turn: the checklist is cached for the session it was read for,
+// refreshed when the todo tool persists a new one, and dropped when the runtime switches
+// to another session (docs/designs/harness-borrowing.md §3.9).
+func TestStoredTodoStateIsCachedPerSession(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	st, err := store.NewStore(root)
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	id, err := NewEmptySession(st)
+	if err != nil {
+		t.Fatalf("NewEmptySession: %v", err)
+	}
+	rt := &Runtime{Store: st, Agent: &Agent{}}
+	rt.setActiveSessionID(id)
+
+	// First read loads from the session file and is remembered.
+	if got := rt.StoredTodoState(); got != nil {
+		t.Fatalf("fresh session returned a todo list: %+v", got)
+	}
+	rt.mu.Lock()
+	loaded := rt.todoCache.loaded
+	rt.mu.Unlock()
+	if !loaded {
+		t.Fatal("StoredTodoState did not cache the first read")
+	}
+
+	// A second read is served from the cache even after the file changes behind its back.
+	if err := store.SaveSessionTodos(st.Dir, id, []appdto.TodoTask{
+		{ID: "t-1", Content: "Run tests", State: "pending"},
+	}); err != nil {
+		t.Fatalf("SaveSessionTodos: %v", err)
+	}
+	if got := rt.StoredTodoState(); got != nil {
+		t.Fatalf("cached read returned %+v, want the cached empty list", got)
+	}
+
+	// Persisting through the todo tool refreshes the cache.
+	rt.emitTodoEvent("todo", map[string]any{
+		"tasks": []any{map[string]any{"id": "t-1", "content": "Run tests", "state": "pending"}},
+		"count": 1,
+	}, nil)
+	got := rt.StoredTodoState()
+	if got == nil || got.Count != 1 || got.Tasks[0].Content != "Run tests" {
+		t.Fatalf("StoredTodoState after persist = %+v, want the new checklist", got)
+	}
+
+	// Switching to another session drops the cache instead of showing the previous list.
+	other, err := NewEmptySession(st)
+	if err != nil {
+		t.Fatalf("NewEmptySession: %v", err)
+	}
+	rt.setActiveSessionID(other)
+	if got := rt.StoredTodoState(); got != nil {
+		t.Fatalf("other session returned %+v, want no checklist", got)
+	}
+}
+
 func TestTodoStateMarkdown(t *testing.T) {
 	t.Parallel()
 

@@ -60,6 +60,15 @@ func (rt *Runtime) emitTodoEvent(name string, out any, err error) {
 	rt.Agent.emit(Event{Type: "todo", Content: todoStateMarkdown(state), Todo: &state})
 }
 
+// todoCacheEntry memoises the checklist read from the session file. The ready
+// snapshot is rebuilt after every turn, so without it each turn would read the
+// session file again.
+type todoCacheEntry struct {
+	sessionID string
+	state     *appdto.TodoState
+	loaded    bool
+}
+
 // persistTodoState writes the checklist onto the session file. A failure is
 // swallowed: the checklist is a UI convenience and must never fail a tool call.
 func (rt *Runtime) persistTodoState(state appdto.TodoState) {
@@ -71,11 +80,26 @@ func (rt *Runtime) persistTodoState(state appdto.TodoState) {
 		return
 	}
 	_ = store.SaveSessionTodos(rt.Store.Dir, id, state.Tasks)
+	rt.cacheTodoState(id, state)
+}
+
+// cacheTodoState records what the session file now holds, so the next ready
+// snapshot does not have to read it back.
+func (rt *Runtime) cacheTodoState(id string, state appdto.TodoState) {
+	var cached *appdto.TodoState
+	if len(state.Tasks) > 0 {
+		tasks := append([]appdto.TodoTask(nil), state.Tasks...)
+		cached = &appdto.TodoState{Tasks: tasks, Count: len(tasks)}
+	}
+	rt.mu.Lock()
+	rt.todoCache = todoCacheEntry{sessionID: id, state: cached, loaded: true}
+	rt.mu.Unlock()
 }
 
 // StoredTodoState returns the task list restored from the session file, or nil
 // when the session never used the todo tool. Hosts send it in the ready
-// snapshot so a reopened session shows its checklist immediately.
+// snapshot so a reopened session shows its checklist immediately. The result is
+// cached per session and refreshed whenever the checklist is persisted.
 func (rt *Runtime) StoredTodoState() *appdto.TodoState {
 	if rt == nil || rt.Store == nil {
 		return nil
@@ -84,12 +108,25 @@ func (rt *Runtime) StoredTodoState() *appdto.TodoState {
 	if id == "" {
 		return nil
 	}
+	rt.mu.Lock()
+	cached := rt.todoCache
+	rt.mu.Unlock()
+	if cached.loaded && cached.sessionID == id {
+		return cached.state
+	}
 	data, err := store.LoadSession(rt.Store.Dir, id)
-	if err != nil || len(data.Todos) == 0 {
+	if err != nil {
 		return nil
 	}
-	tasks := append([]appdto.TodoTask(nil), data.Todos...)
-	return &appdto.TodoState{Tasks: tasks, Count: len(tasks)}
+	var state *appdto.TodoState
+	if len(data.Todos) > 0 {
+		tasks := append([]appdto.TodoTask(nil), data.Todos...)
+		state = &appdto.TodoState{Tasks: tasks, Count: len(tasks)}
+	}
+	rt.mu.Lock()
+	rt.todoCache = todoCacheEntry{sessionID: id, state: state, loaded: true}
+	rt.mu.Unlock()
+	return state
 }
 
 // todoStateMarkdown renders the checklist for hosts that only show text (the
