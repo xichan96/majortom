@@ -188,7 +188,7 @@ func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
 		"context_tokens": ctxTokens, "context_window": ctxWindow,
 		"cost_usd": costUSD, "reasoning": cfg.ReasoningEffort,
 		"permission":                    rt.EffectivePermissionProfile(),
-		"permission_preset":             rt.CurrentPermissionPreset(),
+		"permission_preset":             rt.PermissionCatalog().Current,
 		"permission_presets":            rt.PermissionCatalog().Presets,
 		"permission_skip_confirmations": rt.Config.PermissionSkipConfirmations,
 		"models":                        agent.ListModels(cfg),

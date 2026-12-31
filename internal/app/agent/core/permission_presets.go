@@ -149,6 +149,11 @@ func (rt *Runtime) PermissionPresetOption(name string) (appdto.PresetOption, boo
 }
 
 // PermissionCatalog returns the selectable presets plus the current selection.
+//
+// When the effective profile + approval mode matches no preset the catalog still
+// reports the closest preset as Current (same profile first, else the first
+// entry) and carries the real pair in CustomProfile / CustomApprovalMode, so a
+// host never has to display a synthetic "custom" chip next to the switches.
 func (rt *Runtime) PermissionCatalog() appdto.PermissionCatalog {
 	presets := rt.permissionPresets()
 	out := appdto.PermissionCatalog{
@@ -170,8 +175,31 @@ func (rt *Runtime) PermissionCatalog() appdto.PermissionCatalog {
 	if out.Current == appdto.PermissionPresetCustom {
 		out.CustomProfile = rt.EffectivePermissionProfile()
 		out.CustomApprovalMode = rt.EffectiveApprovalMode()
+		out.Current = nearestPermissionPreset(out.Presets, out.CustomProfile, out.CustomApprovalMode)
 	}
 	return out
+}
+
+// nearestPermissionPreset picks the preset to display when the live profile +
+// approval mode matches none: the first preset with the same profile, else the
+// first preset, else "custom" when the table is empty.
+func nearestPermissionPreset(presets []appdto.PresetOption, profile, mode string) string {
+	profile = normalizePermissionProfile(profile)
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	for _, p := range presets {
+		if p.Profile == profile && (p.ApprovalMode == "" || p.ApprovalMode == mode) {
+			return p.Name
+		}
+	}
+	for _, p := range presets {
+		if p.Profile == profile {
+			return p.Name
+		}
+	}
+	if len(presets) > 0 {
+		return presets[0].Name
+	}
+	return appdto.PermissionPresetCustom
 }
 
 // SetPermissionPreset switches the session to the named preset: it writes the

@@ -24,12 +24,13 @@ describe('权限预设开关', () => {
     expect(plain(renderToString(<PermissionPresetSwitch current="auto" onPick={() => undefined} />))).toBe('')
   })
 
-  it('当前值不匹配任何预设时标成 custom', () => {
+  it('当前值不匹配任何预设时回退到第一个预设，不显示 custom', () => {
     const html = plain(renderToString(
       <PermissionPresetSwitch current="custom" presets={PRESETS} onPick={() => undefined} />,
     ))
-    expect(html).toContain('custom')
-    expect(html).toContain('mode-chip preset custom')
+    expect(html).not.toContain('custom')
+    expect(html).toContain('Read only')
+    expect(html).toContain('mode-chip preset')
   })
 
   it('skipConfirm 打开时需确认的预设在 chip 上标出需确认，但不再拦截', () => {

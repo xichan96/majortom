@@ -40,12 +40,32 @@ func TestPermissionPresetCatalogBuiltin(t *testing.T) {
 	if !cat.Presets[3].RequiresConfirmation {
 		t.Fatal("yolo preset must require confirmation")
 	}
-	// Default config: manual approval + empty profile => matches no preset.
-	if cat.Current != appdto.PermissionPresetCustom {
-		t.Fatalf("current = %q, want custom", cat.Current)
+	// Default config: manual approval + empty profile => matches no preset, so the
+	// catalog falls back to the closest preset (ro) and keeps the real pair in the
+	// custom detail fields instead of exposing a synthetic "custom" name.
+	if cat.Current != "ro" {
+		t.Fatalf("current = %q, want ro", cat.Current)
 	}
 	if cat.CustomProfile != "" || cat.CustomApprovalMode != "manual" {
 		t.Fatalf("custom detail = %q/%q", cat.CustomProfile, cat.CustomApprovalMode)
+	}
+}
+
+// TestPermissionCatalogCustomFallsBackToProfilePreset guards the web console chip: a
+// profile + approval mode pair that matches no preset (e.g. yolo + manual) must still
+// report a real preset name, never "custom".
+func TestPermissionCatalogCustomFallsBackToProfilePreset(t *testing.T) {
+	rt := newPresetTestRuntime(t, func(c *Config) { c.PermissionProfile = "yolo" })
+	cat := rt.PermissionCatalog()
+	if cat.Current != "yolo" {
+		t.Fatalf("current = %q, want yolo", cat.Current)
+	}
+	if cat.CustomProfile != "yolo" || cat.CustomApprovalMode != "manual" {
+		t.Fatalf("custom detail = %q/%q, want yolo/manual", cat.CustomProfile, cat.CustomApprovalMode)
+	}
+	rt2 := newPresetTestRuntime(t, func(c *Config) { c.PermissionProfile = "ask" })
+	if got := rt2.PermissionCatalog().Current; got != "ask" {
+		t.Fatalf("current = %q, want ask", got)
 	}
 }
 

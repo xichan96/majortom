@@ -220,8 +220,9 @@ export function normalizeApprovalMode(current?: string): ApprovalMode {
 
 // PermissionPresetSwitch 是权限预设 chip：点开列出内置 / 配置预设（ro / ask / auto / yolo …），
 // 选中后走 set_permission_preset，一次把权限画像与审批模式都切过去并持久化到会话。
-// 当前组合不匹配任何预设时显示 custom，不可选。
-// skipConfirm 对应 permission_skip_confirmations：开启后需确认的预设（full）直接切，
+// 当前组合不匹配任何预设时，服务端已把它归到最接近的预设，chip 只显示预设名，
+// 不再出现 "custom" 这类派生值。
+// skipConfirm 对应 permission_skip_confirmations：开启后需确认的预设（yolo）直接切，
 // 与服务端 SetPermissionPreset 的行为保持一致。
 export function PermissionPresetSwitch({ current, presets, skipConfirm, onPick }: {
   current?: string
@@ -230,12 +231,12 @@ export function PermissionPresetSwitch({ current, presets, skipConfirm, onPick }
   onPick: (preset: string, confirm?: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
-  // 需确认的预设（full）不直接切：先在 chip 内弹一层确认，确认后才带 confirm:true 下去。
+  // 需确认的预设（yolo）不直接切：先在 chip 内弹一层确认，确认后才带 confirm:true 下去。
   const [pending, setPending] = useState<PermissionPreset | null>(null)
   const list = presets || []
   if (!list.length) return null
-  const active = (current || 'custom').toLowerCase()
-  const activePreset = list.find((p) => p.name === active)
+  const active = (current || '').toLowerCase()
+  const activePreset = list.find((p) => p.name === active) || list[0]
   const pick = (p: PermissionPreset) => {
     if (p.requires_confirmation && !skipConfirm) {
       setPending(p)
@@ -248,14 +249,14 @@ export function PermissionPresetSwitch({ current, presets, skipConfirm, onPick }
     <div className="preset-switch">
       <button
         type="button"
-        className={`mode-chip preset${activePreset ? '' : ' custom'}`}
+        className="mode-chip preset"
         title={t('权限预设：一次切换权限画像与审批模式')}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => { setPending(null); setOpen((v) => !v) }}
       >
         <span className="dot" aria-hidden="true" />
-        <span>{activePreset?.label || activePreset?.name || active}</span>
+        <span>{activePreset.label || activePreset.name}</span>
       </button>
       {open && pending && (
         <div className="popover preset-pop" role="alertdialog" aria-label={t('确认切换到 {name}', { name: pending.label || pending.name })}>
@@ -287,7 +288,7 @@ export function PermissionPresetSwitch({ current, presets, skipConfirm, onPick }
               className="pop-item"
               onClick={() => pick(p)}
             >
-              <span className="pop-key">{p.name === active ? <Check /> : null}</span>
+              <span className="pop-key">{p.name === activePreset.name ? <Check /> : null}</span>
               <span className="pop-label">{p.label || p.name}</span>
               <span className="pop-hint">{p.profile} · {p.approval_mode}{p.requires_confirmation ? ` · ${t('需确认')}` : ''}</span>
             </button>
@@ -301,6 +302,9 @@ export function PermissionPresetSwitch({ current, presets, skipConfirm, onPick }
 // ApprovalModeSwitch 是发送按钮左侧的审批模式 chip（方案 A：动作带最右）。
 // 它是「这条消息发出去后 agent 能不能自己动手」的最后一道确认，所以紧邻发送按钮；
 // 点击直接切 manual ↔ auto，不发 /mode 命令、不在对话里留消息。
+// 预设 chip 已经同时携带 profile + approval_mode，所以这里只在当前组合
+// 确实偏离预设（服务端回传的 permission_preset 与 approval_mode 不一致）时才显示，
+// 避免文案与预设 chip 重复。
 export function ApprovalModeSwitch({ current, onPick }: { current?: string; onPick: (mode: ApprovalMode) => void }) {
   const active = normalizeApprovalMode(current)
   const next: ApprovalMode = active === 'auto' ? 'manual' : 'auto'
@@ -333,6 +337,10 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
   const fileRef = useRef<HTMLInputElement>(null)
 
   const cwd = ready?.cwd || ''
+  // 预设 chip 已经同时显示 profile 与 approval_mode；只有当前预设的 approval_mode
+  // 与 ready.approval_mode 不一致（例如 /mode 手动改过）时才补上审批模式 chip。
+  const activePreset = (ready?.permission_presets || []).find((p) => p.name === (ready?.permission_preset || '').toLowerCase())
+  const showApprovalMode = !activePreset || (activePreset.approval_mode || '') !== (ready?.approval_mode || '')
   // Remember every directory the session has been in so the popover offers quick jumps back.
   useEffect(() => {
     if (!cwd) return
@@ -527,10 +535,12 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
             skipConfirm={ready?.permission_skip_confirmations}
             onPick={(preset, confirm) => { setPop(null); onSetPreset?.(preset, confirm) }}
           />
-          <ApprovalModeSwitch
-            current={ready?.approval_mode}
-            onPick={(m) => { setPop(null); onSetMode?.(m) }}
-          />
+          {showApprovalMode && (
+            <ApprovalModeSwitch
+              current={ready?.approval_mode}
+              onPick={(m) => { setPop(null); onSetMode?.(m) }}
+            />
+          )}
           {streaming ? (
             <button type="button" className="send-btn stop" title={t('中断当前任务')} aria-label={t('中断当前任务')} onClick={onStop}><Square fill="currentColor" strokeWidth={0} /></button>
           ) : (
