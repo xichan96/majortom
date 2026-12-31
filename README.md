@@ -283,6 +283,7 @@ HTTP routes:
 |---|---|---|
 | `GET` | `/healthz` | health check |
 | `GET` | `/api/sessions` | list sessions |
+| `GET` | `/api/sessions/search?q=&fields=&limit=` | full-text search over persisted sessions (`fields` defaults to `title,prompt,response,tool-call`; hits carry a snippet with UTF-16 highlight ranges) |
 | `POST` | `/api/sessions` | create a session |
 | `GET` | `/api/sessions/{id}` | session history |
 | `PATCH` | `/api/sessions/{id}` | rename a session (pins the title; an empty title clears it) |

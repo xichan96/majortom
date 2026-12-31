@@ -235,16 +235,19 @@ func cachedSaveSession(root string, data SessionData) error {
 		data.Messages = []Msg{}
 	}
 	entry.mu.Lock()
-	defer entry.mu.Unlock()
 	entry.data = cloneSessionData(data)
 	entry.loaded = true
 	entry.cortexCache = nil
 	if err := writeSessionFile(entry.path, entry.data); err != nil {
 		entry.dirty = true
+		entry.mu.Unlock()
 		return err
 	}
 	entry.dirty = false
 	sessionIndexPut(root, entry.data, time.Now())
+	indexed := cloneSessionData(entry.data)
+	entry.mu.Unlock()
+	searchIndexMarkDirty(root, indexed)
 	return nil
 }
 
@@ -256,16 +259,19 @@ func cachedTouchSession(root, id string) error {
 		return err
 	}
 	entry.mu.Lock()
-	defer entry.mu.Unlock()
 	if err := entry.ensureLoadedLocked(); err != nil {
+		entry.mu.Unlock()
 		return err
 	}
 	entry.markDirtyLocked()
 	if err := writeSessionFile(entry.path, entry.data); err != nil {
+		entry.mu.Unlock()
 		return err
 	}
 	entry.dirty = false
 	sessionIndexPut(root, entry.data, time.Now())
+	entry.mu.Unlock()
+	searchIndexTouch(root, id)
 	return nil
 }
 
@@ -331,8 +337,8 @@ func cachedSaveSessionTitle(root, id, title, source string) error {
 		return err
 	}
 	entry.mu.Lock()
-	defer entry.mu.Unlock()
 	if err := entry.ensureLoadedLocked(); err != nil {
+		entry.mu.Unlock()
 		return err
 	}
 	entry.data.Title = title
@@ -341,6 +347,9 @@ func cachedSaveSessionTitle(root, id, title, source string) error {
 	entry.dirty = true
 	entry.cortexCache = nil
 	sessionIndexPut(root, entry.data, time.Now())
+	indexed := cloneSessionData(entry.data)
+	entry.mu.Unlock()
+	searchIndexMarkDirty(root, indexed)
 	return nil
 }
 
@@ -354,15 +363,19 @@ func cachedSaveGeneratedSessionTitle(root, id, title, source, expectedSource str
 		return "", false, err
 	}
 	entry.mu.Lock()
-	defer entry.mu.Unlock()
 	if err := entry.ensureLoadedLocked(); err != nil {
+		entry.mu.Unlock()
 		return "", false, err
 	}
 	if entry.data.TitleSource == TitleSourceUser {
-		return entry.data.Title, false, nil
+		title, written := entry.data.Title, false
+		entry.mu.Unlock()
+		return title, written, nil
 	}
 	if expectedSource != "" && entry.data.TitleSource != expectedSource {
-		return entry.data.Title, false, nil
+		title, written := entry.data.Title, false
+		entry.mu.Unlock()
+		return title, written, nil
 	}
 	entry.data.Title = title
 	entry.data.TitleSource = source
@@ -370,6 +383,9 @@ func cachedSaveGeneratedSessionTitle(root, id, title, source, expectedSource str
 	entry.dirty = true
 	entry.cortexCache = nil
 	sessionIndexPut(root, entry.data, time.Now())
+	indexed := cloneSessionData(entry.data)
+	entry.mu.Unlock()
+	searchIndexMarkDirty(root, indexed)
 	return title, true, nil
 }
 
@@ -418,5 +434,6 @@ func cachedNewSessionFile(root string) (string, error) {
 	// The id may have been reused from a deleted session: drop any stale summary so the fresh
 	// (empty) session is re-derived from its file instead of inheriting the old one.
 	sessionIndexForget(root, id)
+	searchIndexForget(root, id)
 	return id, nil
 }

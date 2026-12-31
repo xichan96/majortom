@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
+	"github.com/xichan96/majortom/internal/appdto"
 )
 
 // SessionLog manages the Markdown log file of the current session; structured history is persisted by adapters/store.
@@ -222,6 +223,25 @@ func ListSessions(st *store.Store, limit int) []SessionMeta {
 		out = out[:limit]
 	}
 	return out
+}
+
+// SearchSessions runs a full-text query over the persisted sessions. Internal background-task
+// sessions are hidden from user-facing results, matching ListSessions.
+func SearchSessions(st *store.Store, query string, fields []string, limit int) appdto.SearchResult {
+	if st == nil {
+		return appdto.SearchResult{Query: query, Fields: fields, Hits: []appdto.SearchHit{}, Complete: false}
+	}
+	res := store.SearchSessions(st.Dir, query, fields, limit)
+	kept := make([]appdto.SearchHit, 0, len(res.Hits))
+	for _, h := range res.Hits {
+		if strings.HasPrefix(h.SessionID, "task-") {
+			continue
+		}
+		kept = append(kept, h)
+	}
+	res.Hits = kept
+	res.Total = len(kept)
+	return res
 }
 
 // LoadSession reads the persisted data of the given session.

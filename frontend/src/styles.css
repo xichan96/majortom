@@ -135,6 +135,14 @@ body {
 }
 .session-item .s-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .session-item .s-meta { color: var(--muted-2); font-size: 10px; display: flex; gap: 6px; }
+/* 全文检索命中片段：最多两行，命中词高亮（docs/designs/harness-borrowing.md §3.2 P1）。 */
+.session-item .s-snippet {
+  color: var(--muted-2); font-size: 10.5px; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.session-item .s-snippet mark {
+  background: var(--accent-soft, rgba(255, 196, 0, 0.28)); color: inherit; border-radius: 3px; padding: 0 1px;
+}
 .session-rename-input {
   flex: 1; min-width: 0; margin: 4px 0 4px 4px; padding: 4px 8px; border: 1px solid var(--line-strong);
   border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px;

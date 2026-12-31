@@ -10,6 +10,13 @@ export interface RawMsg {
   TurnID?: string; turn_id?: string
 }
 export interface SessionMeta { ID?: string; id?: string; Updated?: string; updated?: string; Turns?: number; turns?: number; Preview?: string; preview?: string; Title?: string; title?: string }
+/** 会话全文检索命中（docs/designs/harness-borrowing.md §3.2 P1）。 */
+export interface SearchHighlight { start: number; end: number }
+export interface SearchHit {
+  session_id: string; title?: string; preview?: string; updated?: string
+  field: string; snippet: string; highlight?: SearchHighlight[]; score: number
+}
+export interface SearchResult { query: string; fields: string[]; hits: SearchHit[]; total: number; complete: boolean }
 export interface ModelInfo { provider: string; id: string; context_window?: number; reasoning?: boolean }
 export interface NamedInfo { name: string; description?: string }
 export interface GoalStep { id?: string; title: string; status?: string; detail?: string }

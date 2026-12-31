@@ -78,6 +78,7 @@ var (
 	NewEmptySession      = core.NewEmptySession
 	TouchSession         = core.TouchSession
 	ListSessions         = core.ListSessions
+	SearchSessions       = core.SearchSessions
 	LoadSession          = core.LoadSession
 	DeleteSession        = core.DeleteSession
 	RenameSession        = core.RenameSession

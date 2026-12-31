@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Circle, CircleAlert, ListTodo, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Sun, Target } from 'lucide-react'
-import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, renameSession } from './api'
+import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, renameSession, searchSessions } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
 import { CopyMessageButton } from './components/CopyMessageButton'
@@ -21,7 +21,7 @@ import { useInspector } from './inspector/useInspector'
 import { useInspectorLayout } from './inspector/useInspectorLayout'
 import type { LiveRow, TraceMessage, TraceSubscribed } from './inspector/types'
 import type {
-  ApprovalReq, Attachment, GoalState, Item, QueueItem, QuestionReq, Ready, SessionMeta, TodoState,
+  ApprovalReq, Attachment, GoalState, Item, QueueItem, QuestionReq, Ready, SearchHit, SessionMeta, TodoState,
 } from './types'
 
 let seq = 0
@@ -53,6 +53,9 @@ function PlanStepIcon({ status }: { status?: string }) {
 export default function App() {
   const [sessions, setSessions] = useState<SessionMeta[]>([])
   const [search, setSearch] = useState('')
+  // 服务端全文检索结果：查询非空时以它为准，为空时退回本地元数据过滤。
+  const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null)
+  const [searching, setSearching] = useState(false)
   const [sid, setSid] = useState('')
   const [drawer, setDrawer] = useState(false)
   // 会话列表默认折叠：只有用户显式展开过（存储为 '0'）才默认打开。
@@ -479,11 +482,42 @@ export default function App() {
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
+  // 查询非空时走服务端全文检索（snippet 命中正文），结果按 session_id 映射回列表项；
+  // 服务端还没返回（或失败）时退回本地元数据过滤，保证输入过程不闪烁。
+  useEffect(() => {
+    const q = search.trim()
+    if (!q) { setSearchHits(null); setSearching(false); return }
+    let cancelled = false
+    setSearching(true)
+    const timer = window.setTimeout(() => {
+      searchSessions(q)
+        .then((res) => { if (!cancelled) setSearchHits(res.hits) })
+        .catch(() => { if (!cancelled) setSearchHits(null) })
+        .finally(() => { if (!cancelled) setSearching(false) })
+    }, 180)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [search])
+
+  const searchHitById = useMemo(() => {
+    const map = new Map<string, SearchHit>()
+    for (const h of searchHits || []) map.set(h.session_id, h)
+    return map
+  }, [searchHits])
+
   const filteredSessions = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return sessions
+    if (searchHits) {
+      // 服务端命中是权威结果：按命中顺序展示，列表里还没有的会话（例如刚被别的进程写入）
+      // 用命中自带的标题/预览补一条，避免搜到却点不开。
+      return searchHits.map((h) => {
+        const existing = sessions.find((s) => s.ID === h.session_id)
+        if (existing) return existing
+        return { ID: h.session_id, Title: h.title || '', Preview: h.preview || '', Updated: h.updated || '', Turns: 0 } as SessionMeta
+      })
+    }
     return sessions.filter((s) => `${s.ID} ${s.Title || ''} ${s.Preview}`.toLowerCase().includes(q))
-  }, [sessions, search])
+  }, [sessions, search, searchHits])
 
   const curSession = sessions.find((s) => s.ID === sid)
   const curTitle = curSession ? sessionTitle(curSession) : (sid ? t('会话 {id}', { id: sid }) : t('新会话'))
@@ -567,12 +601,17 @@ export default function App() {
           <input type="search" placeholder={t('搜索会话…')} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <div className="agent-sidebar-list">
-          {filteredSessions.length === 0 && <div className="sidebar-empty">{t('暂无历史会话')}</div>}
+          {filteredSessions.length === 0 && (
+            <div className="sidebar-empty">
+              {searching ? t('搜索中…') : (search.trim() ? t('没有匹配的会话') : t('暂无历史会话'))}
+            </div>
+          )}
           {filteredSessions.map((s) => (
             <SessionItem
               key={s.ID || ''}
               s={s}
               active={(s.ID || '') === sid}
+              hit={searchHitById.get(s.ID || '')}
               onOpen={(id) => { setDrawer(false); void connectSession(id) }}
               onRename={(id, title) => void renameSessionById(id, title)}
               onDelete={(id) => void removeSession(id)}

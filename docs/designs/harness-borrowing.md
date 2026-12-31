@@ -173,6 +173,10 @@ mjt 当前的三个确定性缺口：
 
 **P0 已落地（`internal/app/agent/adapters/store/session_index.go`）**：旁路索引按 `size + mtime` 判定会话文件是否变更，只对变更的文件重读并刷新条目；索引缺失/损坏/版本不匹配时从 session 文件重建。写路径（`SaveSession`/`TouchSession`/`RenameSession`/`NewSessionFile`/`DeleteSession`）同步更新索引，因此未 flush 的 turn 也能立即出现在列表里。`ListSessions` 现在只做 `ReadDir` + `stat`，不再反序列化历史；`BenchmarkListSessions` 覆盖该路径。
 
+**P1 已落地（`internal/app/agent/adapters/store/search_index.go`）**：纯 Go 倒排索引（未引入 SQLite，避免 CGO），落在 `<DataDir>/cache/session-search/session-search.json`（目录 `0700`、文件 `0600`，原子写）。文档按会话聚合，字段为 `title` / `prompt`（解包 `Input: {}` 与 skill prompt）/ `response` / `tool-call`（名称 + 参数）/ `tool-result`；`thinking` 未持久化故留空。折叠用 `golang.org/x/text/unicode/norm` 的 NFKC + 小写。倒排表是 trigram（≥3 码位）与 CJK 字符对（1-2 码位 CJK 词）；其余短词退化为线性扫描。查询按空白分词、词间 AND，候选在折叠文本上 `strings.Contains` 校验，按字段权重（title 4 / prompt 3 / response 2 / tool-call 1.5 / thinking 1 / tool-result 0.5）× 词频 + 字段长度归一化打分，再按分数、时间、ID 排序。命中返回围绕最佳匹配的片段与 **UTF-16** 高亮区间（与 React `slice` 一致，TUI 需先转 rune）。
+
+增量：`SaveSession` / `TouchSession` / `RenameSession` / `SaveGeneratedSessionTitle` 在**释放会话缓存锁之后**调用 `searchIndexMarkDirty`（用内存数据直接重建该会话文档，避免缓存锁与索引锁互等）；`DeleteSession` 调 `searchIndexForget`。查询时 `searchIndexSync` 按 `size + mtime` 对账磁盘文件：变更的重读、消失的丢弃、`size == -1`（内存写入尚未落盘）的保留并记下当前 stat。索引缺失/损坏/版本不匹配时从 session 文件重建（`TestSearchSessionsRebuildsCorruptIndex`）。**未做**：后台防抖 worker 与 250ms 查询超时（当前查询同步对账，本地会话量下足够）、`thinking` 字段索引、TUI `/search`、workspace scope 过滤。
+
 - 索引位置：`<DataDir>/cache/session-search/`，目录 `0700`、文件 `0600`；schema 版本与折叠版本写入元数据，不匹配时删除重建。
 - 表：`sessions(session_id, title, updated, workspace, revision, ...)`、`docs(session_id, seq, field, text, folded, time)`、`doc_trigrams(trigram, doc_id)`、`doc_cjk(pair, doc_id)`。纯 Go 实现（P1 全文检索阶段再决定是否引入 SQLite，避免 CGO）。
 - 字段：`title`、`prompt`（`Role=="user"`，先解包 `Input: {...}` 与 skill prompt）、`response`（`Role=="assistant"`）、`tool-call`（`Msg.ToolCalls` 名称+参数）、`tool-result`（默认关闭）、`thinking`（当前不持久化，留空）。
@@ -368,7 +372,7 @@ mjt 当前的三个确定性缺口：
 | **P0** | 工具结果落盘 Phase A：cortex 降 `spillFactor` 阈值 + 接入 `SessionSpillWriter`，配置 spill 目录/保留期，并把目录加入 `AllowedReadRoots` | mjt 当前超过约 120KB 的结果直接中间截断、无法取回；但仅接线无效——`spillFactor=8` 意味着只有 >960KB 才落盘，**必须同时把阈值降到内联预算**。**已完成**（cortex `SpillThresholdFactor` + `SecureSessionSpillWriter`，mjt `core/tool_spill.go`） | 1-1.5 天 | 低到中 |
 | **P0** | 会话列表元数据索引：`ListSessions` 不再全量反序列化（旁路 JSON，**不引 SQLite**） | 当前对每个 `.json` 全量 `LoadSession` + clone；只需 5 个字段，纯 Go 旁路元数据即可，也是全文检索的前置。**已完成**（`store/session_index.go`） | 1-2 天 | 低 |
 | **P1** | 读前写保护：cortex fs observation store + mjt 配置开关 | 当前 `Write` 不检查是否读过，`Edit` 只在“曾读过”时检查 hash；数据安全能力。**已完成**（cortex v1.75.17 `fs/observation.go` + mjt `fs_observation_policy`） | 2-3 天 | 中 |
-| **P1** | 会话全文检索：独立索引 + `SearchSessions` + Web 搜索框 | 高价值本地能力；依赖 P0 元数据索引；先做 Web，TUI `/search` 后置 | 3-5 天 | 中 |
+| **P1** | 会话全文检索：独立索引 + `SearchSessions` + Web 搜索框 | 高价值本地能力；依赖 P0 元数据索引；先做 Web，TUI `/search` 后置。**已完成**（`store/search_index.go` + `GET /api/sessions/search` + Web 侧边栏 snippet 高亮） | 3-5 天 | 中 |
 | **P1** | 会话标题生成：fallback + 异步轻量 LLM + 用户改名 pin | mjt 只有手动改名；复用 `lightweightLLMConfig`，不阻塞 turn | 1-2 天 | 低到中 |
 | **P1** | 重复工具调用提醒：3/5/8 建议 + 保留周期检测 | 现有 `checkLoop` 第 4 次精确重复就停 turn，容易误杀 | 1-2 天 | 中 |
 | **P1** | 工具结果落盘 Phase B：head/tail 保留、省略字节数、路径提示、`SkipTools` | 在 Phase A 基础上对齐 harness 的“可恢复预览”体验。**已完成**（cortex v1.75.19 `RetainHeadTail`/`SkipTools`/`NoticeFormatter` + mjt `tool_result_spill_head_tail`/`tool_result_spill_skip_tools`） | 1-2 天 | 中 |
@@ -391,7 +395,7 @@ mjt 当前的三个确定性缺口：
 6. ~~**会话列表元数据索引（1-2 天，旁路 JSON）**~~ — **已完成**（`store/session_index.go`，`ListSessions` 只做 `ReadDir`+`stat`）。
 7. **权限预设（1-2 天）** — `policy/bridge.go` 三处都要改用会话级 approval mode。
 8. **会话标题（1-2 天）** — 复用 `lightweightLLMConfig`。
-9. **全文检索（3-5 天）** — 旁路索引落地后再评估 SQLite vs 纯 Go 倒排。
+9. ~~**全文检索（3-5 天）**~~ — **已完成**：选型定为纯 Go 倒排（trigram + CJK 字符对），未引入 SQLite；`GET /api/sessions/search` + Web 侧边栏 snippet 高亮。TUI `/search` 与 thinking 索引留待 P2。
 
 执行主机/SSH 单独立项；PTC 暂不投入。
 

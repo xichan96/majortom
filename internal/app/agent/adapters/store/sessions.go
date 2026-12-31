@@ -243,6 +243,7 @@ func DeleteSession(root, id string) error {
 		return err
 	}
 	sessionIndexForget(root, clean)
+	searchIndexForget(root, clean)
 	if err := os.Remove(strings.TrimSuffix(path, ".json") + ".md"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

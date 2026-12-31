@@ -41,4 +41,29 @@ describe('SessionItem 渲染', () => {
     expect(html).toContain('2 轮')
     expect(html).not.toContain('session-item active')
   })
+
+  it('带检索命中时渲染高亮片段并隐藏轮次元信息', () => {
+    const hit = {
+      session_id: 's-1', field: 'prompt', score: 3,
+      snippet: 'the spill writer keeps a preview', highlight: [{ start: 4, end: 9 }],
+    }
+    const html = plain(
+      renderToString(<SessionItem s={base} active={false} hit={hit} onOpen={noop} onRename={noop} onDelete={noop} />),
+    )
+    expect(html).toContain('s-snippet')
+    expect(html).toContain('<mark>spill</mark>')
+    expect(html).toContain('the ')
+    expect(html).not.toContain('2 轮')
+  })
+
+  it('高亮区间越界时不产生空片段', () => {
+    const hit = {
+      session_id: 's-1', field: 'prompt', score: 1,
+      snippet: 'short', highlight: [{ start: 0, end: 99 }],
+    }
+    const html = plain(
+      renderToString(<SessionItem s={base} active={false} hit={hit} onOpen={noop} onRename={noop} onDelete={noop} />),
+    )
+    expect(html).toContain('<mark>short</mark>')
+  })
 })

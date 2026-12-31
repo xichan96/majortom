@@ -37,6 +37,7 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 		sessions := api.Group("/sessions", middleware.BodyLimit(maxJSONBodyBytes))
 		{
 			sessions.GET("", h.ListSessionsAPI)
+			sessions.GET("/search", h.SearchSessionsAPI)
 			sessions.POST("", h.CreateSessionAPI)
 			sessions.GET("/:id", h.GetSessionAPI)
 			sessions.GET("/:id/traces", h.SessionTracesAPI)
