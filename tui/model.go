@@ -240,13 +240,10 @@ func welcomeSubtitle(provider, model, mode string) string {
 }
 
 func approvalModeFor(rt *agent.Runtime) string {
-	if rt != nil && rt.Policy != nil {
-		return string(rt.Policy.Mode())
+	if rt == nil {
+		return "manual"
 	}
-	if rt != nil && rt.Config.ApprovalMode != "" {
-		return rt.Config.ApprovalMode
-	}
-	return "manual"
+	return rt.ApprovalMode()
 }
 
 func welcomeMessageFor(rt *agent.Runtime, mode string) chatMessage {
@@ -316,11 +313,14 @@ func (m *model) cycleApprovalMode() {
 		return
 	}
 	next := agent.ApprovalAuto
-	if m.rt.Policy.Mode() == agent.ApprovalAuto {
+	if m.rt.ApprovalMode() == string(agent.ApprovalAuto) {
 		next = agent.ApprovalManual
 	}
-	m.rt.Policy.SetMode(string(next))
-	m.rt.Config.ApprovalMode = string(next)
+	if _, err := m.rt.SetApprovalMode(string(next)); err != nil {
+		m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
+		m.refresh()
+		return
+	}
 	m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched: %s (shift+tab to cycle)", next)})
 	m.refresh()
 }

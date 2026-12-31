@@ -66,7 +66,7 @@ func callerEffectiveProfile(rt *Runtime) string {
 	if p := rt.EffectivePermissionProfile(); p != "" {
 		return p
 	}
-	if rt.Policy != nil && rt.Policy.Mode() == ApprovalAuto {
+	if rt.ApprovalMode() == string(ApprovalAuto) {
 		return "auto"
 	}
 	return "ask"

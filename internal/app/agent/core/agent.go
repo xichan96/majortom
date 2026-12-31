@@ -75,6 +75,14 @@ func (a *Agent) emit(ev Event) {
 		a.OnEvent(ev)
 		return
 	}
+	// A session runtime has no direct listener: forward to its host so the host's
+	// listener (the WebSocket / TUI bridge) sees the event.
+	if a.rt != nil && a.rt.parent != nil {
+		if host := a.rt.parent.Agent; host != nil && host.OnEvent != nil {
+			host.OnEvent(ev)
+			return
+		}
+	}
 	out := a.Out
 	if out == nil {
 		return

@@ -285,11 +285,33 @@ func (rt *Runtime) SetApprovalMode(mode string) (string, error) {
 	if !strings.EqualFold(strings.TrimSpace(mode), m) {
 		return "", fmt.Errorf("unknown approval mode: %s", mode)
 	}
-	rt.Policy.SetMode(m)
 	rt.mu.Lock()
 	rt.Config.ApprovalMode = m
 	rt.mu.Unlock()
+	// Per-session runtimes own their approval mode (Config.ApprovalMode, read by the
+	// approval bridge): the shared policy's mode is only the host default, so switching
+	// one session does not change another session's decisions.
+	if !rt.borrowed {
+		rt.Policy.SetMode(m)
+	}
 	return m, nil
+}
+
+// ApprovalMode returns the approval mode in effect for this runtime.
+func (rt *Runtime) ApprovalMode() string {
+	if rt == nil {
+		return string(agentpolicy.ApprovalManual)
+	}
+	rt.mu.Lock()
+	cfgMode := rt.Config.ApprovalMode
+	rt.mu.Unlock()
+	if strings.TrimSpace(cfgMode) != "" {
+		return string(agentpolicy.NormalizeApprovalMode(cfgMode))
+	}
+	if rt.Policy != nil {
+		return string(rt.Policy.Mode())
+	}
+	return string(agentpolicy.ApprovalManual)
 }
 
 // ConfigSummary returns the current config with secrets masked.
@@ -341,7 +363,7 @@ func (rt *Runtime) ConfigSummary() string {
 		fmt.Fprintf(&b, "permission_profile: %s\n", rt.Config.PermissionProfile)
 	}
 	if rt.Policy != nil {
-		fmt.Fprintf(&b, "approval_mode: %s\n", rt.Policy.Mode())
+		fmt.Fprintf(&b, "approval_mode: %s\n", rt.ApprovalMode())
 		if p := rt.Policy.RulesPath(); p != "" {
 			fmt.Fprintf(&b, "approval_rules: %s\n", p)
 		}

@@ -305,6 +305,24 @@ func cachedSaveSessionWorkspace(root, id, workspace string) error {
 	return nil
 }
 
+// cachedSaveSessionPermissionPreset stores the per-session permission preset without touching
+// Updated: switching the preset must not reorder the session list.
+func cachedSaveSessionPermissionPreset(root, id, preset string) error {
+	entry, err := cacheEntryFor(root, id)
+	if err != nil {
+		return err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		return err
+	}
+	entry.data.PermissionPreset = preset
+	entry.dirty = true
+	entry.cortexCache = nil
+	return nil
+}
+
 // cachedSaveSessionTitle stores the user-assigned title without touching Updated: renaming must
 // not reorder the session list (markDirtyLocked bumps the timestamp, so it is not used here).
 func cachedSaveSessionTitle(root, id, title, source string) error {

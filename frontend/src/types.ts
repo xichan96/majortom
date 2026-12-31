@@ -24,6 +24,17 @@ export interface Ready {
   data_dir?: string; usage?: string; skills?: NamedInfo[]; roles?: NamedInfo[]; cwd?: string; branch?: string
   prompt_tokens?: number; completion_tokens?: number; context_tokens?: number; context_window?: number
   cost_usd?: number; permission?: string; models?: ModelInfo[]; plan_mode?: boolean; goal?: GoalState | null; agents_running?: number
+  /** 当前会话生效的权限预设（readonly / ask / auto / full / 自定义名 / custom）。 */
+  permission_preset?: string
+  /** 可选的权限预设表（内置 + 配置覆盖）。 */
+  permission_presets?: PermissionPreset[]
+  permission_skip_confirmations?: boolean
+}
+
+/** 具名权限预设：把权限画像与审批模式捆绑在一起。 */
+export interface PermissionPreset {
+  name: string; profile: string; approval_mode: string
+  label?: string; description?: string; requires_confirmation?: boolean
 }
 export interface ApprovalReq {
   request_id: string; title: string; device?: string; detail?: string; default_deny?: boolean; allow_remember?: boolean
@@ -73,6 +84,7 @@ export interface SettingsPayload {
   memory_window: number; compress_threshold: number; auto_compact: boolean; compact_ratio: number
   models: ModelConfig[]; model_aliases: Record<string, string>
   approval_mode: string; permission_profile: string
+  permission_presets?: PermissionPreset[]; default_permission_preset?: string
   role_permissions: Record<string, string>; workspace_permissions: Record<string, string>
   mcp_servers: MCPServerConfig[]; hooks: HookConfig[]
   audit_enabled: boolean; telemetry_enabled: boolean

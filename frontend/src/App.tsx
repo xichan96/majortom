@@ -752,6 +752,11 @@ export default function App() {
                 if (!ws || ws.readyState !== WebSocket.OPEN) { toast(t('连接未就绪，无法切换审批模式'), true); return }
                 ws.send(JSON.stringify({ type: 'set_mode', mode }))
               }}
+              onSetPreset={(preset, confirm) => {
+                const ws = wsRef.current
+                if (!ws || ws.readyState !== WebSocket.OPEN) { toast(t('连接未就绪，无法切换权限预设'), true); return }
+                ws.send(JSON.stringify({ type: 'set_permission_preset', preset, confirm: !!confirm }))
+              }}
               onOpenRoles={() => { setSettingsSection('roles'); setSettingsOpen(true) }}
               onOpenModels={() => { setSettingsSection('llm'); setSettingsOpen(true) }}
             />

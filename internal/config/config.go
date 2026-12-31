@@ -105,8 +105,15 @@ type Config struct {
 	PermissionProfile    string            `toml:"permission_profile,omitempty"` // readonly / ask / auto / full
 	RolePermissions      map[string]string `toml:"role_permissions,omitempty"`
 	WorkspacePermissions map[string]string `toml:"workspace_permissions,omitempty"`
-	AuditLog             string            `toml:"audit_log,omitempty"`
-	Telemetry            string            `toml:"telemetry,omitempty"` // ""/"on" 默认开启；"off" 关闭
+	// 权限预设：把 permission_profile 与 approval_mode 捆绑成具名预设（docs/designs/harness-borrowing.md §3.4）。
+	// 内置 readonly/ask/auto/full 四个预设；同名条目覆盖内置预设。
+	PermissionPresets []PermissionPreset `toml:"permission_presets,omitempty"`
+	// DefaultPermissionPreset 是未指定预设时使用的预设名；空值表示沿用上面的 profile + approval_mode。
+	DefaultPermissionPreset string `toml:"default_permission_preset,omitempty"`
+	// PermissionSkipConfirmations 为 true 时切换预设不要求确认（full 预设默认会要求确认）。
+	PermissionSkipConfirmations bool   `toml:"permission_skip_confirmations,omitempty"`
+	AuditLog                    string `toml:"audit_log,omitempty"`
+	Telemetry                   string `toml:"telemetry,omitempty"` // ""/"on" 默认开启；"off" 关闭
 	// Language 是界面语言：zh（默认）/ en。
 	Language   string            `toml:"language,omitempty"`
 	Hooks      []HookConfig      `toml:"hooks,omitempty"`
@@ -407,6 +414,8 @@ func normalizeLoaded(cfg *Config) {
 	clampDefaults(cfg)
 	cfg.ReasoningEffort = strings.ToLower(strings.TrimSpace(cfg.ReasoningEffort))
 	cfg.PermissionProfile = strings.ToLower(strings.TrimSpace(cfg.PermissionProfile))
+	cfg.DefaultPermissionPreset = strings.ToLower(strings.TrimSpace(cfg.DefaultPermissionPreset))
+	cfg.PermissionPresets = normalizePermissionPresets(cfg.PermissionPresets)
 	switch cfg.ReasoningEffort {
 	case "off", "low", "medium", "high", "xhigh":
 	default:
@@ -660,6 +669,15 @@ title_generation = true
 # trust_project = false
 # Permission profile (readonly/ask/auto/full; empty follows approval_mode)
 # permission_profile = ""
+# Named permission presets bundle a profile with an approval mode (built-in: readonly / ask / auto / full).
+# default_permission_preset = "ask"
+# permission_skip_confirmations = false
+# [[permission_presets]]
+# name = "review"
+# profile = "readonly"
+# approval_mode = "manual"
+# label = "Review"
+# description = "Read-only inspection"
 # Override permission profile per role / workspace
 # [role_permissions]
 # ops = "ask"

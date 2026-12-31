@@ -137,15 +137,16 @@ func cmdMode(rt *agent.Runtime, rest string) string {
 		return "approval policy is disabled"
 	}
 	if strings.TrimSpace(rest) == "" {
-		return "current approval mode: " + string(rt.Policy.Mode())
+		return "current approval mode: " + rt.ApprovalMode()
 	}
 	m := strings.ToLower(strings.TrimSpace(rest))
 	if m != "manual" && m != "auto" {
 		return "unknown approval mode: " + rest
 	}
-	rt.Policy.SetMode(m)
-	rt.Config.ApprovalMode = m
-	return "approval mode switched to: " + m
+	if _, err := rt.SetApprovalMode(m); err != nil {
+		return "error: " + err.Error()
+	}
+	return "approval mode switched to: " + rt.ApprovalMode()
 }
 
 func cmdModel(rt *agent.Runtime, rest string) string {

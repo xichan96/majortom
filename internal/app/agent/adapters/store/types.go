@@ -59,9 +59,12 @@ type SessionData struct {
 	// TitleUpdatedAt is the RFC3339 time Title was last written (any source).
 	TitleUpdatedAt string `json:"title_updated_at,omitempty"`
 	// Workspace is the session-level working directory chosen via /cd; empty means the host default.
-	Workspace string            `json:"workspace,omitempty"`
-	Messages  []Msg             `json:"messages"`
-	Goal      *appdto.GoalState `json:"goal,omitempty"`
+	Workspace string `json:"workspace,omitempty"`
+	// PermissionPreset is the named permission preset chosen for this session
+	// (docs/designs/harness-borrowing.md §3.4); empty means the runtime default.
+	PermissionPreset string            `json:"permission_preset,omitempty"`
+	Messages         []Msg             `json:"messages"`
+	Goal             *appdto.GoalState `json:"goal,omitempty"`
 }
 
 // SessionMeta is the summary information of a session list entry.

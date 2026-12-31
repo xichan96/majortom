@@ -90,6 +90,9 @@ var (
 	ResolveModelInfo     = core.ResolveModelInfo
 	ListModels           = core.ListModels
 	SaveSessionGoal      = core.SaveSessionGoal
+	// ErrPresetNeedsConfirm is returned when a permission preset requires explicit confirmation
+	// (the built-in full preset) before it can be selected.
+	ErrPresetNeedsConfirm = core.ErrPresetNeedsConfirm
 )
 
 // ---- approval policy ----

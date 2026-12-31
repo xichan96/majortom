@@ -180,7 +180,9 @@ func (rt *Runtime) maybeGenerateSessionTitle() {
 	// shows a meaningful name immediately, even if the provider is slow or fails.
 	fallback := fallbackSessionTitle(data)
 	if fallback != "" && data.TitleSource == "" {
-		_, _, _ = store.SaveGeneratedSessionTitle(rt.Store.Dir, sessionID, fallback, store.TitleSourceFallback, "")
+		if stored, ok, err := store.SaveGeneratedSessionTitle(rt.Store.Dir, sessionID, fallback, store.TitleSourceFallback, ""); err == nil && ok {
+			rt.emitSessionTitle(sessionID, stored)
+		}
 	}
 	go rt.generateSessionTitleAsync(sessionID, input)
 }

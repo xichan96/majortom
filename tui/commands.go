@@ -337,7 +337,7 @@ Keys:
 			return true, nil
 		}
 		if strings.TrimSpace(rest) == "" {
-			m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Current approval mode: %s\nUsage: /mode manual|auto\n  manual: allow runs automatically; prompt/forbidden asks for confirmation (forbidden defaults to deny)\n  auto: allow/prompt run automatically; forbidden is denied", m.rt.Policy.Mode())})
+			m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Current approval mode: %s\nUsage: /mode manual|auto\n  manual: allow runs automatically; prompt/forbidden asks for confirmation (forbidden defaults to deny)\n  auto: allow/prompt run automatically; forbidden is denied", m.rt.ApprovalMode())})
 			return true, nil
 		}
 		mode := strings.ToLower(strings.TrimSpace(rest))
@@ -345,9 +345,11 @@ Keys:
 			m.messages = append(m.messages, chatMessage{Role: "error", Content: fmt.Sprintf("Unknown approval mode %q (manual / auto)", rest)})
 			return true, nil
 		}
-		m.rt.Policy.SetMode(mode)
-		m.rt.Config.ApprovalMode = mode
-		m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched to: %s", m.rt.Policy.Mode())})
+		if _, err := m.rt.SetApprovalMode(mode); err != nil {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
+			return true, nil
+		}
+		m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched to: %s", m.rt.ApprovalMode())})
 		return true, nil
 	case "roles":
 		if !m.running {

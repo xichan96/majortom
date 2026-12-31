@@ -229,6 +229,9 @@ export const EN: Record<string, string> = {
   '审批模式：manual（prompt / forbidden 需人工确认）· 点击切到 auto':
     'Approval mode: manual (prompt / forbidden need confirmation) · click to switch to auto',
   '连接未就绪，无法切换审批模式': 'Connection not ready — cannot switch approval mode',
+  '连接未就绪，无法切换权限预设': 'Connection not ready — cannot switch permission preset',
+  '权限预设：一次切换权限画像与审批模式': 'Permission preset: switch the profile and approval mode together',
+  '需确认': 'needs confirmation',
   '未选择角色': 'No role',
   '还没有角色，点击去设置里新建': 'No roles yet — click to create one in settings',
   '在设置里管理角色…': 'Manage roles in settings…',

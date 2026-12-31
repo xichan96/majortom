@@ -143,10 +143,7 @@ func (q *wsQuestioner) Ask(ctx context.Context, req agent.QuestionRequest) (map[
 // skills, usage, goal, plan mode, running subagents).
 func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
 	cfg := rt.Config
-	mode := cfg.ApprovalMode
-	if rt.Policy != nil {
-		mode = string(rt.Policy.Mode())
-	}
+	mode := rt.ApprovalMode()
 	skills := make([]map[string]string, 0, len(rt.Skills))
 	for _, sk := range rt.Skills {
 		skills = append(skills, map[string]string{"name": sk.Name, "description": sk.Description})
@@ -184,9 +181,12 @@ func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
 		"prompt_tokens": pt, "completion_tokens": ct,
 		"context_tokens": ctxTokens, "context_window": ctxWindow,
 		"cost_usd": costUSD, "reasoning": cfg.ReasoningEffort,
-		"permission": rt.EffectivePermissionProfile(),
-		"models":     agent.ListModels(cfg),
-		"plan_mode":  rt.PlanMode(), "goal": goal, "agents_running": agentsRunning,
+		"permission":                    rt.EffectivePermissionProfile(),
+		"permission_preset":             rt.CurrentPermissionPreset(),
+		"permission_presets":            rt.PermissionCatalog().Presets,
+		"permission_skip_confirmations": rt.Config.PermissionSkipConfirmations,
+		"models":                        agent.ListModels(cfg),
+		"plan_mode":                     rt.PlanMode(), "goal": goal, "agents_running": agentsRunning,
 		// active_turn_id is the turn running in this session (empty when idle).
 		"active_turn_id": rt.CurrentTurnID(),
 	}
@@ -252,6 +252,8 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 			TaskID      string             `json:"task_id"`
 			InContext   bool               `json:"in_context"`
 			Mode        string             `json:"mode"`
+			Preset      string             `json:"preset"`
+			Confirm     bool               `json:"confirm"`
 		}
 		if json.Unmarshal(raw, &msg) != nil {
 			continue
@@ -277,6 +279,14 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 			// 网页控制台的审批模式开关：直接改会话策略并回一帧 ready，不进对话记录。
 			h.goSession(slot, func() {
 				if _, err := slot.rt.SetApprovalMode(msg.Mode); err != nil {
+					c.send(map[string]any{"type": "message", "role": "error", "content": err.Error()})
+				}
+				c.send(readyMsg(slot.rt, sessionID))
+			})
+		case "set_permission_preset":
+			// 网页控制台的权限预设选择器：切换 profile + approval mode 并持久化到会话。
+			h.goSession(slot, func() {
+				if err := slot.rt.SetPermissionPreset(msg.Preset, msg.Confirm); err != nil {
 					c.send(map[string]any{"type": "message", "role": "error", "content": err.Error()})
 				}
 				c.send(readyMsg(slot.rt, sessionID))

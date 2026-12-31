@@ -64,7 +64,7 @@ too), and per-module repo cruft
 | an eval scenario | a JSON file under `internal/app/agent/eval/scenarios/`, `docs/internals/evals.md`; keep `docs/adr/0007-eval-harness.md` constraints (whitelisted config, workspace-relative paths) |
 | a trace / Inspector message (`trace`, `turn_started`, `trace_subscribed`) | `frontend/src/inspector/types.ts`, `frontend/src/inspector/useInspector.ts`, the handler in `frontend/src/App.tsx`, and the contract in `docs/internals/inspector.md` §4.3 |
 | the `event` payload (`tool_call` args, …) | `internal/app/agent/core/types.go` (`Event`), `cmd/server/handler/agent_ws.go`, `frontend/src/types.ts`, `tui/remote.go` |
-| a config key | `internal/app/agent/config*.go`, the sample in `majortom init` (`cmd/server/run/local.go` usage text), `README.md` |
+| a config key | `internal/config/config*.go` (preset keys live in `permission_presets.go`), the sample in `majortom init` (`cmd/server/run/local.go` usage text), `README.md` |
 | a project-level config file | its loader in `internal/config/` (`.mjt/` files), the trust gate in `internal/app/agent/core/` (`mcpServerConfigs`), `README.md` |
 | an agent tool | the tool package under `internal/app/agent/tools/` or cortex, the approval rules in `internal/app/agent/policy/`, and a test with a fake provider |
 | a slash command | `tui/input.go` (suggestions), `cmd/server/handler/agent_commands.go` (map + help), `frontend/src/components/Composer.tsx` (menu), the usage text in `cmd/server/run/local.go`, and — when it changes runtime state — `tui/commands.go` (in-process TUI) and `cmd/server/run/local.go` (plain REPL) |

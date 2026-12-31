@@ -45,10 +45,7 @@ func localAuditDisabled(v string) bool {
 // discovery state (roles / skills / rules) shown in the other sections of the settings modal.
 func (rt *Runtime) SettingsSnapshot() appdto.SettingsSnapshot {
 	cfg := rt.Config
-	mode := cfg.ApprovalMode
-	if rt.Policy != nil {
-		mode = string(rt.Policy.Mode())
-	}
+	mode := rt.ApprovalMode()
 	payload := appdto.SettingsPayload{
 		Provider:             cfg.Provider,
 		BaseURL:              cfg.BaseURL,

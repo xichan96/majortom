@@ -3,7 +3,7 @@ import { ArrowUp, Brain, Check, CornerDownLeft, Folder, Loader2, Paperclip, Sett
 import { fetchDirList } from '../api'
 import { MAX_IMAGES_PER_MESSAGE, compressImageFile, splitDataUrl } from '../imageInput'
 import { t } from '../i18n'
-import type { Attachment, ComposerCommand, FileEntry, ModelInfo, NamedInfo, QueueItem } from '../types'
+import type { Attachment, ComposerCommand, FileEntry, ModelInfo, NamedInfo, PermissionPreset, QueueItem } from '../types'
 import { FolderIcon } from './FileIcon'
 
 const COMMANDS: ComposerCommand[] = [
@@ -47,7 +47,7 @@ function looksLikeSlashCommand(text: string): boolean {
 interface Props {
   disabled: boolean
   streaming: boolean
-  ready: { models?: ModelInfo[]; roles?: NamedInfo[]; skills?: NamedInfo[]; model?: string; provider?: string; role?: string; approval_mode?: string; cwd?: string; context_tokens?: number; context_window?: number; usage?: string } | null
+  ready: { models?: ModelInfo[]; roles?: NamedInfo[]; skills?: NamedInfo[]; model?: string; provider?: string; role?: string; approval_mode?: string; permission?: string; permission_preset?: string; permission_presets?: PermissionPreset[]; permission_skip_confirmations?: boolean; cwd?: string; context_tokens?: number; context_window?: number; usage?: string } | null
   queue: QueueItem[]
   onSend: (text: string, attachments: Attachment[]) => void
   onStop: () => void
@@ -55,6 +55,8 @@ interface Props {
   onRemoveQueued: (id: string) => void
   /** 直接切换审批模式（走 set_mode，不进对话记录）。 */
   onSetMode?: (mode: ApprovalMode) => void
+  /** 切换权限预设（走 set_permission_preset，同时改 profile + 审批模式并持久化到会话）。 */
+  onSetPreset?: (preset: string, confirm?: boolean) => void
   /** 打开设置弹窗并定位到角色分区（没有角色时从 @角色 弹层直达）。 */
   onOpenRoles?: () => void
   /** 打开设置弹窗并定位到模型分区（没有模型时从模型 chip 直达）。 */
@@ -216,6 +218,53 @@ export function normalizeApprovalMode(current?: string): ApprovalMode {
   return current === 'auto' ? 'auto' : 'manual'
 }
 
+// PermissionPresetSwitch 是权限预设 chip：点开列出内置 / 配置预设（readonly / ask / auto / full …），
+// 选中后走 set_permission_preset，一次把权限画像与审批模式都切过去并持久化到会话。
+// 当前组合不匹配任何预设时显示 custom，不可选。
+export function PermissionPresetSwitch({ current, presets, onPick }: {
+  current?: string
+  presets?: PermissionPreset[]
+  onPick: (preset: string, confirm?: boolean) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const list = presets || []
+  if (!list.length) return null
+  const active = (current || 'custom').toLowerCase()
+  const activePreset = list.find((p) => p.name === active)
+  return (
+    <div className="preset-switch">
+      <button
+        type="button"
+        className={`mode-chip preset${activePreset ? '' : ' custom'}`}
+        title={t('权限预设：一次切换权限画像与审批模式')}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="dot" aria-hidden="true" />
+        <span>{activePreset?.label || activePreset?.name || active}</span>
+      </button>
+      {open && (
+        <div className="popover preset-pop" role="menu">
+          {list.map((p) => (
+            <button
+              type="button"
+              key={p.name}
+              role="menuitem"
+              className="pop-item"
+              onClick={() => { setOpen(false); onPick(p.name, p.requires_confirmation) }}
+            >
+              <span className="pop-key">{p.name === active ? <Check /> : null}</span>
+              <span className="pop-label">{p.label || p.name}</span>
+              <span className="pop-hint">{p.profile} · {p.approval_mode}{p.requires_confirmation ? ` · ${t('需确认')}` : ''}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ApprovalModeSwitch 是发送按钮左侧的审批模式 chip（方案 A：动作带最右）。
 // 它是「这条消息发出去后 agent 能不能自己动手」的最后一道确认，所以紧邻发送按钮；
 // 点击直接切 manual ↔ auto，不发 /mode 命令、不在对话里留消息。
@@ -239,7 +288,7 @@ export function ApprovalModeSwitch({ current, onPick }: { current?: string; onPi
   )
 }
 
-export function Composer({ disabled, streaming, ready, queue, onSend, onStop, onCommand, onRemoveQueued, onSetMode, onOpenRoles, onOpenModels }: Props) {
+export function Composer({ disabled, streaming, ready, queue, onSend, onStop, onCommand, onRemoveQueued, onSetMode, onSetPreset, onOpenRoles, onOpenModels }: Props) {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [menuIdx, setMenuIdx] = useState(0)
@@ -439,6 +488,11 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
             <CornerDownLeft />
             {streaming ? t('Enter 加入队列') : t('Enter 发送 · Shift+Enter 换行')}
           </span>
+          <PermissionPresetSwitch
+            current={ready?.permission_preset}
+            presets={ready?.permission_presets}
+            onPick={(preset, confirm) => { setPop(null); onSetPreset?.(preset, confirm) }}
+          />
           <ApprovalModeSwitch
             current={ready?.approval_mode}
             onPick={(m) => { setPop(null); onSetMode?.(m) }}

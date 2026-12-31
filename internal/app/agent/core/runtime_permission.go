@@ -91,8 +91,14 @@ func (rt *Runtime) PermissionSummary() string {
 			lines = append(lines, fmt.Sprintf("  %s -> %s", k, v))
 		}
 	}
+	lines = append(lines, fmt.Sprintf("permission preset: %s (default: %s)", rt.CurrentPermissionPreset(), rt.defaultPermissionPreset()))
+	var names []string
+	for _, p := range rt.permissionPresets() {
+		names = append(names, p.Name)
+	}
+	lines = append(lines, "presets: "+strings.Join(names, " / "))
 	lines = append(lines, "profile notes: readonly=allow read-only commands, deny the rest; ask=manual confirmation; auto=allow/prompt run automatically, forbidden is denied; full=allow everything (use with care)")
-	lines = append(lines, "usage: /permission [readonly|ask|auto|full]")
+	lines = append(lines, "usage: /permission [readonly|ask|auto|full|<preset>]")
 	return strings.Join(lines, "\n")
 }
 
@@ -108,6 +114,14 @@ func (rt *Runtime) PermissionCommand(rest string) string {
 	rest = strings.TrimSpace(rest)
 	if rest == "" {
 		return rt.PermissionSummary()
+	}
+	// A named preset (built-in or configured) bundles profile + approval mode; a bare
+	// profile name still works and keeps the current approval mode.
+	if _, ok := rt.findPermissionPreset(rest); ok {
+		if err := rt.SetPermissionPreset(rest, false); err != nil {
+			return "error: " + err.Error()
+		}
+		return "permission preset switched to: " + rt.CurrentPermissionPreset() + "\n" + rt.PermissionSummary()
 	}
 	if err := rt.SetPermissionProfile(rest); err != nil {
 		return "error: " + err.Error()

@@ -391,15 +391,17 @@ func Main(opts Options) error {
 				if rt.Policy == nil {
 					fmt.Fprintln(opts.Stderr, "approval policy is disabled")
 				} else if strings.TrimSpace(rest) == "" {
-					fmt.Fprintf(opts.Stdout, "current approval mode: %s\nusage: /mode manual|auto\n", rt.Policy.Mode())
+					fmt.Fprintf(opts.Stdout, "current approval mode: %s\nusage: /mode manual|auto\n", rt.ApprovalMode())
 				} else {
 					mode := strings.ToLower(strings.TrimSpace(rest))
 					if mode != "manual" && mode != "auto" {
 						fmt.Fprintf(opts.Stderr, "unknown approval mode %q (expected manual / auto)\n", rest)
 					} else {
-						rt.Policy.SetMode(mode)
-						rt.Config.ApprovalMode = mode
-						fmt.Fprintf(opts.Stdout, "approval mode switched to: %s\n", rt.Policy.Mode())
+						if _, err := rt.SetApprovalMode(mode); err != nil {
+							fmt.Fprintf(opts.Stderr, "%v\n", err)
+						} else {
+							fmt.Fprintf(opts.Stdout, "approval mode switched to: %s\n", rt.ApprovalMode())
+						}
 					}
 				}
 			case "roles":

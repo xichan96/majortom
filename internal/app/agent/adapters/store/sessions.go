@@ -130,6 +130,20 @@ func SaveSessionWorkspace(root, id, workspace string) error {
 	return cachedSaveSessionWorkspace(root, id, workspace)
 }
 
+// SaveSessionPermissionPreset updates only the PermissionPreset field of the session, keeping the
+// message history. An empty preset clears the per-session choice so the session falls back to the
+// runtime default.
+func SaveSessionPermissionPreset(root, id, preset string) error {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return err
+	}
+	if !SessionExists(root, clean) {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+	}
+	return cachedSaveSessionPermissionPreset(root, clean, strings.TrimSpace(preset))
+}
+
 // maxSessionTitleRunes caps a user-assigned session title (ellipsis included).
 const maxSessionTitleRunes = 80
 

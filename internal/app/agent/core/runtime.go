@@ -73,12 +73,14 @@ type Runtime struct {
 	Goal         *GoalManager
 	planMode     bool
 
-	mu            sync.Mutex
-	bridge        *policy.ApprovalBridge
-	approver      policy.Approver
-	routing       *store.RoutingStore
-	factory       sessionfactory.Factory
-	sessionID     string
+	mu        sync.Mutex
+	bridge    *policy.ApprovalBridge
+	approver  policy.Approver
+	routing   *store.RoutingStore
+	factory   sessionfactory.Factory
+	sessionID string
+	// sessionPreset is the permission preset chosen for this session (docs/designs/harness-borrowing.md §3.4).
+	sessionPreset string
 	cortexSession *cortexsession.Session
 	baseCtx       context.Context
 	cancel        context.CancelFunc

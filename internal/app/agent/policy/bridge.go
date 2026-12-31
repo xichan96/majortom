@@ -19,7 +19,11 @@ import (
 type BridgeHost struct {
 	Approver          func() Approver
 	PermissionProfile func() string
-	PlanMode          func() bool
+	// ApprovalMode returns the session-level approval mode (manual / auto). When nil the
+	// bridge falls back to the shared policy's mode; a per-session runtime sets it so one
+	// session switching modes cannot change another session's decisions.
+	ApprovalMode func() string
+	PlanMode     func() bool
 	// SessionID identifies the session the bridge belongs to ("session" scoped permissions are
 	// remembered per session); optional, "" falls back to a single shared bucket.
 	SessionID func() string
@@ -79,6 +83,20 @@ func (b *ApprovalBridge) profile() string {
 
 func (b *ApprovalBridge) planMode() bool {
 	return b != nil && b.Host.PlanMode != nil && b.Host.PlanMode()
+}
+
+// approvalMode returns the session-level approval mode, falling back to the shared policy's
+// mode when the host does not track one.
+func (b *ApprovalBridge) approvalMode() ApprovalMode {
+	if b != nil && b.Host.ApprovalMode != nil {
+		if m := strings.ToLower(strings.TrimSpace(b.Host.ApprovalMode())); m != "" {
+			return NormalizeApprovalMode(m)
+		}
+	}
+	if b == nil || b.Policy == nil {
+		return ApprovalManual
+	}
+	return b.Policy.Mode()
 }
 
 // sessionID returns the session the bridge serves (empty when the host does not track one).
@@ -153,7 +171,7 @@ func (b *ApprovalBridge) commandDecision(ctx context.Context, command, cwd strin
 	case "ask":
 		// The ask profile forces manual confirmation even in auto mode.
 	default:
-		if profile == "auto" || (b.Policy.Mode() == ApprovalAuto && profile != "ask") {
+		if profile == "auto" || (b.approvalMode() == ApprovalAuto && profile != "ask") {
 			if res.Decision == DecisionForbidden {
 				msg := "Under the auto permission profile forbidden commands are still denied:\n" + FormatPolicyResult(res)
 				b.audit("Bash", "denied_forbidden", command, true)
@@ -360,6 +378,9 @@ func (b *ApprovalBridge) authorizeCommand(ctx context.Context, command, cwd, cal
 }
 
 func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, args map[string]any, callID string) (bool, error) {
+	if b == nil || b.Policy == nil {
+		return false, errors.New("approval policy not initialized")
+	}
 	profile := b.profile()
 	switch profile {
 	case "full":
@@ -369,7 +390,7 @@ func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, ar
 		b.audit(toolName, "denied_readonly", path, true)
 		return false, errors.New("The read-only permission profile (readonly) forbids writing files.")
 	}
-	if profile == "auto" || (b.Policy.Mode() == ApprovalAuto && profile != "ask") {
+	if profile == "auto" || (b.approvalMode() == ApprovalAuto && profile != "ask") {
 		path := stringArg(args, "file_path", "path")
 		verdict, reason, classified := b.classifyAutoAction(ctx, ActionClassifyRequest{
 			Tool: toolName, Path: path, ContentPreview: writeContentPreview(toolName, args),

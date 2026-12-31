@@ -214,6 +214,18 @@ mjt 当前的三个确定性缺口：
 
 ### 3.4 权限预设（P1/P2）
 
+**已落地**：
+- `internal/config/permission_presets.go`（从 `config.go` 拆出以守住 800 行上限）：`PermissionPreset` 结构、`BuiltinPermissionPresets()`（readonly/ask/auto/full，`full` 带 `requires_confirmation`）、`Config.EffectivePermissionPresets()`（同名覆盖内置、自定义追加）、`normalizePermissionPresets`；`Config` 新增 `PermissionPresets` / `DefaultPermissionPreset` / `PermissionSkipConfirmations`。
+- `internal/appdto/permission.go`：`PresetOption`、`PermissionCatalog`（含 `default_preset`、`current`、`skip_confirmations`、`custom_profile`、`custom_approval_mode`）、`PermissionPresetCustom`。
+- `core/permission_presets.go`：`PermissionCatalog`、`CurrentPermissionPreset`（存盘预设仍匹配则用它，否则按当前 profile+approval 匹配，都不匹配返回 `custom`）、`SetPermissionPreset`（写 profile + 会话级 approval mode，`full` 无确认返回 `ErrPresetNeedsConfirm`，`custom` 不可选）、`SaveSessionPermissionPreset`（无 live runtime 时只写盘）、`applySessionPermissionPreset`。
+- **共享 `ApprovalPolicy` 修复**：`Runtime` 新增 `ApprovalMode()` / `SetApprovalMode()`（会话 runtime 只改自己的 `Config.ApprovalMode`，不改共享 `Policy`），`BridgeHost` 新增 `ApprovalMode func() string`，`policy/bridge.go` 的 `commandDecision` 与 `authorizeWrite` 均改用 `b.approvalMode()`；`readyMsg`、`/mode`、`/config`、`settings`、后台任务 profile 派生都改读 `rt.ApprovalMode()`。`TestSessionApprovalModeIsolation` 守住跨会话不串扰。
+- **每会话持久化**：`store.SessionData.PermissionPreset` + `store.SaveSessionPermissionPreset`；`NewSessionRuntime` 在 `ApplyPermissionProfile` 后应用会话预设。
+- **HTTP**：`GET /api/permission-presets`、`GET /api/sessions/:id/permission`、`PUT /api/sessions/:id/permission`（`full` 无 `confirm` 返回 409；未知预设 400；未知会话 404）。
+- **WS**：`set_permission_preset`（`{preset, confirm}`）切预设并回 `ready`；`ready` 增加 `permission_preset` / `permission_presets` / `permission_skip_confirmations`。
+- **TUI/CLI**：`/permission` 无参输出预设表与当前预设，`/permission <preset>` 切预设，未知名字报错；`/mode` 与 shift+tab 走会话级 `SetApprovalMode`。
+- **前端**：`Composer` 新增 `PermissionPresetSwitch` chip（列预设、显示 `profile · approval_mode`、`full` 带「需确认」），`App.tsx` 发 `set_permission_preset`；`frontend/dist` 已重建。
+- **未做**：预设的编辑 UI（设置面板仍只编辑 `permission_profile` / `approval_mode` 两个 knob，`permission_presets` 只能写 config.toml）；`full` 的确认目前是「标记 + 服务端 409」，前端未弹二次确认框（`full` 需 `confirm:true` 才生效，直接点会收到错误提示）。
+
 **目标**：保留现有 `readonly/ask/auto/full` 语义，提供具名预设（把 `permission_profile` 与 `approval_mode` 捆绑）、默认预设、`custom` 派生、每会话持久选择和 UI catalog；不引入 OS 沙箱。
 
 **改哪里（mjt）**

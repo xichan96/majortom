@@ -33,6 +33,7 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 
 	api := r.Group("/api", middleware.NoCache())
 	{
+		api.GET("/permission-presets", h.PermissionPresetsAPI)
 		sessions := api.Group("/sessions", middleware.BodyLimit(maxJSONBodyBytes))
 		{
 			sessions.GET("", h.ListSessionsAPI)
@@ -41,6 +42,8 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			sessions.GET("/:id/traces", h.SessionTracesAPI)
 			sessions.PATCH("/:id", h.RenameSessionAPI)
 			sessions.POST("/:id/title/refresh", h.RefreshSessionTitleAPI)
+			sessions.GET("/:id/permission", h.SessionPermissionAPI)
+			sessions.PUT("/:id/permission", h.SetSessionPermissionAPI)
 			sessions.DELETE("/:id", h.DeleteSessionAPI)
 			sessions.GET("/:id/background-tasks", h.ListBackgroundTasksAPI)
 			sessions.GET("/:id/background-tasks/:task_id", h.GetBackgroundTaskAPI)

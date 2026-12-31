@@ -67,7 +67,8 @@ When `MAJORTOM_API_KEY` is unset it falls back to `OPENAI_API_KEY` or `ANTHROPIC
 ```
 
 Frequently used `config.toml` keys: `provider`, `base_url`, `api_key`, `model`, `models`, `model_aliases`,
-`max_steps`, `approval_mode`, `permission_profile`, `role_permissions`, `workspace_permissions`,
+`max_steps`, `approval_mode`, `permission_profile`, `permission_presets`, `default_permission_preset`,
+`permission_skip_confirmations`, `role_permissions`, `workspace_permissions`,
 `auto_compact`, `compact_ratio`, `loop_judge`, `loop_judge_model`, `permission_classifier`,
 `permission_classifier_model`, `permission_classifier_on_error`, `permission_classifier_deny_streak`,
 `permission_classifier_deny_window`, `bash_timeout_seconds`, `bash_max_timeout_seconds`,
@@ -217,7 +218,7 @@ Supported by the TUI, the plain-text REPL and the web console composer:
 | `/skills`, `/skill <name> <task>` | list skills / invoke a skill |
 | `/extensions` | list installed extensions and their tools |
 | `/model [model]`, `/provider [name] [model]` | show or switch model / provider |
-| `/permission [readonly\|ask\|auto\|full]` | show or switch the permission profile |
+| `/permission [readonly\|ask\|auto\|full\|<preset>]` | show the presets or switch the permission preset / profile |
 | `/mode [manual\|auto]` | show or switch the approval mode |
 | `/policy` | show the approval policy and rules |
 | `/rules`, `/trust [on\|off]` | show loaded rules and trust status / trust the project |
@@ -283,6 +284,9 @@ HTTP routes:
 | `GET` | `/api/sessions/{id}` | session history |
 | `PATCH` | `/api/sessions/{id}` | rename a session (pins the title; an empty title clears it) |
 | `POST` | `/api/sessions/{id}/title/refresh` | regenerate the title from the first user message (`?force=1` overrides a user pin) |
+| `GET` | `/api/permission-presets` | selectable permission presets (built-in + config overrides) |
+| `GET` | `/api/sessions/{id}/permission` | the preset in effect for one session |
+| `PUT` | `/api/sessions/{id}/permission` | switch the session's preset (`{preset, confirm}`; `full` needs `confirm`) |
 | `DELETE` | `/api/sessions/{id}` | delete a session |
 | `GET` | `/api/sessions/{id}/traces?limit=10` | persisted turn traces, newest first (404 when the session does not exist) |
 | `GET` | `/api/settings` | settings snapshot |

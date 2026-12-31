@@ -929,6 +929,9 @@ table.md-table th { background: var(--surface-2); }
   color: var(--mint-strong); background: var(--mint-soft);
 }
 .mode-chip.auto .dot { background: var(--mint-strong); }
+.preset-switch { position: relative; display: inline-flex; }
+.preset-switch .mode-chip.custom { border-style: dashed; }
+.preset-switch .preset-pop { bottom: calc(100% + 8px); right: 0; left: auto; min-width: 210px; }
 .cwd-popover .cwd-current { display: flex; align-items: center; gap: 5px; padding: 2px 8px 6px; color: var(--muted); font: 11px var(--font-mono); word-break: break-all; }
 .cwd-form { display: flex; gap: 6px; padding: 4px 4px 6px; }
 .cwd-input {
