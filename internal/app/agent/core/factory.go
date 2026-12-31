@@ -34,6 +34,9 @@ func buildSessionFactoryConfig(cfg config.Config, workspace string, skillRoots [
 	dino.MaxToolCallsPerRound = defaultToolParallelism
 	dino.Tools.MaxToolParallelism = defaultToolParallelism
 	dino.Tools.StreamBufferSize = 128
+	// Read-before-write: cortex's fs tools refuse to overwrite or edit a file
+	// this session has not read, and refuse content changed since the read.
+	dino.Tools.FsObservationPolicy = cfg.FsObservationPolicy
 	dino.SystemPrompt = prompt.Build("")
 	dino.WorkspaceRoot = workspace
 	dino.AllowedReadRoots = append([]string(nil), skillRoots...)

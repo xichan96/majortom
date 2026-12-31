@@ -46,6 +46,9 @@ type Config struct {
 	ToolResultSpill              bool   `toml:"tool_result_spill"`
 	ToolResultSpillDir           string `toml:"tool_result_spill_dir,omitempty"`
 	ToolResultSpillRetentionDays int    `toml:"tool_result_spill_retention_days,omitempty"`
+	// 读前写保护：Write/Edit 要求本会话先 Read 过目标文件，且内容未在读取后被外部修改。
+	// 默认开启；关闭后恢复「不读也能改」的旧行为。
+	FsObservationPolicy bool `toml:"fs_observation_policy"`
 	// 对话 session 的守卫参数（定时任务等自动化 run 不启用这些对话守卫）。
 	BashTimeoutSeconds             int    `toml:"bash_timeout_seconds,omitempty"`
 	BashMaxTimeoutSeconds          int    `toml:"bash_max_timeout_seconds,omitempty"`
@@ -196,6 +199,7 @@ func defaultConfig() Config {
 		CompactRatio:                        0.75,
 		ToolResultSpill:                     true,
 		ToolResultSpillRetentionDays:        7,
+		FsObservationPolicy:                 true,
 		LoopJudge:                           true,
 		PermissionClassifier:                true,
 		BashTimeoutSeconds:                  120,
@@ -547,6 +551,9 @@ permission_classifier = true
 # tool_result_spill = true
 # tool_result_spill_dir = ""            # default: <data_dir>/tool-results
 # tool_result_spill_retention_days = 7
+# Read-before-write: Write/Edit require this session to have read the file first
+# and refuse content that changed since that read.
+# fs_observation_policy = true
 # Background tasks (docs/adr/0006-async-tasks.md)
 # background_task_enabled = true
 # background_task_max_concurrent = 3

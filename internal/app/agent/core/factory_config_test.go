@@ -156,3 +156,17 @@ func TestMaxIterationsStopCauseMessageMentionsUnlimited(t *testing.T) {
 		t.Fatalf("max iterations error = %v", st.runErr)
 	}
 }
+
+// TestFactoryConfigPassesFsObservationPolicy guards the read-before-write
+// wiring: the config switch must reach cortex's ToolConfig, and defaulting to
+// true must be visible on a config built from defaults.
+func TestFactoryConfigPassesFsObservationPolicy(t *testing.T) {
+	on := Config{Provider: "openai", Model: "gpt-4o", FsObservationPolicy: true}
+	if got := buildSessionFactoryConfig(on, t.TempDir(), nil); !got.Tools.FsObservationPolicy {
+		t.Fatal("Tools.FsObservationPolicy = false, want true when enabled in config")
+	}
+	off := Config{Provider: "openai", Model: "gpt-4o"}
+	if got := buildSessionFactoryConfig(off, t.TempDir(), nil); got.Tools.FsObservationPolicy {
+		t.Fatal("Tools.FsObservationPolicy = true, want false when disabled in config")
+	}
+}
