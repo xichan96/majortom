@@ -299,9 +299,9 @@ export function PermissionPresetSwitch({ current, presets, skipConfirm, onPick }
   )
 }
 
-// ApprovalModeSwitch 是发送按钮左侧的审批模式 chip（方案 A：动作带最右）。
-// 它是「这条消息发出去后 agent 能不能自己动手」的最后一道确认，所以紧邻发送按钮；
-// 点击直接切 manual ↔ auto，不发 /mode 命令、不在对话里留消息。
+// ApprovalModeSwitch 是审批模式 chip（manual ↔ auto）。
+// 发送按钮左侧只保留一个 chip：预设表可用时由 PermissionPresetSwitch 承担
+// （它同时携带 profile + approval_mode），只有服务端没给预设表时才退回这个开关。
 // 预设 chip 已经同时携带 profile + approval_mode，所以这里只在当前组合
 // 确实偏离预设（服务端回传的 permission_preset 与 approval_mode 不一致）时才显示，
 // 避免文案与预设 chip 重复。
@@ -337,10 +337,6 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
   const fileRef = useRef<HTMLInputElement>(null)
 
   const cwd = ready?.cwd || ''
-  // 预设 chip 已经同时显示 profile 与 approval_mode；只有当前预设的 approval_mode
-  // 与 ready.approval_mode 不一致（例如 /mode 手动改过）时才补上审批模式 chip。
-  const activePreset = (ready?.permission_presets || []).find((p) => p.name === (ready?.permission_preset || '').toLowerCase())
-  const showApprovalMode = !activePreset || (activePreset.approval_mode || '') !== (ready?.approval_mode || '')
   // Remember every directory the session has been in so the popover offers quick jumps back.
   useEffect(() => {
     if (!cwd) return
@@ -535,7 +531,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
             skipConfirm={ready?.permission_skip_confirmations}
             onPick={(preset, confirm) => { setPop(null); onSetPreset?.(preset, confirm) }}
           />
-          {showApprovalMode && (
+          {!ready?.permission_presets?.length && (
             <ApprovalModeSwitch
               current={ready?.approval_mode}
               onPick={(m) => { setPop(null); onSetMode?.(m) }}
