@@ -83,7 +83,7 @@ Frequently used `config.toml` keys: `provider`, `base_url`, `api_key`, `model`, 
 `background_task_queue`, `background_task_max_retries`, `background_task_worktree`,
 `background_shell_timeout_seconds`, `background_shell_max_timeout_seconds`,
 `background_notify_enabled`, `extensions` (`[[extensions]]`: name, path, enabled, env, timeout_seconds, approve_tools), `context_window`, `max_tokens`,
-`reasoning_effort`, `audit_log`, `telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
+`reasoning_effort`, `show_thinking`, `audit_log`, `telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
 
 Tool output that exceeds the per-result budget (~120KB) is written to a session-private file under
 `<data_dir>/tool-results/` and the model gets a path hint instead of a middle-truncated body, so it can
@@ -97,6 +97,12 @@ the omitted byte count and the spill path, and `tool_result_spill_skip_tools` (d
 `Write`/`Edit` require the session to have read the target file first: overwriting a file the
 session never read is refused, and so is an edit onto content that changed after the read (re-read,
 then retry). `fs_observation_policy` (default true) toggles this guard.
+
+`show_thinking` (default true) forwards the model's reasoning stream to the TUI and the web
+console as collapsed `thinking_delta` events. It is a display-only switch: the reasoning text is
+still persisted with the message and indexed for search. Automated/background runs never forward
+it, and `reasoning_effort` is the separate request-side switch that decides whether the model
+thinks at all.
 
 Repeating the exact same tool call is advised, not blocked: at the 3rd, 5th and 8th identical call in
 a row the model gets a reminder appended to its context (`repeat_reminder_thresholds`, default

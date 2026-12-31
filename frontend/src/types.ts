@@ -31,6 +31,8 @@ export interface Ready {
   data_dir?: string; usage?: string; skills?: NamedInfo[]; roles?: NamedInfo[]; cwd?: string; branch?: string
   prompt_tokens?: number; completion_tokens?: number; context_tokens?: number; context_window?: number
   cost_usd?: number; permission?: string; models?: ModelInfo[]; plan_mode?: boolean; goal?: GoalState | null; agents_running?: number
+  /** 会话持久化的待办清单（docs/designs/harness-borrowing.md §3.9），重连时恢复。 */
+  todo?: TodoState | null
   /** 当前会话生效的权限预设（readonly / ask / auto / full / 自定义名 / custom）。 */
   permission_preset?: string
   /** 可选的权限预设表（内置 + 配置覆盖）。 */
@@ -87,6 +89,8 @@ export interface SettingsPayload {
   api_key?: string
   api_key_set: boolean; api_key_mask: string; api_key_env_fallback: boolean
   model: string; reasoning_effort: string
+  /** 展示开关：是否把模型的 thinking 流转发到界面（默认 true）。 */
+  show_thinking?: boolean
   context_window: number; max_tokens: number; reserve_tokens: number; max_steps: number
   memory_window: number; compress_threshold: number; auto_compact: boolean; compact_ratio: number
   models: ModelConfig[]; model_aliases: Record<string, string>

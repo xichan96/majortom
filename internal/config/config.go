@@ -100,11 +100,15 @@ type Config struct {
 	// 项目/全局规则与信任
 	TrustProject bool `toml:"trust_project,omitempty"`
 	// 模型元数据与推理/上下文控制
-	ContextWindow   int           `toml:"context_window,omitempty"`
-	MaxTokens       int           `toml:"max_tokens,omitempty"` // 单次回复最大输出 token；<=0 使用模型元数据
-	ReserveTokens   int           `toml:"reserve_tokens,omitempty"`
-	ReasoningEffort string        `toml:"reasoning_effort,omitempty"`
-	Models          []ModelConfig `toml:"models,omitempty"`
+	ContextWindow   int    `toml:"context_window,omitempty"`
+	MaxTokens       int    `toml:"max_tokens,omitempty"` // 单次回复最大输出 token；<=0 使用模型元数据
+	ReserveTokens   int    `toml:"reserve_tokens,omitempty"`
+	ReasoningEffort string `toml:"reasoning_effort,omitempty"`
+	// ShowThinking 控制是否把模型的 thinking 流（thinking_delta 事件）转发给界面。
+	// 默认开启；关闭后界面不再收到思考过程，但思考文本仍随消息持久化并进入搜索索引。
+	// 它是展示开关，与请求侧的 reasoning_effort 无关。
+	ShowThinking bool          `toml:"show_thinking"`
+	Models       []ModelConfig `toml:"models,omitempty"`
 	// 权限画像、Hook 与审计
 	PermissionProfile    string            `toml:"permission_profile,omitempty"` // readonly / ask / auto / full
 	RolePermissions      map[string]string `toml:"role_permissions,omitempty"`
@@ -232,6 +236,7 @@ func defaultConfig() Config {
 		LoopJudge:                           true,
 		PermissionClassifier:                true,
 		TitleGeneration:                     true,
+		ShowThinking:                        true,
 		TitleMaxInputBytes:                  4000,
 		TitleMaxOutputTokens:                64,
 		TitleTimeoutSeconds:                 15,
@@ -671,6 +676,10 @@ title_generation = true
 # off explicitly sends thinking disabled to the server; when this field is omitted, reasoning gateways
 # enable long hidden thinking by default, which can be several times slower; set off explicitly when needed.
 # reasoning_effort = ""
+# Forward the model's thinking stream to the UI as collapsed thinking_delta events.
+# Display-only switch: the reasoning text is still persisted with the message and indexed
+# for search. Set show_thinking = false for automated/background sessions that don't show it.
+show_thinking = true
 # Trust the current project and load project-level .mjt/AGENTS.md / .majortom/rules (or /trust on in the TUI)
 # trust_project = false
 # Permission profile (readonly/ask/auto/full; empty follows approval_mode)

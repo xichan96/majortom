@@ -54,6 +54,7 @@ func (rt *Runtime) SettingsSnapshot() appdto.SettingsSnapshot {
 		APIKeyEnvFallback:           FallbackAPIKey(cfg.Provider) != "",
 		Model:                       cfg.Model,
 		ReasoningEffort:             cfg.ReasoningEffort,
+		ShowThinking:                cfg.ShowThinking,
 		ContextWindow:               cfg.ContextWindow,
 		MaxTokens:                   cfg.MaxTokens,
 		ReserveTokens:               cfg.ReserveTokens,

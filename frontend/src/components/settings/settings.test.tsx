@@ -8,7 +8,7 @@ import { KvTable, ModelsTable, PermissionPresetsTable, Seg, Switch } from './con
 const settings = (over: Partial<SettingsPayload> = {}): SettingsPayload => ({
   provider: 'openai', base_url: 'https://api.openai.com/v1',
   api_key_set: true, api_key_mask: 'sk-a…(51 chars)', api_key_env_fallback: false,
-  model: 'gpt-4o-mini', reasoning_effort: 'high',
+  model: 'gpt-4o-mini', reasoning_effort: 'high', show_thinking: true,
   context_window: 0, max_tokens: 0, reserve_tokens: 16384, max_steps: 0,
   memory_window: 100, compress_threshold: 0, auto_compact: true, compact_ratio: 0.75,
   models: [], model_aliases: {}, approval_mode: 'manual', permission_profile: '',
@@ -77,6 +77,14 @@ describe('设置草稿差异（editablePatch）', () => {
     const draft = cloneSettings(base)
     draft.reasoning_effort = 'off'
     expect(editablePatch(draft, base)).toEqual({ reasoning_effort: 'off' })
+  })
+
+  it('show_thinking 改动进入补丁，默认不改动时不发', () => {
+    const base = settings()
+    expect(editablePatch(cloneSettings(base), base)).toEqual({})
+    const draft = cloneSettings(base)
+    draft.show_thinking = false
+    expect(editablePatch(draft, base)).toEqual({ show_thinking: false })
   })
 
   it('切换界面语言会把 language 放进补丁', () => {

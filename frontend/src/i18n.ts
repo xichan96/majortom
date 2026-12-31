@@ -365,6 +365,9 @@ export const EN: Record<string, string> = {
   '关闭：保存后请求发送 thinking disabled，不产生隐藏思考，响应更快、更省 token。':
     'Off: requests send thinking disabled — no hidden thinking, faster and cheaper.',
   '思考模式': 'Thinking mode',
+  '展示思考过程 show_thinking': 'Show thinking process show_thinking',
+  '开启：把模型的思考流以折叠的 thinking 块展示；关闭只是不展示，思考文本仍随消息保存并进入搜索索引。自动化/后台会话始终不展示。':
+    'On: shows the model reasoning stream as a collapsed thinking block; off only hides it — the reasoning text is still saved with the message and indexed for search. Automated/background runs never show it.',
   '推理强度档位': 'Reasoning effort level',
   'low/medium/high/xhigh 会发送 thinking enabled + budget_tokens；部分网关忽略 budget_tokens，此时效果与「默认」接近。':
     'low/medium/high/xhigh send thinking enabled + budget_tokens; some gateways ignore budget_tokens, making it close to "Default".',

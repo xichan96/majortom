@@ -180,6 +180,16 @@ export function LlmSection({ ctx }: { ctx: SectionCtx }) {
           </div>
         )}
 
+        <div className="switch-row" style={{ marginTop: 12 }}>
+          <div className="txt">
+            <b>{t('展示思考过程 show_thinking')}</b>
+            <span>
+              {t('开启：把模型的思考流以折叠的 thinking 块展示；关闭只是不展示，思考文本仍随消息保存并进入搜索索引。自动化/后台会话始终不展示。')}
+            </span>
+          </div>
+          <Switch on={draft.show_thinking !== false} onChange={(v) => set('show_thinking', v)} label="show_thinking" />
+        </div>
+
         <details className="adv">
           <summary>{t('高级：上下文窗口与输出预算')}</summary>
           <div className="grid-2" style={{ marginTop: 10 }}>
@@ -1034,6 +1044,7 @@ export function tomlPreview(s: SettingsPayload): string {
   lines.push(`api_key = ${q(s.api_key_set ? t('…（已配置，不回显）') : '')}`)
   lines.push(`model = ${q(s.model)}`)
   if (s.reasoning_effort) lines.push(`reasoning_effort = ${q(s.reasoning_effort)}`)
+  lines.push(`show_thinking = ${s.show_thinking !== false}`)
   lines.push(`max_steps = ${s.max_steps}`)
   lines.push(`approval_mode = ${q(s.approval_mode)}`)
   if (s.permission_profile) lines.push(`permission_profile = ${q(s.permission_profile)}`)

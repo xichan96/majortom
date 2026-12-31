@@ -13,6 +13,7 @@ type SettingsPayload struct {
 	APIKeyEnvFallback    bool                 `json:"api_key_env_fallback"`
 	Model                string               `json:"model"`
 	ReasoningEffort      string               `json:"reasoning_effort"`
+	ShowThinking         bool                 `json:"show_thinking"`
 	ContextWindow        int                  `json:"context_window"`
 	MaxTokens            int                  `json:"max_tokens"`
 	ReserveTokens        int                  `json:"reserve_tokens"`
@@ -97,6 +98,7 @@ type SettingsUpdate struct {
 	ClearAPIKey       bool                  `json:"clear_api_key"`
 	Model             *string               `json:"model"`
 	ReasoningEffort   *string               `json:"reasoning_effort"`
+	ShowThinking      *bool                 `json:"show_thinking"`
 	ContextWindow     *int                  `json:"context_window"`
 	MaxTokens         *int                  `json:"max_tokens"`
 	ReserveTokens     *int                  `json:"reserve_tokens"`

@@ -14,6 +14,19 @@ import (
 	"github.com/xichan96/majortom/internal/app/agent/adapters/audit"
 )
 
+// showThinking reports whether the thinking stream should be forwarded to the UI.
+// show_thinking defaults to true; an automated (unattended) run has no viewer, so it
+// stays off there even when the config leaves the default on.
+func (rt *Runtime) showThinking() bool {
+	if rt == nil {
+		return false
+	}
+	if rt.Automated() {
+		return false
+	}
+	return rt.Config.ShowThinking
+}
+
 // handleEvent processes one cortex session event and reports whether it ends the turn.
 func (a *Agent) handleEvent(ctx context.Context, rt *Runtime, sess *cortexsession.Session, ev *cortexsession.Event, assistant *strings.Builder, assistantEmitted *int, st *turnState) bool {
 	if ev == nil {
@@ -60,7 +73,11 @@ func (a *Agent) handleEvent(ctx context.Context, rt *Runtime, sess *cortexsessio
 			// Keep the reasoning text so it can be persisted with the assistant message and
 			// indexed for search; the UI still receives it as its own event kind.
 			st.thinking.WriteString(ev.Content)
-			a.emit(Event{Type: "thinking_delta", Content: ev.Content})
+			// show_thinking is a display-only switch: persistence and search indexing above
+			// are unconditional, only the forwarded event is gated.
+			if rt.showThinking() {
+				a.emit(Event{Type: "thinking_delta", Content: ev.Content})
+			}
 		}
 	case cortexsession.EventTypeToolInputDelta:
 		// Streaming tool-argument deltas are model output frames (tool_use arguments) too, so they count toward TTFT

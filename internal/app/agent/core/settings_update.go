@@ -98,6 +98,10 @@ func (m *settingsMerger) applyModelAndReasoning(up appdto.SettingsUpdate) error 
 			m.mark("reasoning_effort")
 		}
 	}
+	if up.ShowThinking != nil && m.cfg.ShowThinking != *up.ShowThinking {
+		m.cfg.ShowThinking = *up.ShowThinking
+		m.mark("show_thinking")
+	}
 	return nil
 }
 
