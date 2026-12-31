@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -98,8 +99,8 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 			dedup.globMu.Lock()
 			defer dedup.globMu.Unlock()
 		}
+		conversationGuards := !rt.Automated()
 		if dedup != nil {
-			conversationGuards := !rt.Automated()
 			handleHintCall := func(hint string) (any, error) {
 				if turn := rt.currentTurn(); turn != nil {
 					start := time.Now()
@@ -138,6 +139,17 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 					}
 				}
 			}
+			// A second identical background Bash launch while the first is
+			// still running would duplicate the work (and the notification).
+			if conversationGuards && name == "Bash" && isBackgroundBashArgs(c.Args) {
+				if cmd, _ := c.Args["command"].(string); strings.TrimSpace(cmd) != "" {
+					if dup, exists := rt.bgShells.runningDuplicate(dedup.sessionID, cmd); exists {
+						rt.logAudit(audit.AuditEntry{Event: "guard", Tool: name, Decision: "duplicate_background_block", Detail: clipUTF8(cmd, 500)})
+						hint := fmt.Sprintf("A background shell (%s) is already running this exact command. Do not start another; use job_output({\"shell_id\":%q}) to check its output or job_kill to stop it first.", dup.ID, dup.ID)
+						return handleHintCall(hint)
+					}
+				}
+			}
 			if hint, hit := dedup.before(name, c.Args); hit {
 				return handleHintCall(hint)
 			}
@@ -160,6 +172,23 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 				}
 			}
 		}
+		guardOutput := func(out any, err error) error {
+			if err != nil || dedup == nil || !conversationGuards || name != "job_output" {
+				return nil
+			}
+			warn, pollErr := dedup.observeJobOutput(c.Args, out)
+			if pollErr != nil {
+				rt.emitNotice("Poll guard stopped the turn: " + pollErr.Error())
+				rt.logAudit(audit.AuditEntry{Event: "guard", Tool: name, Decision: "poll_guard_stop", Detail: pollErr.Error(), Error: true})
+				rt.cancelActiveTurn()
+				return &cortextypes.FatalToolError{Err: pollErr, Reason: pollErr.Error()}
+			}
+			if warn != "" {
+				rt.emitNotice("Poll guard: " + warn)
+				rt.steerActiveTurn("[guard] Warning: " + warn)
+			}
+			return nil
+		}
 		turn := rt.currentTurn()
 		execCtx := tools.WithCallID(ctx, c.ID)
 		if name == "Bash" && isBackgroundBashArgs(c.Args) {
@@ -169,11 +198,17 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 			// still cancels it on session/factory close.
 			execCtx = context.WithoutCancel(execCtx)
 		}
+		if name == "job_output" {
+			rt.waitForJobOutput(execCtx, c.Args)
+		}
 		if turn == nil {
 			out, err := c.Tool.Execute(execCtx, c.Args)
 			if dedup != nil {
 				out = dedup.after(name, c.Args, out, err)
 				rt.maybeJudgeProgress(execCtx, dedup)
+			}
+			if gerr := guardOutput(out, err); gerr != nil {
+				return nil, gerr
 			}
 			rt.watchBackgroundShellResult(execCtx, name, c.Args, out)
 			return out, err
@@ -190,6 +225,9 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 		if dedup != nil {
 			out = dedup.after(name, c.Args, out, err)
 			rt.maybeJudgeProgress(ctx, dedup)
+		}
+		if gerr := guardOutput(out, err); gerr != nil {
+			return nil, gerr
 		}
 		rt.watchBackgroundShellResult(execCtx, name, c.Args, out)
 		return out, err

@@ -287,3 +287,46 @@ func TestGlobMergeBroaderAfterNarrow(t *testing.T) {
 		t.Fatalf("broader glob should merge duplicates away, got %q", out)
 	}
 }
+
+func TestJobOutputPollGuardWarnsThenStops(t *testing.T) {
+	d := newToolDedupState(t.TempDir(), "s1")
+	args := map[string]any{"shell_id": "sh1"}
+	running := map[string]any{"shell_id": "sh1", "status": "running", "output": "no output"}
+	warns := 0
+	var err error
+	for i := 0; i < jobOutputStopAt+2; i++ {
+		var warn string
+		warn, err = d.observeJobOutput(args, running)
+		if warn != "" {
+			warns++
+		}
+		if err != nil {
+			break
+		}
+	}
+	if err == nil || !strings.Contains(err.Error(), "same running/no-output result") {
+		t.Fatalf("poll guard error = %v, want stop error", err)
+	}
+	if warns != 1 {
+		t.Fatalf("warnings = %d, want exactly 1", warns)
+	}
+	if !strings.Contains(d.turnStopReason(), "endless poll loop") {
+		t.Fatalf("turnStopReason = %q", d.turnStopReason())
+	}
+
+	// A changing output resets the streak.
+	d2 := newToolDedupState(t.TempDir(), "s1")
+	for i := 0; i < jobOutputStopAt; i++ {
+		out := map[string]any{"shell_id": "sh1", "status": "running", "output": fmt.Sprintf("line %d", i)}
+		if _, err := d2.observeJobOutput(args, out); err != nil {
+			t.Fatalf("changing output must not stop the turn: %v", err)
+		}
+	}
+	// Completion clears the state.
+	if _, err := d2.observeJobOutput(args, map[string]any{"shell_id": "sh1", "status": "completed", "output": "done"}); err != nil {
+		t.Fatalf("completed result: %v", err)
+	}
+	if _, ok := d2.jobPolls["sh1"]; ok {
+		t.Fatal("completed shell should clear its poll state")
+	}
+}

@@ -78,6 +78,7 @@ Frequently used `config.toml` keys: `provider`, `base_url`, `api_key`, `model`, 
 `background_task_allow_full_permission`, `background_task_max_output_chars`,
 `background_task_retention_count`, `background_task_retention_days`,
 `background_task_queue`, `background_task_max_retries`, `background_task_worktree`,
+`background_shell_timeout_seconds`, `background_shell_max_timeout_seconds`,
 `background_notify_enabled`, `extensions` (`[[extensions]]`: name, path, enabled, env, timeout_seconds, approve_tools), `context_window`, `max_tokens`,
 `reasoning_effort`, `audit_log`, `telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
 

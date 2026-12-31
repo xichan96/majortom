@@ -72,6 +72,8 @@ type Config struct {
 	BackgroundTaskQueue                 bool              `toml:"background_task_queue"`
 	BackgroundTaskMaxRetries            int               `toml:"background_task_max_retries,omitempty"`
 	BackgroundTaskWorktree              bool              `toml:"background_task_worktree"`
+	BackgroundShellTimeoutSeconds       int               `toml:"background_shell_timeout_seconds,omitempty"`
+	BackgroundShellMaxTimeoutSeconds    int               `toml:"background_shell_max_timeout_seconds,omitempty"`
 	BackgroundNotifyEnabled             bool              `toml:"background_notify_enabled"`
 	APIKeys                             []string          `toml:"api_keys,omitempty"`
 	ModelAliases                        map[string]string `toml:"model_aliases,omitempty"`
@@ -219,6 +221,8 @@ func defaultConfig() Config {
 		BackgroundTaskMaxOutputChars:        4000,
 		BackgroundTaskRetentionCount:        200,
 		BackgroundTaskRetentionDays:         7,
+		BackgroundShellTimeoutSeconds:       600,
+		BackgroundShellMaxTimeoutSeconds:    3600,
 		BackgroundNotifyEnabled:             true,
 		Language:                            DefaultLanguage,
 	}
@@ -347,6 +351,8 @@ func applyEnvOverrides(cfg *Config) {
 		{"MAJORTOM_BACKGROUND_TASK_RETENTION_COUNT", &cfg.BackgroundTaskRetentionCount, 1},
 		{"MAJORTOM_BACKGROUND_TASK_RETENTION_DAYS", &cfg.BackgroundTaskRetentionDays, 1},
 		{"MAJORTOM_BACKGROUND_TASK_MAX_RETRIES", &cfg.BackgroundTaskMaxRetries, 0},
+		{"MAJORTOM_BACKGROUND_SHELL_TIMEOUT_SECONDS", &cfg.BackgroundShellTimeoutSeconds, 1},
+		{"MAJORTOM_BACKGROUND_SHELL_MAX_TIMEOUT_SECONDS", &cfg.BackgroundShellMaxTimeoutSeconds, 1},
 	} {
 		if v := strings.TrimSpace(os.Getenv(e.name)); v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n >= e.min {
@@ -456,6 +462,15 @@ func clampDefaults(cfg *Config) {
 	}
 	if cfg.BackgroundTaskMaxTimeoutSeconds < cfg.BackgroundTaskDefaultTimeoutSeconds {
 		cfg.BackgroundTaskMaxTimeoutSeconds = cfg.BackgroundTaskDefaultTimeoutSeconds
+	}
+	if cfg.BackgroundShellTimeoutSeconds <= 0 {
+		cfg.BackgroundShellTimeoutSeconds = 600
+	}
+	if cfg.BackgroundShellMaxTimeoutSeconds <= 0 {
+		cfg.BackgroundShellMaxTimeoutSeconds = 3600
+	}
+	if cfg.BackgroundShellMaxTimeoutSeconds < cfg.BackgroundShellTimeoutSeconds {
+		cfg.BackgroundShellMaxTimeoutSeconds = cfg.BackgroundShellTimeoutSeconds
 	}
 	if cfg.BackgroundTaskMaxSteps <= 0 {
 		cfg.BackgroundTaskMaxSteps = 100
@@ -569,6 +584,10 @@ permission_classifier = true
 # background_task_queue = false
 # background_task_max_retries = 0
 # background_task_worktree = false
+# Background Bash shells (Bash run_in_background=true) are terminated automatically after this timeout (seconds);
+# an explicit timeout argument on the Bash call may raise it up to the max.
+# background_shell_timeout_seconds = 600
+# background_shell_max_timeout_seconds = 3600
 # background_notify_enabled = true
 # History message window and fallback thresholds
 # memory_window = 100

@@ -22,7 +22,7 @@ type BackgroundShellInfo struct {
 	ID         string    `json:"id"`
 	SessionID  string    `json:"session_id,omitempty"`
 	Command    string    `json:"command"`
-	Status     string    `json:"status"` // running | done | failed | killed
+	Status     string    `json:"status"` // running | done | failed | timed_out | killed
 	StartedAt  time.Time `json:"started_at,omitempty"`
 	FinishedAt time.Time `json:"finished_at,omitempty"`
 	DurationMS int64     `json:"duration_ms,omitempty"`
@@ -182,6 +182,48 @@ func (r *backgroundShellRegistry) cancel(sessionID, shellID string) error {
 	}
 	r.markGone(shellID)
 	return nil
+}
+
+// runningDuplicate reports whether sessionID already has an unfinished shell
+// running the exact same command, so a second identical background launch can
+// be rejected instead of running the same work twice.
+func (r *backgroundShellRegistry) runningDuplicate(sessionID, command string) (BackgroundShellInfo, bool) {
+	if r == nil {
+		return BackgroundShellInfo{}, false
+	}
+	cmd := strings.TrimSpace(command)
+	if cmd == "" {
+		return BackgroundShellInfo{}, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.shells {
+		if e.finished {
+			continue
+		}
+		if sessionID != "" && e.info.SessionID != "" && e.info.SessionID != sessionID {
+			continue
+		}
+		if strings.TrimSpace(e.info.Command) == cmd {
+			return e.info, true
+		}
+	}
+	return BackgroundShellInfo{}, false
+}
+
+// liveShell returns the tracked running BackgroundShell for shellID, or nil
+// when the shell is unknown, finished or was started outside this registry.
+func (r *backgroundShellRegistry) liveShell(shellID string) *shell.BackgroundShell {
+	if r == nil || strings.TrimSpace(shellID) == "" {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e := r.shells[shellID]
+	if e == nil || e.finished || e.bs == nil {
+		return nil
+	}
+	return e.bs
 }
 
 // BackgroundShells lists Bash background shells started by sessionID (an empty

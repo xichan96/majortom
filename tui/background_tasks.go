@@ -120,7 +120,7 @@ func bgTaskStatusMark(status string) (string, lipgloss.Style) {
 		return "○", lipgloss.NewStyle().Foreground(renderStyles.Warning)
 	case "done":
 		return "✓", lipgloss.NewStyle().Foreground(renderStyles.Success)
-	case "failed", "timeout":
+	case "failed", "timeout", "timed_out":
 		return "✗", lipgloss.NewStyle().Foreground(renderStyles.Error)
 	default:
 		return "×", renderStyles.Muted

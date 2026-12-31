@@ -87,6 +87,11 @@ type toolDedupState struct {
 	// progress is the semantic progress monitor (cortex agent/utils): it keeps
 	// a small window of recent tool calls/results for the periodic LLM check.
 	progress *agentutils.ProgressMonitor
+
+	// pollMu guards jobPolls, the per-shell streak of unchanged job_output
+	// results used by the polling guard.
+	pollMu   sync.Mutex
+	jobPolls map[string]jobPollState
 }
 
 // toolCallSignature returns the exact identity of a tool call for cycle
@@ -301,6 +306,7 @@ func newToolDedupState(workspace, sessionID string) *toolDedupState {
 		readInFlight: map[string]bool{},
 		bashSeen:     map[string]string{},
 		progress:     agentutils.NewProgressMonitor(time.Now()),
+		jobPolls:     map[string]jobPollState{},
 	}
 }
 
@@ -410,7 +416,7 @@ func (d *toolDedupState) after(name string, args map[string]any, out any, err er
 		d.afterRead(args, out, err)
 	case "Glob":
 		return d.afterGlob(args, out, err)
-	case "Grep":
+	case "Grep", "job_output":
 		// Read-only, does not invalidate cached file contents.
 	case "Bash":
 		// A shell command may have changed any file, so cached reads/globs are

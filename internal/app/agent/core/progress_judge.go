@@ -18,6 +18,16 @@ import (
 // The host only supplies the judge model call and turns the monitor's verdict
 // into UI notices and turn control.
 
+// progressJudgePollingRules tightens cortex's default "verified wait" rule for
+// background shells: an unbounded poll loop that keeps returning the same
+// running/no-output state is not progress, even though the wait itself is
+// legitimate in principle.
+const progressJudgePollingRules = `
+
+Stricter polling rules (these override the verified-wait guidance above when they conflict):
+- Polling a background shell or screen with job_output/Bash status commands is NOT progress when consecutive calls keep returning the same unchanged "running"/"no output" state.
+- If the recent window is dominated by such unchanged polling calls (including job_output interleaved with repeated screen/status checks), return "warn" for one corrective reminder, and "stop" if the polling continues after that warning.`
+
 // progressJudge returns the judge model call used by the progress monitor, or
 // nil when the feature is disabled (loop_judge off or an unattended run). The
 // monitor is fail-open: a judge that errors or times out never stops a turn.
@@ -52,7 +62,7 @@ func (rt *Runtime) judgeProgress(ctx context.Context, snap agentutils.ProgressJu
 	jctx, cancel := context.WithTimeout(ctx, agentutils.ProgressJudgeTimeout)
 	defer cancel()
 	resp, err := llm.ChatWithTools(jctx, []agenttypes.Message{
-		{Role: "system", Content: agentutils.ProgressJudgeSystemPrompt},
+		{Role: "system", Content: agentutils.ProgressJudgeSystemPrompt + progressJudgePollingRules},
 		{Role: "user", Content: string(payload)},
 	}, nil)
 	if err != nil {

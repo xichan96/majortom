@@ -322,6 +322,8 @@ func (rt *Runtime) ConfigSummary() string {
 	fmt.Fprintf(&b, "background_task_max_concurrent: %d\n", rt.Config.BackgroundTaskMaxConcurrent)
 	fmt.Fprintf(&b, "background_task_max_concurrent_global: %d\n", rt.Config.BackgroundTaskMaxConcurrentGlobal)
 	fmt.Fprintf(&b, "background_task_default_timeout_seconds: %d\n", rt.Config.BackgroundTaskDefaultTimeoutSeconds)
+	fmt.Fprintf(&b, "background_shell_timeout_seconds: %d\n", rt.Config.BackgroundShellTimeoutSeconds)
+	fmt.Fprintf(&b, "background_shell_max_timeout_seconds: %d\n", rt.Config.BackgroundShellMaxTimeoutSeconds)
 	fmt.Fprintf(&b, "background_task_max_steps: %d\n", rt.Config.BackgroundTaskMaxSteps)
 	fmt.Fprintf(&b, "background_task_queue: %t\n", rt.Config.BackgroundTaskQueue)
 	fmt.Fprintf(&b, "background_task_max_retries: %d\n", rt.Config.BackgroundTaskMaxRetries)
