@@ -571,15 +571,9 @@ func (m *remoteModel) cancelSelectedBgTask() {
 }
 
 func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	// shift+tab 切换审批模式：--session 走的是 remote 客户端，切换必须发给服务端
-	// （set_mode 帧），由服务端改 Policy 并回一帧 ready 同步显示。
+	// shift+tab 在权限模式之间轮换：--session 走的是 remote 客户端，切换必须发给服务端
+	// （set_permission_preset 帧），由服务端改 profile + approval mode 并回一帧 ready 同步显示。
 	if msg.String() == "shift+tab" {
-		m.cycleApprovalMode()
-		return m, nil
-	}
-	// ctrl+p 切换权限预设：和 shift+tab 一样发给服务端（set_permission_preset），
-	// 由服务端改 profile + approval mode 并回一帧 ready 同步显示。
-	if msg.String() == "ctrl+p" {
 		m.cyclePermissionPreset()
 		return m, nil
 	}

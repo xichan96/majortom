@@ -9,8 +9,9 @@ import (
 	tea "github.com/xichan96/majortom/internal/pkg/charmbracelet/bubbletea"
 )
 
-// shift+tab 切换审批模式不能被其它面板/浮层吞掉：恢复 session 之后 m.pending、m.picker
-// 等状态可能残留，按键必须仍然生效。
+// shift+tab 在权限模式之间轮换（readonly / ask / auto，跳过 needs-confirm 的 full），
+// 不能被其它面板/浮层吞掉：恢复 session 之后 m.pending、m.picker 等状态可能残留，
+// 按键必须仍然生效。
 func TestShiftTabTogglesApprovalModeDespiteOverlays(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -25,7 +26,7 @@ func TestShiftTabTogglesApprovalModeDespiteOverlays(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rt := newSteerTestRuntime(t, "http://127.0.0.1:1/v1")
-			if _, err := rt.SetApprovalMode("manual"); err != nil {
+			if err := rt.SetPermissionPreset("ask", false); err != nil {
 				t.Fatal(err)
 			}
 			m := newModel(context.Background(), rt, make(chan approvalReq), false)
@@ -33,6 +34,9 @@ func TestShiftTabTogglesApprovalModeDespiteOverlays(t *testing.T) {
 
 			nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
 			got := nm.(*model)
+			if got.rt.CurrentPermissionPreset() != "auto" {
+				t.Fatalf("preset = %q, want auto", got.rt.CurrentPermissionPreset())
+			}
 			if got.rt.Policy.Mode() != agent.ApprovalAuto {
 				t.Fatalf("policy mode = %q, want auto", got.rt.Policy.Mode())
 			}
@@ -43,27 +47,32 @@ func TestShiftTabTogglesApprovalModeDespiteOverlays(t *testing.T) {
 	}
 }
 
-// --session 走 remote 客户端：shift+tab 必须把 set_mode 发给服务端并切换本地显示，
+// --session 走 remote 客户端：shift+tab 必须把 set_permission_preset 发给服务端并推进本地显示，
 // 否则恢复会话后按键完全没反应（前两次只修了本地 model 的 keybinding）。
 func TestRemoteShiftTabTogglesApprovalMode(t *testing.T) {
 	m := newRemoteModel("http://127.0.0.1:1", "s1")
 	m.width, m.height = 80, 24
 	m.sized, m.ready, m.welcomed = true, true, true
 	m.mode = "manual"
+	m.permissionPreset = "ask"
+	m.presets = []agent.PresetOption{
+		{Name: "readonly"}, {Name: "ask"}, {Name: "auto"},
+		{Name: "full", RequiresConfirmation: true},
+	}
 
 	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
 	got := nm.(*remoteModel)
-	if got.mode != "auto" {
-		t.Fatalf("mode = %q, want auto", got.mode)
+	if got.permissionPreset != "auto" {
+		t.Fatalf("preset = %q, want auto", got.permissionPreset)
 	}
 	if len(got.transcript) == 0 || !strings.Contains(got.transcript[len(got.transcript)-1].Content, "auto") {
-		t.Fatalf("expected system notice about auto mode, transcript=%+v", got.transcript)
+		t.Fatalf("expected system notice about auto preset, transcript=%+v", got.transcript)
 	}
 
 	nm, _ = got.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
 	got = nm.(*remoteModel)
-	if got.mode != "manual" {
-		t.Fatalf("mode after second toggle = %q, want manual", got.mode)
+	if got.permissionPreset != "readonly" {
+		t.Fatalf("preset after auto = %q, want readonly (full skipped)", got.permissionPreset)
 	}
 }
 
@@ -79,11 +88,11 @@ func TestRemoteReadySyncsApprovalMode(t *testing.T) {
 	}
 }
 
-// 恢复 session 之后 shift+tab 仍必须能切换审批模式：/resume 会把 m.pendingClear 置位、
+// 恢复 session 之后 shift+tab 仍必须能切换权限模式：/resume 会把 m.pendingClear 置位、
 // 重建 welcome 消息并把 m.printed 归零，这些副作用不能让按键失效。
 func TestShiftTabTogglesApprovalModeAfterResume(t *testing.T) {
 	rt := newSteerTestRuntime(t, "http://127.0.0.1:1/v1")
-	if _, err := rt.SetApprovalMode("manual"); err != nil {
+	if err := rt.SetPermissionPreset("ask", false); err != nil {
 		t.Fatal(err)
 	}
 	// 造一条已保存的 session，供 /resume 恢复。
@@ -108,64 +117,15 @@ func TestShiftTabTogglesApprovalModeAfterResume(t *testing.T) {
 
 	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
 	got := nm.(*model)
+	if got.rt.CurrentPermissionPreset() != "auto" {
+		t.Fatalf("preset = %q, want auto", got.rt.CurrentPermissionPreset())
+	}
 	if got.rt.Policy.Mode() != agent.ApprovalAuto {
 		t.Fatalf("policy mode = %q, want auto", got.rt.Policy.Mode())
 	}
 }
 
-// ctrl+p 在可选的权限预设之间轮换（跳过 needs-confirm 的 full），
-// 和 shift+tab 一样不受其它面板/浮层影响。
-func TestCtrlPCyclesPermissionPreset(t *testing.T) {
-	rt := newSteerTestRuntime(t, "http://127.0.0.1:1/v1")
-	if err := rt.SetPermissionPreset("ask", false); err != nil {
-		t.Fatal(err)
-	}
-	m := newModel(context.Background(), rt, make(chan approvalReq), false)
-
-	// ask → auto → readonly → ask（跳过 full）
-	want := []string{"auto", "readonly", "ask"}
-	for i, w := range want {
-		nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
-		m = nm.(*model)
-		if got := m.rt.CurrentPermissionPreset(); got != w {
-			t.Fatalf("step %d: preset = %q, want %q", i, got, w)
-		}
-	}
-	if m.rt.EffectiveApprovalMode() != "manual" {
-		t.Fatalf("ask preset approval mode = %q, want manual", m.rt.EffectiveApprovalMode())
-	}
-}
-
-// remote 客户端 ctrl+p 必须把 set_permission_preset 发给服务端并推进本地显示，
-// 且跳过 requires_confirmation 的 full。
-func TestRemoteCtrlPCyclesPermissionPreset(t *testing.T) {
-	m := newRemoteModel("http://127.0.0.1:1", "s1")
-	m.width, m.height = 80, 24
-	m.sized, m.ready, m.welcomed = true, true, true
-	m.permissionPreset = "ask"
-	m.presets = []agent.PresetOption{
-		{Name: "readonly"}, {Name: "ask"}, {Name: "auto"},
-		{Name: "full", RequiresConfirmation: true},
-	}
-
-	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
-	got := nm.(*remoteModel)
-	if got.permissionPreset != "auto" {
-		t.Fatalf("preset = %q, want auto", got.permissionPreset)
-	}
-	if len(got.transcript) == 0 || !strings.Contains(got.transcript[len(got.transcript)-1].Content, "auto") {
-		t.Fatalf("expected system notice about preset, transcript=%+v", got.transcript)
-	}
-
-	// auto 之后应绕回 readonly（full 被跳过）。
-	nm, _ = got.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
-	got = nm.(*remoteModel)
-	if got.permissionPreset != "readonly" {
-		t.Fatalf("preset after auto = %q, want readonly (full skipped)", got.permissionPreset)
-	}
-}
-
-// remote 客户端的 /permission <preset> 必须走 set_permission_preset（和 ctrl+p 同一条路），
+// remote 客户端的 /permission <preset> 必须走 set_permission_preset（和 shift+tab 同一条路），
 // 而不是把命令文本当普通 command 帧丢给服务端；无参时打印本地已知的预设表。
 func TestRemotePermissionCommandSwitchesPreset(t *testing.T) {
 	m := newRemoteModel("http://127.0.0.1:1", "s1")

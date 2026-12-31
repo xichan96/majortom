@@ -88,8 +88,7 @@ Keys:
   Type + enter while a task is running: message is queued and sent after the task
   ctrl+c Interrupt current task; double-press when idle to quit
   ctrl+o Expand / collapse tool output
-  shift+tab Cycle approval mode (manual / auto)
-  ctrl+p Cycle permission preset (readonly / ask / auto)
+  shift+tab Cycle permission mode (readonly / ask / auto)
   ? Show keybindings overlay
   Approval: ↑/↓ select, enter confirm, y allow once, s session, a always, n/esc deny`)})
 		return true, nil

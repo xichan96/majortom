@@ -39,7 +39,7 @@ func (m *remoteModel) cyclePermissionPreset() {
 	next := names[(idx+1)%len(names)]
 	m.permissionPreset = next
 	m.writeJSON(map[string]any{"type": "set_permission_preset", "preset": next})
-	_ = m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset switched: %s (ctrl+p to cycle)", next)})
+	_ = m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset switched: %s (shift+tab to cycle)", next)})
 }
 
 // remotePresetCycleNames 返回可轮换的预设名：跳过 requires_confirmation 的预设（full）。
@@ -56,7 +56,7 @@ func remotePresetCycleNames(presets []agent.PresetOption) []string {
 
 // handlePermissionCommand 处理远程 TUI 的 /permission：无参时打印本地已知的预设表与当前值，
 // 带参时直接发 set_permission_preset（而不是把命令文本转给服务端），这样 /permission <preset>
-// 和 ctrl+p 走同一条路径，服务端回的 ready 帧会同步显示。
+// 和 shift+tab 走同一条路径，服务端回的 ready 帧会同步显示。
 func (m *remoteModel) handlePermissionCommand(t string) tea.Cmd {
 	_, rest := agent.SplitSlashCommand(t)
 	arg := strings.ToLower(strings.TrimSpace(rest))
@@ -75,7 +75,7 @@ func (m *remoteModel) handlePermissionCommand(t string) tea.Cmd {
 		}
 		m.permissionPreset = p.Name
 		m.writeJSON(map[string]any{"type": "set_permission_preset", "preset": p.Name, "confirm": p.RequiresConfirmation})
-		return m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset switched: %s (ctrl+p to cycle)", p.Name)})
+		return m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset switched: %s (shift+tab to cycle)", p.Name)})
 	}
 	return m.emit(chatMessage{Role: "error", Content: fmt.Sprintf("unknown permission preset %q (available: %s)", arg, strings.Join(remotePresetCycleNames(m.presets), " / "))})
 }
@@ -101,7 +101,7 @@ func (m *remoteModel) permissionSummary() string {
 	if len(names) > 0 {
 		lines = append(lines, "presets: "+strings.Join(names, " / "))
 	}
-	lines = append(lines, "usage: /permission [preset]  ·  ctrl+p cycles")
+	lines = append(lines, "usage: /permission [preset]  ·  shift+tab cycles")
 	return strings.Join(lines, "\n")
 }
 

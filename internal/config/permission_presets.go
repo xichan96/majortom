@@ -14,12 +14,14 @@ type PermissionPreset struct {
 }
 
 // BuiltinPermissionPresets 返回内置的四个权限预设（readonly / ask / auto / full）。
+//
+// 模式名与底层 profile 名保持一致：readonly / ask / auto / full。
 func BuiltinPermissionPresets() []PermissionPreset {
 	return []PermissionPreset{
-		{Name: "readonly", Profile: "readonly", ApprovalMode: "manual", Label: "Read only", Description: "Allow read-only commands, deny everything else"},
-		{Name: "ask", Profile: "ask", ApprovalMode: "manual", Label: "Ask", Description: "Ask for confirmation before prompt / forbidden commands and file writes"},
-		{Name: "auto", Profile: "auto", ApprovalMode: "auto", Label: "Auto", Description: "Run allow / prompt automatically, deny forbidden (classifier checked)"},
-		{Name: "full", Profile: "full", ApprovalMode: "auto", Label: "Full access", Description: "Allow everything, use with care", RequiresConfirmation: true},
+		{Name: "readonly", Profile: "readonly", ApprovalMode: "manual", Label: "readonly", Description: "Read-only: allow reads, deny every write and prompt command"},
+		{Name: "ask", Profile: "ask", ApprovalMode: "manual", Label: "ask", Description: "Ask: reads run without approval, high-risk actions need user confirmation"},
+		{Name: "auto", Profile: "auto", ApprovalMode: "auto", Label: "auto", Description: "Auto: run allow / prompt automatically, deny forbidden (classifier checked)"},
+		{Name: "full", Profile: "full", ApprovalMode: "auto", Label: "full", Description: "Full access: allow everything, use with care", RequiresConfirmation: true},
 	}
 }
 

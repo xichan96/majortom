@@ -343,6 +343,8 @@ func permissionPresetNames(rt *agent.Runtime) []string {
 // cyclePermissionPreset advances to the next selectable preset, wrapping around.
 // Presets that require confirmation (full) are skipped: the footer cycle is a
 // quick toggle, not a place to accept a blanket-allow risk.
+// This is the single shift+tab cycle: presets carry both the permission profile
+// and the approval mode, so there is no separate manual/auto toggle.
 func (m *model) cyclePermissionPreset() {
 	if m.rt == nil {
 		return
@@ -370,7 +372,7 @@ func (m *model) cyclePermissionPreset() {
 			m.refresh()
 			return
 		}
-		m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset switched: %s (ctrl+p to cycle)", name)})
+		m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset switched: %s (shift+tab to cycle)", name)})
 		m.refresh()
 		return
 	}

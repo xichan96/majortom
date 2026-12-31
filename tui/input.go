@@ -627,19 +627,22 @@ func RenderInputArea(opt InputAreaOptions, s styles.Styles) string {
 	if strings.EqualFold(opt.ApprovalMode, "auto") {
 		modeColor = lipgloss.NewStyle().Foreground(s.Success).Bold(true)
 	}
-	modeText := opt.ApprovalMode
+	// 底部只显示一个统一的模式名：preset 名就是 profile 名
+	// （readonly / ask / auto / full），没有 preset 时才回落到 approval_mode。
+	modeText := opt.PermissionPreset
 	if modeText == "" {
-		modeText = "manual"
+		modeText = opt.Permission
 	}
-	if opt.PermissionPreset != "" {
-		modeText += "/" + opt.PermissionPreset
-	} else if opt.Permission != "" && opt.Permission != "ask" {
-		modeText += "/" + opt.Permission
+	if modeText == "" {
+		modeText = opt.ApprovalMode
+		if modeText == "" {
+			modeText = "manual"
+		}
 	}
 	modeStyled := modeColor.Render(modeText)
 	hintStyled := ""
 	if contentWidth >= 72 {
-		hintStyled = s.Subtle.Render(" · shift+tab/ctrl+p")
+		hintStyled = s.Subtle.Render(" · shift+tab")
 	}
 	tokens := ""
 	if opt.PromptTokens > 0 || opt.CompletionTokens > 0 {
