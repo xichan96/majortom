@@ -103,6 +103,7 @@ export const EN: Record<string, string> = {
   '搜索中…': 'Searching…',
   '没有匹配的会话': 'No matching sessions',
   '搜索会话失败': 'Session search failed',
+  '仅当前工作目录': 'Current workspace only',
   '收起会话列表': 'Collapse session list',
   '展开会话列表': 'Expand session list',
   '连接中…': 'Connecting…',

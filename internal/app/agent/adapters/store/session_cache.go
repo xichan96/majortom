@@ -301,13 +301,17 @@ func cachedSaveSessionWorkspace(root, id, workspace string) error {
 		return err
 	}
 	entry.mu.Lock()
-	defer entry.mu.Unlock()
 	if err := entry.ensureLoadedLocked(); err != nil {
 		entry.data = SessionData{ID: id, Messages: []Msg{}}
 		entry.loaded = true
 	}
 	entry.data.Workspace = workspace
 	entry.markDirtyLocked()
+	indexed := cloneSessionData(entry.data)
+	entry.mu.Unlock()
+	// The workspace backs the search index' scope filter, so a /cd must reach the index
+	// right away instead of waiting for the next stat-based reconciliation.
+	searchIndexMarkDirty(root, indexed)
 	return nil
 }
 

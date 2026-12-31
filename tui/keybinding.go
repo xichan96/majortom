@@ -278,6 +278,13 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocogn
 		return m, nil
 	}
 
+	// /search full-text panel (type query, enter to search or resume)
+	if m.search != nil {
+		if consumed, cmd := m.handleSearchKey(msg); consumed {
+			return m, cmd
+		}
+	}
+
 	// /resume session picker (supports typing to filter)
 	if m.picker != nil {
 		switch msg.Type {
@@ -321,24 +328,7 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocogn
 				m.refreshBottom()
 				return m, nil
 			}
-			data, err := m.rt.ResumeSession(sm.ID)
-			if err != nil {
-				m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
-			} else {
-				restored := messagesFromHistory(data.Messages)
-				for i := range restored {
-					if restored[i].Role == "tool" {
-						restored[i].Expanded = m.expandTools
-					}
-				}
-				m.messages = append([]chatMessage{welcomeMessageFor(m.rt, m.approvalMode())}, restored...)
-				m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Resumed session %s (%d messages)", data.ID, len(data.Messages))})
-				if m.rt.Goal != nil {
-					m.goal = m.rt.Goal.Snapshot()
-				}
-				m.printed = 0
-				m.pendingClear = true
-			}
+			m.resumeSession(sm.ID)
 			m.refreshBottom()
 			return m, nil
 		case "esc", "escape", "ctrl+c":

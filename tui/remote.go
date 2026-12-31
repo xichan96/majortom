@@ -131,23 +131,6 @@ func (m *remoteModel) startReader(conn *websocket.Conn) {
 	}()
 }
 
-func (m *remoteModel) fetchSessionsCmd(query string) tea.Cmd {
-	return func() tea.Msg {
-		resp, err := http.Get(m.baseURL + "/api/sessions")
-		if err != nil {
-			return remoteSessionsMsg{err: err, query: query}
-		}
-		defer resp.Body.Close()
-		var out struct {
-			Sessions []agent.SessionMeta `json:"sessions"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-			return remoteSessionsMsg{err: err, query: query}
-		}
-		return remoteSessionsMsg{sessions: out.Sessions, query: query}
-	}
-}
-
 func (m *remoteModel) switchSessionCmd(id string) tea.Cmd {
 	return func() tea.Msg {
 		var hist []chatMessage
@@ -218,6 +201,9 @@ func (m *remoteModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.picker = &sessionPicker{sessions: msg.sessions, selected: sel, currentID: m.sessionID, query: msg.query}
+		return m, nil
+	case remoteSearchMsg:
+		m.applyRemoteSearch(msg)
 		return m, nil
 	case tea.WindowSizeMsg:
 		// 忽略部分 pty 上报的 0x0 尺寸
@@ -709,6 +695,12 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.search != nil {
+		if consumed, cmd := m.handleRemoteSearchKey(msg); consumed {
+			return m, cmd
+		}
+	}
+
 	if m.picker != nil {
 		switch msg.Type {
 		case tea.KeyUp:
@@ -903,6 +895,10 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if lower == "/resume" || strings.HasPrefix(lower, "/resume ") {
 				_, rest := agent.SplitSlashCommand(t)
 				return m, m.fetchSessionsCmd(strings.TrimSpace(rest))
+			}
+			if lower == "/search" || strings.HasPrefix(lower, "/search ") {
+				_, rest := agent.SplitSlashCommand(t)
+				return m, m.openSearchCmd(strings.TrimSpace(rest))
 			}
 			m.writeJSON(map[string]any{"type": "command", "text": t})
 		} else {

@@ -310,7 +310,7 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 				if st.runErr == nil {
 					st.runErr = errors.New("session closed")
 				}
-				a.finishTurn(rt, assistant.String(), &assistantEmitted)
+				a.finishTurn(rt, assistant.String(), &assistantEmitted, st.thinking.String())
 				return st.runErr
 			}
 			terminal := a.handleEvent(ctx, rt, sess, ev, &assistant, &assistantEmitted, st)
@@ -324,7 +324,7 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 				if reason := dedup.turnStopReason(); reason != "" && ctx.Err() == nil {
 					st.runErr = errors.New(reason)
 				}
-				a.finishTurn(rt, assistant.String(), &assistantEmitted)
+				a.finishTurn(rt, assistant.String(), &assistantEmitted, st.thinking.String())
 				if st.runErr != nil {
 					// An interrupted turn must surface ctx.Err() (context.Canceled) so hosts can
 					// tell a user interrupt apart from a model failure: aborting the stream makes
@@ -372,6 +372,9 @@ type turnState struct {
 	askedQuestions   map[string]bool
 	seenToolCalls    map[string]bool
 	pendingSummaries map[string]string
+	// thinking accumulates the reasoning stream of the turn so it can be persisted on the
+	// assistant message (and therefore indexed for search).
+	thinking strings.Builder
 	// sawThinking reports whether a reasoning/thinking stream arrived this turn.
 	sawThinking bool
 	// toolCalls counts the deduplicated tool calls triggered this turn.
@@ -461,7 +464,7 @@ func (a *Agent) emptyReplyError(st *turnState) error {
 	}
 }
 
-func (a *Agent) finishTurn(rt *Runtime, assistant string, emitted *int) {
+func (a *Agent) finishTurn(rt *Runtime, assistant string, emitted *int, thinking string) {
 	a.flushAssistantText(assistant, emitted)
 	if strings.TrimSpace(assistant) != "" {
 		rt.writeSessionLog("assistant", assistant)
@@ -470,6 +473,11 @@ func (a *Agent) finishTurn(rt *Runtime, assistant string, emitted *int) {
 	// Sync history from the persisted session file (written by the cortex memory provider).
 	if rt.Store != nil {
 		if id := rt.ActiveSessionID(); id != "" {
+			// The cortex memory provider does not keep the reasoning stream, so stamp it onto
+			// this turn's assistant messages before the search index re-reads the session.
+			if strings.TrimSpace(thinking) != "" {
+				store.AttachSessionThinking(rt.Store.Dir, id, thinking)
+			}
 			start := time.Now()
 			err := store.FlushSession(rt.Store.Dir, id)
 			rt.observeStorage("session_flush", time.Since(start), 0, err != nil)

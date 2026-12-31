@@ -34,11 +34,14 @@ type (
 	PlanStep         = core.PlanStep
 	TodoState        = appdto.TodoState
 	TodoTask         = appdto.TodoTask
+	SearchHit        = appdto.SearchHit
+	SearchResult     = appdto.SearchResult
 	UpdatePlanArgs   = core.UpdatePlanArgs
 	SubagentInfo     = core.SubagentInfo
 	SubagentEnvelope = core.SubagentEnvelope
 	SessionData      = core.SessionData
 	SessionMeta      = core.SessionMeta
+	SearchScope      = core.SearchScope
 	QuestionOption   = core.QuestionOption
 	QuestionItem     = core.QuestionItem
 	QuestionRequest  = core.QuestionRequest
@@ -79,6 +82,7 @@ var (
 	TouchSession         = core.TouchSession
 	ListSessions         = core.ListSessions
 	SearchSessions       = core.SearchSessions
+	SearchSessionsScoped = core.SearchSessionsScoped
 	LoadSession          = core.LoadSession
 	DeleteSession        = core.DeleteSession
 	RenameSession        = core.RenameSession

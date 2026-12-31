@@ -54,8 +54,10 @@ export default function App() {
   const [sessions, setSessions] = useState<SessionMeta[]>([])
   const [search, setSearch] = useState('')
   // 服务端全文检索结果：查询非空时以它为准，为空时退回本地元数据过滤。
-  const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null)
-  const [searching, setSearching] = useState(false)
+	const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null)
+	const [searching, setSearching] = useState(false)
+	// 只搜当前工作目录下的会话（服务端按 workspace 过滤）；默认关闭，搜全部会话。
+	const [searchCurrentWorkspace, setSearchCurrentWorkspace] = useState(false)
   const [sid, setSid] = useState('')
   const [drawer, setDrawer] = useState(false)
   // 会话列表默认折叠：只有用户显式展开过（存储为 '0'）才默认打开。
@@ -489,14 +491,14 @@ export default function App() {
     if (!q) { setSearchHits(null); setSearching(false); return }
     let cancelled = false
     setSearching(true)
-    const timer = window.setTimeout(() => {
-      searchSessions(q)
+	    const timer = window.setTimeout(() => {
+      searchSessions(q, undefined, 30, searchCurrentWorkspace ? 'current' : undefined)
         .then((res) => { if (!cancelled) setSearchHits(res.hits) })
         .catch(() => { if (!cancelled) setSearchHits(null) })
         .finally(() => { if (!cancelled) setSearching(false) })
     }, 180)
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [search])
+  }, [search, searchCurrentWorkspace])
 
   const searchHitById = useMemo(() => {
     const map = new Map<string, SearchHit>()
@@ -604,10 +606,16 @@ export default function App() {
         <div className="agent-sidebar-head">
           <button type="button" className="btn btn-solid btn-sm" onClick={newSession}><Plus /> {t('新会话')}</button>
         </div>
-        <div className="agent-sidebar-search">
+	        <div className="agent-sidebar-search">
           <span className="search-icon"><Search /></span>
           <input type="search" placeholder={t('搜索会话…')} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
+        {search.trim() !== '' && (
+          <label className="agent-sidebar-scope">
+            <input type="checkbox" checked={searchCurrentWorkspace} onChange={(e) => setSearchCurrentWorkspace(e.target.checked)} />
+            {t('仅当前工作目录')}
+          </label>
+        )}
         <div className="agent-sidebar-list">
           {filteredSessions.length === 0 && (
             <div className="sidebar-empty">

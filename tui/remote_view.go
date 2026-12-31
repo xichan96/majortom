@@ -34,6 +34,9 @@ func (m *remoteModel) View() string {
 	if m.picker != nil {
 		parts = append(parts, renderSessionPicker(*m.picker, m.width, m.stylesVal()))
 	}
+	if m.search != nil {
+		parts = append(parts, renderSessionSearch(*m.search, m.width, m.stylesVal()))
+	}
 	if m.modelPicker != nil {
 		parts = append(parts, renderModelPicker(*m.modelPicker, m.width, m.stylesVal()))
 	}

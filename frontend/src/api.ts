@@ -41,12 +41,16 @@ export async function fetchSessions(): Promise<SessionMeta[]> {
  *
  * 空查询返回空结果，不请求服务端；命中带 snippet 与 UTF-16 高亮区间，
  * 由侧边栏直接切片渲染（docs/designs/harness-borrowing.md §3.2 P1）。
+ *
+ * `workspace` 传 `'current'` 时服务端按它当前的 working directory 过滤，
+ * 只搜同一个项目下的会话（§3.2 P2 workspace scope）。
  */
-export async function searchSessions(query: string, fields?: string[], limit = 30): Promise<SearchResult> {
+export async function searchSessions(query: string, fields?: string[], limit = 30, workspace?: string): Promise<SearchResult> {
   const q = query.trim()
   if (!q) return { query: '', fields: fields || [], hits: [], total: 0, complete: true }
   const params = new URLSearchParams({ q, limit: String(limit) })
   if (fields && fields.length) params.set('fields', fields.join(','))
+  if (workspace) params.set('workspace', workspace)
   const r = await fetch('/api/sessions/search?' + params.toString())
   if (!r.ok) throw new Error(`${t('搜索会话失败')} (${r.status})`)
   const j = await r.json()

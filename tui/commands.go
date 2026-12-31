@@ -25,7 +25,7 @@ func isLocalCommand(text string) bool {
 	case "exit", "quit", "help", "init", "clear", "attach", "image", "detach", "unattach",
 		"trace", "notes", "skills", "extensions", "tools", "rules", "trust", "permission", "reasoning",
 		"compact", "summary", "policy", "mouse", "plan", "agents", "subagents", "tasks", "theme", "cd", "cwd",
-		"mode", "roles", "role", "config", "usage", "copy", "resume", "model", "provider", "setup", "key", "baseurl":
+		"mode", "roles", "role", "config", "usage", "copy", "resume", "search", "model", "provider", "setup", "key", "baseurl":
 		return true
 	}
 	return false
@@ -57,6 +57,7 @@ func (m *model) handleLocalCommand(text string) (bool, tea.Cmd) { //nolint:gocog
   /agents                  Open subagent tasks panel (list/cancel supported)
   /tasks                   Open background tasks panel (list/cancel supported)
   /resume [index|id]       Resume a saved session (filter supported)
+  /search [query]          Full-text search across saved sessions
   /model                   Open searchable model picker
   /reasoning [level]       View/set reasoning effort (off/low/medium/high/xhigh)
   /permission [profile]    View/switch permission profile (readonly/ask/auto/full)
@@ -455,6 +456,18 @@ Keys:
 		m.printed = 0
 		m.pendingClear = true
 		m.refreshBottom()
+		return true, nil
+	case "search":
+		if m.running {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: "A task is running; cannot search sessions"})
+			return true, nil
+		}
+		m.search = &sessionSearchState{query: strings.TrimSpace(rest)}
+		if m.search.query != "" {
+			m.runSearch()
+		} else {
+			m.refreshBottom()
+		}
 		return true, nil
 	case "model":
 		if strings.TrimSpace(rest) == "" {

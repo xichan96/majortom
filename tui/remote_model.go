@@ -29,6 +29,7 @@ type remoteModel struct {
 	ctrlCAt                                       time.Time
 	showShortcuts, expandTools                    bool
 	picker                                        *sessionPicker
+	search                                        *sessionSearchState
 	modelPicker                                   *modelPicker
 	goal                                          *agent.GoalState
 	todo                                          *agent.TodoState

@@ -228,10 +228,37 @@ func ListSessions(st *store.Store, limit int) []SessionMeta {
 // SearchSessions runs a full-text query over the persisted sessions. Internal background-task
 // sessions are hidden from user-facing results, matching ListSessions.
 func SearchSessions(st *store.Store, query string, fields []string, limit int) appdto.SearchResult {
+	return SearchSessionsScoped(st, query, SearchScope{Fields: fields, Limit: limit})
+}
+
+// searchQueryTimeout bounds how long a search waits for the index to catch up with the session
+// files. A query that runs out of time returns the already-indexed part with Complete=false
+// instead of blocking the UI (docs/designs/harness-borrowing.md §3.2).
+const searchQueryTimeout = 250 * time.Millisecond
+
+// SearchScope narrows a full-text query. The zero value searches every session and workspace
+// with the default field set.
+type SearchScope struct {
+	// Fields lists the searched fields; empty means the default field set.
+	Fields []string
+	// Limit caps the number of hits (0 = no cap).
+	Limit int
+	// Workspace restricts hits to sessions whose working directory is this path. Empty
+	// searches every workspace.
+	Workspace string
+}
+
+// SearchSessionsScoped runs a full-text query with an explicit scope.
+func SearchSessionsScoped(st *store.Store, query string, scope SearchScope) appdto.SearchResult {
 	if st == nil {
-		return appdto.SearchResult{Query: query, Fields: fields, Hits: []appdto.SearchHit{}, Complete: false}
+		return appdto.SearchResult{Query: query, Fields: scope.Fields, Hits: []appdto.SearchHit{}, Complete: false}
 	}
-	res := store.SearchSessions(st.Dir, query, fields, limit)
+	res := store.SearchSessionsWithOptions(st.Dir, query, store.SearchOptions{
+		Fields:    scope.Fields,
+		Limit:     scope.Limit,
+		Workspace: scope.Workspace,
+		Timeout:   searchQueryTimeout,
+	})
 	kept := make([]appdto.SearchHit, 0, len(res.Hits))
 	for _, h := range res.Hits {
 		if strings.HasPrefix(h.SessionID, "task-") {

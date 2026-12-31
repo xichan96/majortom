@@ -125,6 +125,42 @@ func TouchSession(root, id string) error {
 	return cachedTouchSession(root, id)
 }
 
+// AttachSessionThinking stores the reasoning stream of the turn that just finished on the
+// session's trailing assistant messages. The cortex memory provider persists the message body
+// but not the reasoning, so without this the thinking field could never be indexed
+// (docs/designs/harness-borrowing.md §3.2). Messages that already carry thinking are left
+// alone, so a retry does not duplicate the text.
+func AttachSessionThinking(root, id, thinking string) {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return
+	}
+	thinking = strings.TrimSpace(thinking)
+	if thinking == "" {
+		return
+	}
+	data, err := LoadSession(root, clean)
+	if err != nil {
+		return
+	}
+	changed := false
+	for i := len(data.Messages) - 1; i >= 0; i-- {
+		m := &data.Messages[i]
+		if m.Role != "assistant" {
+			continue
+		}
+		if strings.TrimSpace(m.Thinking) != "" {
+			break
+		}
+		m.Thinking = thinking
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	_ = SaveSession(root, data)
+}
+
 // SaveSessionWorkspace updates only the Workspace field of the session, keeping the message history.
 func SaveSessionWorkspace(root, id, workspace string) error {
 	return cachedSaveSessionWorkspace(root, id, workspace)

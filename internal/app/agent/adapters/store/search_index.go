@@ -9,8 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/text/unicode/norm"
-
 	"github.com/xichan96/majortom/internal/appdto"
 )
 
@@ -28,7 +26,7 @@ import (
 const (
 	// searchIndexVersion bumps whenever the on-disk shape or the fold rules change; a mismatch
 	// discards the index and rebuilds it.
-	searchIndexVersion = 1
+	searchIndexVersion = 2
 	// searchIndexDirName and searchIndexFileName locate the index under the data dir.
 	searchIndexDirName  = "cache"
 	searchIndexFileName = "session-search.json"
@@ -51,6 +49,9 @@ type searchDoc struct {
 	ID     string           `json:"id"`
 	Title  string           `json:"title,omitempty"`
 	Fields []searchDocField `json:"fields"`
+	// Workspace is the session-level working directory (set via /cd); it backs the
+	// workspace scope filter of a query.
+	Workspace string `json:"workspace,omitempty"`
 	// Size and ModTime identify the session file revision this document was derived from.
 	Size    int64 `json:"size"`
 	ModTime int64 `json:"mod_time"`
@@ -179,79 +180,11 @@ func (idx *searchIndex) saveLocked() {
 	idx.dirty = false
 }
 
-// foldSearchText normalises text for indexing and querying: NFKC (so full-width ASCII and
-// compatibility forms collapse) followed by lower-casing. The result is what both the index
-// and the query terms are built from, so a match is a plain substring test on folded text.
-func foldSearchText(s string) string {
-	return strings.ToLower(norm.NFKC.String(s))
-}
-
-// searchTrigrams returns the distinct 3-rune windows of a folded string. Strings shorter than
-// three runes yield nothing; they are handled by the CJK pair table or a linear scan.
-func searchTrigrams(folded string) []string {
-	r := []rune(folded)
-	if len(r) < 3 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(r)-2)
-	out := make([]string, 0, len(r)-2)
-	for i := 0; i+3 <= len(r); i++ {
-		g := string(r[i : i+3])
-		if _, ok := seen[g]; ok {
-			continue
-		}
-		seen[g] = struct{}{}
-		out = append(out, g)
-	}
-	return out
-}
-
-// searchCJKPairs returns the distinct adjacent CJK character pairs of a folded string. CJK
-// text has no word boundaries, so a 1-2 character query cannot use trigrams; the pair table
-// narrows those queries to the documents that contain the characters next to each other.
-func searchCJKPairs(folded string) []string {
-	r := []rune(folded)
-	if len(r) < 2 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(r)-1)
-	out := make([]string, 0, len(r)-1)
-	for i := 0; i+2 <= len(r); i++ {
-		if !isCJK(r[i]) || !isCJK(r[i+1]) {
-			continue
-		}
-		p := string(r[i : i+2])
-		if _, ok := seen[p]; ok {
-			continue
-		}
-		seen[p] = struct{}{}
-		out = append(out, p)
-	}
-	return out
-}
-
-// isCJK reports whether a rune belongs to a CJK block that has no word boundaries.
-func isCJK(r rune) bool {
-	switch {
-	case r >= 0x4E00 && r <= 0x9FFF: // CJK Unified Ideographs
-		return true
-	case r >= 0x3400 && r <= 0x4DBF: // CJK Extension A
-		return true
-	case r >= 0x3040 && r <= 0x30FF: // Hiragana + Katakana
-		return true
-	case r >= 0xAC00 && r <= 0xD7AF: // Hangul syllables
-		return true
-	case r >= 0xF900 && r <= 0xFAFF: // CJK Compatibility Ideographs
-		return true
-	}
-	return false
-}
-
 // searchDocFromSession derives the indexed document of one session. Fields that carry no
 // searchable text are skipped; a session with no indexed text still gets a document so its
 // title stays findable.
 func searchDocFromSession(data SessionData, size, modTime int64) searchDoc {
-	doc := searchDoc{ID: data.ID, Title: data.Title, Size: size, ModTime: modTime, Updated: data.Updated}
+	doc := searchDoc{ID: data.ID, Title: data.Title, Workspace: data.Workspace, Size: size, ModTime: modTime, Updated: data.Updated}
 	appendField := func(field, text, at string) {
 		folded := strings.TrimSpace(foldSearchText(text))
 		if folded == "" {
@@ -267,6 +200,7 @@ func searchDocFromSession(data SessionData, size, modTime int64) searchDoc {
 			appendField(appdto.SearchFieldPrompt, sessionSearchPromptText(m.Content), at)
 		case "assistant":
 			appendField(appdto.SearchFieldResponse, m.Content, at)
+			appendField(appdto.SearchFieldThinking, m.Thinking, at)
 		}
 		for _, tc := range m.ToolCalls {
 			appendField(appdto.SearchFieldToolCall, tc.Name+" "+string(tc.Arguments), at)
@@ -423,7 +357,11 @@ func searchIndexForget(root, id string) {
 // searchIndexSync brings the index up to date with the session files on disk: sessions whose
 // file changed are re-read, sessions whose file disappeared are dropped. It returns false when
 // the session directory could not be read (the index is then left as-is).
-func searchIndexSync(idx *searchIndex) bool {
+//
+// timeout bounds the wait: when it expires the sync stops where it is and returns false, so the
+// caller reports partial results with Complete=false. The index stays usable and the next query
+// resumes the reconciliation.
+func searchIndexSync(idx *searchIndex, timeout time.Duration) bool {
 	dir := SessionsDir(idx.root)
 	if dir == "" {
 		return false
@@ -432,8 +370,15 @@ func searchIndexSync(idx *searchIndex) bool {
 	if err != nil {
 		return false
 	}
+	deadline := time.Time{}
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
 	present := make(map[string]struct{}, len(entries))
 	for _, e := range entries {
+		if !deadline.IsZero() && time.Now().After(deadline) {
+			return false
+		}
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
@@ -476,12 +421,33 @@ func searchIndexSync(idx *searchIndex) bool {
 	return true
 }
 
+// SearchOptions narrows a full-text query. The zero value searches every session with the
+// default field set.
+type SearchOptions struct {
+	// Fields lists the searched fields; empty means appdto.DefaultSearchFields.
+	Fields []string
+	// Limit caps the number of hits (0 = no cap).
+	Limit int
+	// Workspace restricts hits to sessions whose working directory is this path. Empty
+	// searches every workspace.
+	Workspace string
+	// Timeout bounds how long the query waits for the index to catch up with the session
+	// files. When it expires the query returns the already-indexed part with Complete=false
+	// (0 = wait for the sync to finish).
+	Timeout time.Duration
+}
+
 // SearchSessions runs a full-text query over the persisted sessions of one data directory.
 // Every whitespace-separated term must match in at least one of the requested fields. When
 // fields is empty the default field set is used. limit caps the number of hits (0 = default).
 func SearchSessions(root, query string, fields []string, limit int) appdto.SearchResult {
+	return SearchSessionsWithOptions(root, query, SearchOptions{Fields: fields, Limit: limit})
+}
+
+// SearchSessionsWithOptions runs a full-text query with the given scope.
+func SearchSessionsWithOptions(root, query string, opts SearchOptions) appdto.SearchResult {
 	terms := searchQueryTerms(query)
-	result := appdto.SearchResult{Query: query, Fields: fields, Hits: []appdto.SearchHit{}, Complete: true}
+	result := appdto.SearchResult{Query: query, Fields: opts.Fields, Hits: []appdto.SearchHit{}, Complete: true}
 	if len(result.Fields) == 0 {
 		result.Fields = append(result.Fields, appdto.DefaultSearchFields...)
 	}
@@ -491,40 +457,25 @@ func SearchSessions(root, query string, fields []string, limit int) appdto.Searc
 	idx := searchIndexFor(root)
 	idx.mu.Lock()
 	idx.loadLocked()
-	if !searchIndexSync(idx) {
+	if !searchIndexSync(idx, opts.Timeout) {
 		result.Complete = false
 	}
 	result.Complete = result.Complete && idx.complete
-	hits := idx.queryLocked(terms, result.Fields)
+	hits := idx.queryLocked(terms, result.Fields, opts.Workspace)
 	idx.saveLocked()
 	idx.mu.Unlock()
 
 	sortSearchHits(hits)
 	result.Total = len(hits)
-	if limit > 0 && len(hits) > limit {
-		hits = hits[:limit]
+	if opts.Limit > 0 && len(hits) > opts.Limit {
+		hits = hits[:opts.Limit]
 	}
 	result.Hits = hits
 	return result
 }
 
-// searchQueryTerms splits a query into folded terms, dropping empties and duplicates.
-func searchQueryTerms(query string) []string {
-	fields := strings.Fields(foldSearchText(query))
-	out := make([]string, 0, len(fields))
-	seen := make(map[string]struct{}, len(fields))
-	for _, f := range fields {
-		if _, ok := seen[f]; ok {
-			continue
-		}
-		seen[f] = struct{}{}
-		out = append(out, f)
-	}
-	return out
-}
-
 // queryLocked scores every document that matches all terms. Caller holds idx.mu.
-func (idx *searchIndex) queryLocked(terms, fields []string) []appdto.SearchHit {
+func (idx *searchIndex) queryLocked(terms, fields []string, workspace string) []appdto.SearchHit {
 	wanted := make(map[string]struct{}, len(fields))
 	for _, f := range fields {
 		wanted[f] = struct{}{}
@@ -536,12 +487,33 @@ func (idx *searchIndex) queryLocked(terms, fields []string) []appdto.SearchHit {
 		if !ok {
 			continue
 		}
+		if workspace != "" && !sameWorkspace(doc.Workspace, workspace) {
+			continue
+		}
 		hit, ok := scoreSearchDoc(doc, terms, wanted)
 		if ok {
 			hits = append(hits, hit)
 		}
 	}
 	return hits
+}
+
+// sameWorkspace compares two working directories, tolerating trailing separators and
+// relative spellings of the same path.
+func sameWorkspace(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	pa, errA := filepath.Abs(a)
+	pb, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return filepath.Clean(pa) == filepath.Clean(pb)
 }
 
 // candidateDocsLocked narrows the document set using the posting lists. A term of three or
@@ -747,19 +719,6 @@ func searchSnippet(folded string, terms []string) (string, []appdto.SearchHighli
 	}
 	sort.Slice(highlights, func(i, j int) bool { return highlights[i].Start < highlights[j].Start })
 	return window, highlights
-}
-
-// utf16Len counts the UTF-16 code units of a string, matching JavaScript string indexing.
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		if r > 0xFFFF {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return n
 }
 
 // sortSearchHits orders hits by score (descending), then by recency, then by ID so the order

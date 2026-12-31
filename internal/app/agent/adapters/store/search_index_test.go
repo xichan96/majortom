@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // newSearchTestSession writes one session with the given messages so the search index has
@@ -233,5 +234,136 @@ func TestSearchSessionsFreshWritesAreVisible(t *testing.T) {
 	newSearchTestSession(t, root, "s1", []Msg{{Role: "user", Content: "brand new session body"}})
 	if hits := SearchSessions(root, "brand new", nil, 0).Hits; len(hits) != 1 {
 		t.Fatalf("hits = %#v, want s1 right after SaveSession", hits)
+	}
+}
+
+// TestSearchSessionsIndexesThinking covers the thinking field: it is off by default (the
+// default field set does not include it) but searchable when asked for explicitly.
+func TestSearchSessionsIndexesThinking(t *testing.T) {
+	root := t.TempDir()
+	newSearchTestSession(t, root, "s1", []Msg{
+		{Role: "user", Content: "hello"},
+		{Role: "assistant", Content: "the answer", Thinking: "consider the spill writer carefully"},
+	})
+
+	if hits := SearchSessions(root, "spill", nil, 0).Hits; len(hits) != 0 {
+		t.Fatalf("hits = %#v, want none: thinking is not in the default field set", hits)
+	}
+	res := SearchSessions(root, "spill", []string{"thinking"}, 0)
+	if len(res.Hits) != 1 || res.Hits[0].Field != "thinking" {
+		t.Fatalf("hits = %#v, want a thinking hit", res.Hits)
+	}
+}
+
+// TestAttachSessionThinkingPersistsAndIndexes covers the write path that records the reasoning
+// stream of a finished turn on the trailing assistant messages.
+func TestAttachSessionThinkingPersistsAndIndexes(t *testing.T) {
+	root := t.TempDir()
+	newSearchTestSession(t, root, "s1", []Msg{
+		{Role: "user", Content: "question"},
+		{Role: "assistant", Content: "answer"},
+	})
+	AttachSessionThinking(root, "s1", "  reasoning about needles  ")
+
+	data, err := LoadSession(root, "s1")
+	if err != nil {
+		t.Fatalf("LoadSession: %v", err)
+	}
+	if got := data.Messages[1].Thinking; got != "reasoning about needles" {
+		t.Fatalf("thinking = %q, want the trimmed reasoning text", got)
+	}
+	if got := data.Messages[0].Thinking; got != "" {
+		t.Fatalf("user message thinking = %q, want it untouched", got)
+	}
+	if hits := SearchSessions(root, "needles", []string{"thinking"}, 0).Hits; len(hits) != 1 {
+		t.Fatalf("hits = %#v, want s1 via the thinking field", hits)
+	}
+
+	// A second attach must not duplicate the text onto the same message.
+	AttachSessionThinking(root, "s1", "more reasoning")
+	data, err = LoadSession(root, "s1")
+	if err != nil {
+		t.Fatalf("LoadSession: %v", err)
+	}
+	if got := data.Messages[1].Thinking; got != "reasoning about needles" {
+		t.Fatalf("thinking = %q, want the first attach kept", got)
+	}
+}
+
+// TestSearchSessionsWorkspaceScope covers the workspace filter: a query scoped to one working
+// directory only returns the sessions that belong to it.
+func TestSearchSessionsWorkspaceScope(t *testing.T) {
+	root := t.TempDir()
+	wsA := filepath.Join(t.TempDir(), "project-a")
+	wsB := filepath.Join(t.TempDir(), "project-b")
+	for _, tc := range []struct{ id, ws string }{{"s1", wsA}, {"s2", wsB}} {
+		if err := SaveSession(root, SessionData{
+			ID:        tc.id,
+			Workspace: tc.ws,
+			Messages:  []Msg{{Role: "user", Content: "shared token needle"}},
+		}); err != nil {
+			t.Fatalf("SaveSession(%s): %v", tc.id, err)
+		}
+	}
+
+	all := SearchSessionsWithOptions(root, "needle", SearchOptions{})
+	if len(all.Hits) != 2 {
+		t.Fatalf("hits = %#v, want both sessions without a scope", all.Hits)
+	}
+	scoped := SearchSessionsWithOptions(root, "needle", SearchOptions{Workspace: wsA})
+	if len(scoped.Hits) != 1 || scoped.Hits[0].SessionID != "s1" {
+		t.Fatalf("hits = %#v, want only s1 in workspace A", scoped.Hits)
+	}
+	// A trailing separator spells the same directory.
+	if hits := SearchSessionsWithOptions(root, "needle", SearchOptions{Workspace: wsA + string(os.PathSeparator)}).Hits; len(hits) != 1 {
+		t.Fatalf("hits = %#v, want the trailing-separator spelling to match", hits)
+	}
+	if hits := SearchSessionsWithOptions(root, "needle", SearchOptions{Workspace: filepath.Join(t.TempDir(), "elsewhere")}).Hits; len(hits) != 0 {
+		t.Fatalf("hits = %#v, want none for an unrelated workspace", hits)
+	}
+}
+
+// TestSearchSessionsWorkspaceFollowsWorkspaceChange covers the index refresh when a session
+// switches working directory: the scope must follow the new value.
+func TestSearchSessionsWorkspaceFollowsWorkspaceChange(t *testing.T) {
+	root := t.TempDir()
+	wsA := filepath.Join(t.TempDir(), "project-a")
+	wsB := filepath.Join(t.TempDir(), "project-b")
+	newSearchTestSession(t, root, "s1", []Msg{{Role: "user", Content: "movable needle"}})
+	if err := SaveSessionWorkspace(root, "s1", wsA); err != nil {
+		t.Fatalf("SaveSessionWorkspace: %v", err)
+	}
+	if hits := SearchSessionsWithOptions(root, "needle", SearchOptions{Workspace: wsA}).Hits; len(hits) != 1 {
+		t.Fatalf("hits = %#v, want s1 in workspace A", hits)
+	}
+	if err := SaveSessionWorkspace(root, "s1", wsB); err != nil {
+		t.Fatalf("SaveSessionWorkspace: %v", err)
+	}
+	if hits := SearchSessionsWithOptions(root, "needle", SearchOptions{Workspace: wsA}).Hits; len(hits) != 0 {
+		t.Fatalf("hits = %#v, want none in workspace A after the move", hits)
+	}
+	if hits := SearchSessionsWithOptions(root, "needle", SearchOptions{Workspace: wsB}).Hits; len(hits) != 1 {
+		t.Fatalf("hits = %#v, want s1 in workspace B after the move", hits)
+	}
+}
+
+// TestSearchSessionsTimeoutReturnsPartialResults covers the query deadline: when the sync
+// cannot finish in time the query still returns the already-indexed part and flags the result
+// as incomplete instead of blocking.
+func TestSearchSessionsTimeoutReturnsPartialResults(t *testing.T) {
+	root := t.TempDir()
+	newSearchTestSession(t, root, "s1", []Msg{{Role: "user", Content: "deadline needle"}})
+	// Warm the index so the document is in memory before the timed query.
+	if hits := SearchSessions(root, "deadline", nil, 0).Hits; len(hits) != 1 {
+		t.Fatalf("hits = %#v, want s1", hits)
+	}
+	// A deadline in the past makes the sync bail out immediately; the query must still
+	// return the indexed hit and report that it is not complete.
+	res := SearchSessionsWithOptions(root, "deadline", SearchOptions{Timeout: time.Nanosecond})
+	if len(res.Hits) != 1 {
+		t.Fatalf("hits = %#v, want the already-indexed hit", res.Hits)
+	}
+	if res.Complete {
+		t.Fatal("complete = true, want false when the sync hit the deadline")
 	}
 }

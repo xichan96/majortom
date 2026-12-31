@@ -86,6 +86,7 @@ type model struct {
 	pending         *pendingApproval
 	mouseEnabled    bool
 	picker          *sessionPicker
+	search          *sessionSearchState
 	printed         int
 	statusText      string
 	ctrlCAt         time.Time
@@ -457,6 +458,9 @@ func (m *model) View() string {
 	if m.picker != nil {
 		parts = append(parts, renderSessionPicker(*m.picker, m.width, m.styles))
 	}
+	if m.search != nil {
+		parts = append(parts, renderSessionSearch(*m.search, m.width, m.styles))
+	}
 	if m.modelPicker != nil {
 		parts = append(parts, renderModelPicker(*m.modelPicker, m.width, m.styles))
 	}
@@ -547,6 +551,11 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.statusText = ""
 		m.turnStart = time.Time{}
 		m.messages = append(m.messages, chatMessage{Role: "shell_result", Content: msg.output, IsError: msg.isErr})
+		m.refresh()
+		return m, nil
+
+	case searchResumedMsg:
+		m.applySearchResume(msg)
 		m.refresh()
 		return m, nil
 

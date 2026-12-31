@@ -57,6 +57,9 @@ func (a *Agent) handleEvent(ctx context.Context, rt *Runtime, sess *cortexsessio
 			if tr := rt.currentTurn(); tr != nil {
 				tr.NoteLLMEvent(time.Now())
 			}
+			// Keep the reasoning text so it can be persisted with the assistant message and
+			// indexed for search; the UI still receives it as its own event kind.
+			st.thinking.WriteString(ev.Content)
 			a.emit(Event{Type: "thinking_delta", Content: ev.Content})
 		}
 	case cortexsession.EventTypeToolInputDelta:

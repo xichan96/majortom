@@ -83,3 +83,52 @@ func TestSearchSessionsAPI(t *testing.T) {
 		t.Fatalf("search bad limit: %d %s, want 400", status, body)
 	}
 }
+
+// TestSearchSessionsAPIWorkspaceScope covers the workspace parameter: a session that was moved
+// to a working directory with /cd only shows up when the query is scoped to that directory.
+func TestSearchSessionsAPIWorkspaceScope(t *testing.T) {
+	srv, _ := newSettingsTestServer(t)
+
+	status, body := doJSON(t, http.MethodPost, srv.URL+"/api/sessions", map[string]any{})
+	if status != http.StatusOK {
+		t.Fatalf("create session: %d %s", status, body)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(body, &created); err != nil || created.ID == "" {
+		t.Fatalf("decode created session: %v (%s)", err, body)
+	}
+	status, body = doJSON(t, http.MethodPatch, srv.URL+"/api/sessions/"+created.ID, map[string]any{
+		"title": "scoped needle session",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("rename session: %d %s", status, body)
+	}
+
+	q := url.QueryEscape("needle")
+	count := func(extra string) int {
+		t.Helper()
+		status, body := doJSON(t, http.MethodGet, srv.URL+"/api/sessions/search?q="+q+extra, nil)
+		if status != http.StatusOK {
+			t.Fatalf("search%s: %d %s", extra, status, body)
+		}
+		var res appdto.SearchResult
+		if err := json.Unmarshal(body, &res); err != nil {
+			t.Fatalf("decode result: %v (%s)", err, body)
+		}
+		return len(res.Hits)
+	}
+
+	if got := count(""); got != 1 {
+		t.Fatalf("unscoped hits = %d, want 1", got)
+	}
+	// The session was never /cd-ed, so scoping to the runtime's current workspace excludes it.
+	if got := count("&workspace=current"); got != 0 {
+		t.Fatalf("scoped hits = %d, want 0 for a session in another workspace", got)
+	}
+	// An unknown workspace matches nothing either.
+	if got := count("&workspace=" + url.QueryEscape(t.TempDir())); got != 0 {
+		t.Fatalf("hits = %d, want 0 for an unrelated workspace", got)
+	}
+}

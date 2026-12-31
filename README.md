@@ -233,6 +233,7 @@ Supported by the TUI, the plain-text REPL and the web console composer:
 | `/cd [dir]` | show or switch the working directory (`/cwd` is an alias) |
 | `/init` | analyze the project and generate/update `.mjt/AGENTS.md` |
 | `/resume [index\|session id]` | list or resume previous sessions |
+| `/search [query]` | full-text search across saved sessions (enter on a hit resumes it) |
 | `/notes` | list stored operational notes |
 | `/usage` | show cumulative token usage |
 | `/trace` | show the previous turn's tool-chain profile |
@@ -292,7 +293,7 @@ HTTP routes:
 |---|---|---|
 | `GET` | `/healthz` | health check |
 | `GET` | `/api/sessions` | list sessions |
-| `GET` | `/api/sessions/search?q=&fields=&limit=` | full-text search over persisted sessions (`fields` defaults to `title,prompt,response,tool-call`; hits carry a snippet with UTF-16 highlight ranges) |
+| `GET` | `/api/sessions/search?q=&fields=&limit=&workspace=` | full-text search over persisted sessions (`fields` defaults to `title,prompt,response,tool-call`, add `thinking` to search reasoning; `workspace=current` scopes to the runtime's working directory; hits carry a snippet with UTF-16 highlight ranges; `complete=false` means the index was still catching up) |
 | `POST` | `/api/sessions` | create a session |
 | `GET` | `/api/sessions/{id}` | session history |
 | `PATCH` | `/api/sessions/{id}` | rename a session (pins the title; an empty title clears it) |

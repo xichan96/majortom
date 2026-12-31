@@ -121,6 +121,12 @@ body {
 .agent-sidebar-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 12px; outline: none; }
 .search-icon { display: inline-flex; align-items: center; color: var(--muted-2); }
 .search-icon svg { width: 14px; height: 14px; }
+/* 全文检索的 workspace scope 开关：只在查询非空时出现（§3.2 P2）。 */
+.agent-sidebar-scope {
+  display: flex; align-items: center; gap: 6px; margin: -4px 12px 10px;
+  color: var(--muted-2); font-size: 11px; cursor: pointer; user-select: none;
+}
+.agent-sidebar-scope input { margin: 0; accent-color: var(--primary, currentColor); }
 .agent-sidebar-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 12px; display: flex; flex-direction: column; gap: 2px; }
 .session-item {
   position: relative;

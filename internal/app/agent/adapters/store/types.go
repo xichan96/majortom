@@ -26,12 +26,16 @@ type Msg struct {
 	Role        string
 	Content     string
 	Attachments []Attachment `json:"Attachments,omitempty"`
-	ToolCalls   []ToolCall
-	ToolCallID  string
-	ToolName    string
-	IsError     bool
-	StopReason  string
-	Usage       *Usage
+	// Thinking is the reasoning stream of this assistant message, kept so the search index
+	// can cover it (docs/designs/harness-borrowing.md §3.2). Empty for messages written
+	// before it was recorded and for models that do not stream reasoning.
+	Thinking   string `json:"thinking,omitempty"`
+	ToolCalls  []ToolCall
+	ToolCallID string
+	ToolName   string
+	IsError    bool
+	StopReason string
+	Usage      *Usage
 	// TurnID is the 32-hex turn identity stamped when the message is written
 	// (docs/internals/inspector.md §3.4). Empty for messages written outside a
 	// turn scope and for pre-existing history.

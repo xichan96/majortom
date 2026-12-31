@@ -15,7 +15,9 @@ import (
 // sessions (docs/designs/harness-borrowing.md §3.2 P1).
 //
 // Query parameters: q (required, whitespace-separated terms, all must match), fields
-// (comma-separated, defaults to title/prompt/response/tool-call), limit (default 30).
+// (comma-separated, defaults to title/prompt/response/tool-call), limit (default 30),
+// workspace (restrict to sessions whose working directory is this path; "current" means the
+// runtime's current working directory).
 func (h *Handler) SearchSessionsAPI(c *gin.Context) {
 	q := strings.TrimSpace(c.Query("q"))
 	if q == "" {
@@ -37,7 +39,28 @@ func (h *Handler) SearchSessionsAPI(c *gin.Context) {
 		}
 		limit = n
 	}
-	c.JSON(http.StatusOK, agent.SearchSessions(h.rt.Store, q, fields, limit))
+	c.JSON(http.StatusOK, agent.SearchSessionsScoped(h.rt.Store, q, agent.SearchScope{
+		Fields:    fields,
+		Limit:     limit,
+		Workspace: h.searchWorkspace(c.Query("workspace")),
+	}))
+}
+
+// searchWorkspace resolves the workspace query parameter. "current" means the working
+// directory the runtime is in right now, so a client can scope a search to the project it is
+// looking at without spelling out the path.
+func (h *Handler) searchWorkspace(raw string) string {
+	ws := strings.TrimSpace(raw)
+	if ws == "" {
+		return ""
+	}
+	if strings.EqualFold(ws, "current") {
+		if h.rt == nil {
+			return ""
+		}
+		return h.rt.WorkspaceDir()
+	}
+	return ws
 }
 
 // parseSearchFields splits the comma-separated fields parameter and keeps only the known

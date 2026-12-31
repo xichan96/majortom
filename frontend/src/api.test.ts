@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSessionTraces, renameSession, sortSessionsByUpdated } from './api'
+import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSessionTraces, renameSession, searchSessions, sortSessionsByUpdated } from './api'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -212,5 +212,48 @@ describe('fetchSessionTraces', () => {
   it('surfaces the server error message on 404', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ error: 'session not found: x' }, 404)))
     await expect(fetchSessionTraces('x')).rejects.toThrow('session not found: x')
+  })
+})
+
+describe('searchSessions', () => {
+  it('sends the query, limit and field filter to the search endpoint', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ query: 'needle', fields: ['prompt'], hits: [], total: 0, complete: true }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await searchSessions('  needle  ', ['prompt'], 10)
+    const url = String(fetchMock.mock.calls[0][0])
+    expect(url).toContain('/api/sessions/search?')
+    expect(url).toContain('q=needle')
+    expect(url).toContain('limit=10')
+    expect(url).toContain('fields=prompt')
+    // No workspace scope unless asked for: the whole session list is searched by default.
+    expect(url).not.toContain('workspace=')
+  })
+
+  it('passes the workspace scope through when given', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ query: 'needle', hits: [], total: 0, complete: true }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await searchSessions('needle', undefined, 30, 'current')
+    expect(String(fetchMock.mock.calls[0][0])).toContain('workspace=current')
+  })
+
+  it('short-circuits a blank query without hitting the server', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await searchSessions('   ')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(got).toEqual({ query: '', fields: [], hits: [], total: 0, complete: true })
+  })
+
+  it('reports an incomplete result as incomplete', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(jsonResponse({ query: 'needle', hits: [{ session_id: 's1', field: 'prompt' }], total: 1, complete: false })),
+    )
+    const got = await searchSessions('needle')
+    expect(got.complete).toBe(false)
+    expect(got.total).toBe(1)
   })
 })
