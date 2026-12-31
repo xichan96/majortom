@@ -221,9 +221,12 @@ export function normalizeApprovalMode(current?: string): ApprovalMode {
 // PermissionPresetSwitch 是权限预设 chip：点开列出内置 / 配置预设（readonly / ask / auto / full …），
 // 选中后走 set_permission_preset，一次把权限画像与审批模式都切过去并持久化到会话。
 // 当前组合不匹配任何预设时显示 custom，不可选。
-export function PermissionPresetSwitch({ current, presets, onPick }: {
+// skipConfirm 对应 permission_skip_confirmations：开启后需确认的预设（full）直接切，
+// 与服务端 SetPermissionPreset 的行为保持一致。
+export function PermissionPresetSwitch({ current, presets, skipConfirm, onPick }: {
   current?: string
   presets?: PermissionPreset[]
+  skipConfirm?: boolean
   onPick: (preset: string, confirm?: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -234,12 +237,12 @@ export function PermissionPresetSwitch({ current, presets, onPick }: {
   const active = (current || 'custom').toLowerCase()
   const activePreset = list.find((p) => p.name === active)
   const pick = (p: PermissionPreset) => {
-    if (p.requires_confirmation) {
+    if (p.requires_confirmation && !skipConfirm) {
       setPending(p)
       return
     }
     setOpen(false)
-    onPick(p.name)
+    onPick(p.name, Boolean(p.requires_confirmation))
   }
   return (
     <div className="preset-switch">
@@ -521,6 +524,7 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
           <PermissionPresetSwitch
             current={ready?.permission_preset}
             presets={ready?.permission_presets}
+            skipConfirm={ready?.permission_skip_confirmations}
             onPick={(preset, confirm) => { setPop(null); onSetPreset?.(preset, confirm) }}
           />
           <ApprovalModeSwitch

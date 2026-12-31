@@ -307,6 +307,7 @@ func (m *model) approvalMode() string {
 	return approvalModeFor(m.rt)
 }
 
+// cycleApprovalMode cycles the approval mode (manual → auto → manual).
 func (m *model) cycleApprovalMode() {
 	if m.rt == nil || m.rt.Policy == nil {
 		m.messages = append(m.messages, chatMessage{Role: "error", Content: "Approval policy is not enabled"})
@@ -324,6 +325,55 @@ func (m *model) cycleApprovalMode() {
 	}
 	m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched: %s (shift+tab to cycle)", next)})
 	m.refresh()
+}
+
+// permissionPresetNames returns the selectable preset names in catalog order.
+func permissionPresetNames(rt *agent.Runtime) []string {
+	if rt == nil {
+		return nil
+	}
+	cat := rt.PermissionCatalog()
+	names := make([]string, 0, len(cat.Presets))
+	for _, p := range cat.Presets {
+		names = append(names, p.Name)
+	}
+	return names
+}
+
+// cyclePermissionPreset advances to the next selectable preset, wrapping around.
+// Presets that require confirmation (full) are skipped: the footer cycle is a
+// quick toggle, not a place to accept a blanket-allow risk.
+func (m *model) cyclePermissionPreset() {
+	if m.rt == nil {
+		return
+	}
+	names := permissionPresetNames(m.rt)
+	if len(names) == 0 {
+		return
+	}
+	cur := m.rt.CurrentPermissionPreset()
+	idx := 0
+	for i, n := range names {
+		if n == cur {
+			idx = i
+			break
+		}
+	}
+	for step := 1; step <= len(names); step++ {
+		name := names[(idx+step)%len(names)]
+		preset, ok := m.rt.PermissionPresetOption(name)
+		if !ok || preset.RequiresConfirmation {
+			continue
+		}
+		if err := m.rt.SetPermissionPreset(name, false); err != nil {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
+			m.refresh()
+			return
+		}
+		m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset switched: %s (ctrl+p to cycle)", name)})
+		m.refresh()
+		return
+	}
 }
 
 func (m *model) loaderMode() dotMatrixMode {
@@ -378,6 +428,7 @@ func (m *model) inputAreaView() string {
 		Role:             m.rt.ActiveRole,
 		ApprovalMode:     m.approvalMode(),
 		Permission:       m.rt.EffectivePermissionProfile(),
+		PermissionPreset: m.rt.CurrentPermissionPreset(),
 		Cwd:              cwd,
 		Branch:           agent.GitBranch(cwd),
 		PromptTokens:     pt,

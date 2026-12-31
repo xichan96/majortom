@@ -18,6 +18,11 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocogn
 		m.cycleApprovalMode()
 		return m, nil
 	}
+	// ctrl+p 切换权限预设（readonly / ask / auto …），与 shift+tab 同一块底部状态区。
+	if msg.String() == "ctrl+p" {
+		m.cyclePermissionPreset()
+		return m, nil
+	}
 	if m.setup != nil {
 		m.handleSetupKey(msg)
 		return m, nil

@@ -13,19 +13,24 @@ import (
 )
 
 type remoteModel struct {
-	baseURL, sessionID                            string
-	out                                           io.Writer
-	conn                                          *websocket.Conn
-	sendMsg                                       func(tea.Msg)
-	width, height                                 int
-	provider, model, role, mode                   string
-	dataDir, usage, cwd, branch                   string
-	promptTok, completion, ctxTokens, ctxWindow   int
-	turnStart                                     time.Time
-	reasoning                                     string
-	costUSD                                       float64
-	permission                                    string
+	baseURL, sessionID                          string
+	out                                         io.Writer
+	conn                                        *websocket.Conn
+	sendMsg                                     func(tea.Msg)
+	width, height                               int
+	provider, model, role, mode                 string
+	dataDir, usage, cwd, branch                 string
+	promptTok, completion, ctxTokens, ctxWindow int
+	turnStart                                   time.Time
+	reasoning                                   string
+	costUSD                                     float64
+	permission                                  string
+	permissionPreset                            string
+	// skipPresetConfirm mirrors permission_skip_confirmations from the ready frame:
+	// when on, /permission <preset> may switch to a needs-confirmation preset.
+	skipPresetConfirm                             bool
 	models                                        []agent.ModelInfo
+	presets                                       []agent.PresetOption
 	ctrlCAt                                       time.Time
 	showShortcuts, expandTools                    bool
 	picker                                        *sessionPicker

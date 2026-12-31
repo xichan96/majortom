@@ -112,3 +112,104 @@ func TestShiftTabTogglesApprovalModeAfterResume(t *testing.T) {
 		t.Fatalf("policy mode = %q, want auto", got.rt.Policy.Mode())
 	}
 }
+
+// ctrl+p 在可选的权限预设之间轮换（跳过 needs-confirm 的 full），
+// 和 shift+tab 一样不受其它面板/浮层影响。
+func TestCtrlPCyclesPermissionPreset(t *testing.T) {
+	rt := newSteerTestRuntime(t, "http://127.0.0.1:1/v1")
+	if err := rt.SetPermissionPreset("ask", false); err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(context.Background(), rt, make(chan approvalReq), false)
+
+	// ask → auto → readonly → ask（跳过 full）
+	want := []string{"auto", "readonly", "ask"}
+	for i, w := range want {
+		nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+		m = nm.(*model)
+		if got := m.rt.CurrentPermissionPreset(); got != w {
+			t.Fatalf("step %d: preset = %q, want %q", i, got, w)
+		}
+	}
+	if m.rt.EffectiveApprovalMode() != "manual" {
+		t.Fatalf("ask preset approval mode = %q, want manual", m.rt.EffectiveApprovalMode())
+	}
+}
+
+// remote 客户端 ctrl+p 必须把 set_permission_preset 发给服务端并推进本地显示，
+// 且跳过 requires_confirmation 的 full。
+func TestRemoteCtrlPCyclesPermissionPreset(t *testing.T) {
+	m := newRemoteModel("http://127.0.0.1:1", "s1")
+	m.width, m.height = 80, 24
+	m.sized, m.ready, m.welcomed = true, true, true
+	m.permissionPreset = "ask"
+	m.presets = []agent.PresetOption{
+		{Name: "readonly"}, {Name: "ask"}, {Name: "auto"},
+		{Name: "full", RequiresConfirmation: true},
+	}
+
+	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	got := nm.(*remoteModel)
+	if got.permissionPreset != "auto" {
+		t.Fatalf("preset = %q, want auto", got.permissionPreset)
+	}
+	if len(got.transcript) == 0 || !strings.Contains(got.transcript[len(got.transcript)-1].Content, "auto") {
+		t.Fatalf("expected system notice about preset, transcript=%+v", got.transcript)
+	}
+
+	// auto 之后应绕回 readonly（full 被跳过）。
+	nm, _ = got.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	got = nm.(*remoteModel)
+	if got.permissionPreset != "readonly" {
+		t.Fatalf("preset after auto = %q, want readonly (full skipped)", got.permissionPreset)
+	}
+}
+
+// remote 客户端的 /permission <preset> 必须走 set_permission_preset（和 ctrl+p 同一条路），
+// 而不是把命令文本当普通 command 帧丢给服务端；无参时打印本地已知的预设表。
+func TestRemotePermissionCommandSwitchesPreset(t *testing.T) {
+	m := newRemoteModel("http://127.0.0.1:1", "s1")
+	m.width, m.height = 80, 24
+	m.sized, m.ready, m.welcomed = true, true, true
+	m.permissionPreset = "ask"
+	m.permission = "ask"
+	m.presets = []agent.PresetOption{
+		{Name: "readonly"}, {Name: "ask"}, {Name: "auto"},
+		{Name: "full", RequiresConfirmation: true},
+	}
+
+	submit := func(m *remoteModel, text string) *remoteModel {
+		t.Helper()
+		m.input.SetValue(text)
+		nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		return nm.(*remoteModel)
+	}
+
+	// /permission <preset> 走 set_permission_preset，本地显示立即推进。
+	got := submit(m, "/permission auto")
+	if got.permissionPreset != "auto" {
+		t.Fatalf("preset = %q, want auto", got.permissionPreset)
+	}
+
+	// 无参：打印当前预设与可选表，不改状态。
+	got = submit(got, "/permission")
+	if got.permissionPreset != "auto" {
+		t.Fatalf("bare /permission must not switch preset, got %q", got.permissionPreset)
+	}
+	last := got.transcript[len(got.transcript)-1].Content
+	if !strings.Contains(last, "auto") || !strings.Contains(last, "full (needs confirmation)") {
+		t.Fatalf("summary missing preset table: %q", last)
+	}
+
+	// full 需要确认：默认拒绝，不静默切过去。
+	got = submit(got, "/permission full")
+	if got.permissionPreset != "auto" {
+		t.Fatalf("full must not switch without confirmation, got %q", got.permissionPreset)
+	}
+
+	// 未知预设报错。
+	got = submit(got, "/permission nope")
+	if got.transcript[len(got.transcript)-1].Role != "error" {
+		t.Fatalf("unknown preset should be an error, got %+v", got.transcript[len(got.transcript)-1])
+	}
+}

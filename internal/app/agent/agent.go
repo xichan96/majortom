@@ -34,6 +34,7 @@ type (
 	PlanStep         = core.PlanStep
 	TodoState        = appdto.TodoState
 	TodoTask         = appdto.TodoTask
+	PresetOption     = appdto.PresetOption
 	SearchHit        = appdto.SearchHit
 	SearchResult     = appdto.SearchResult
 	UpdatePlanArgs   = core.UpdatePlanArgs

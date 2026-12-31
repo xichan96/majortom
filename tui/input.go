@@ -334,16 +334,18 @@ func (m InputModel) SuggestionList() []Suggestion {
 
 // InputAreaOptions 汇总底部输入区所需的状态（本地/远程 TUI 共用）。
 type InputAreaOptions struct {
-	Width            int
-	InputView        string
-	Suggestions      []Suggestion
-	SuggestionIdx    int
-	Provider         string
-	Model            string
-	DataDir          string
-	Role             string
-	ApprovalMode     string
-	Permission       string
+	Width         int
+	InputView     string
+	Suggestions   []Suggestion
+	SuggestionIdx int
+	Provider      string
+	Model         string
+	DataDir       string
+	Role          string
+	ApprovalMode  string
+	Permission    string
+	// PermissionPreset is the named preset in effect (readonly / ask / auto / full / custom).
+	PermissionPreset string
 	Cwd              string
 	Branch           string
 	PromptTokens     int
@@ -629,13 +631,15 @@ func RenderInputArea(opt InputAreaOptions, s styles.Styles) string {
 	if modeText == "" {
 		modeText = "manual"
 	}
-	if opt.Permission != "" && opt.Permission != "ask" {
+	if opt.PermissionPreset != "" {
+		modeText += "/" + opt.PermissionPreset
+	} else if opt.Permission != "" && opt.Permission != "ask" {
 		modeText += "/" + opt.Permission
 	}
 	modeStyled := modeColor.Render(modeText)
 	hintStyled := ""
 	if contentWidth >= 72 {
-		hintStyled = s.Subtle.Render(" · shift+tab")
+		hintStyled = s.Subtle.Render(" · shift+tab/ctrl+p")
 	}
 	tokens := ""
 	if opt.PromptTokens > 0 || opt.CompletionTokens > 0 {

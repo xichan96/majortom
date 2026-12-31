@@ -132,6 +132,22 @@ func (rt *Runtime) storedPermissionPreset() string {
 	return data.PermissionPreset
 }
 
+// PermissionPresetOption returns one preset's catalog entry by name.
+func (rt *Runtime) PermissionPresetOption(name string) (appdto.PresetOption, bool) {
+	p, ok := rt.findPermissionPreset(name)
+	if !ok {
+		return appdto.PresetOption{}, false
+	}
+	return appdto.PresetOption{
+		Name:                 p.Name,
+		Profile:              p.Profile,
+		ApprovalMode:         p.ApprovalMode,
+		Label:                p.Label,
+		Description:          p.Description,
+		RequiresConfirmation: p.RequiresConfirmation,
+	}, true
+}
+
 // PermissionCatalog returns the selectable presets plus the current selection.
 func (rt *Runtime) PermissionCatalog() appdto.PermissionCatalog {
 	presets := rt.permissionPresets()

@@ -278,6 +278,17 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 		}
 		m.reasoning = str("reasoning")
 		m.permission = str("permission")
+		m.permissionPreset = str("permission_preset")
+		if v, ok := msg["permission_skip_confirmations"].(bool); ok {
+			m.skipPresetConfirm = v
+		}
+		if raw, ok := msg["permission_presets"]; ok {
+			var presets []agent.PresetOption
+			if b, err := json.Marshal(raw); err == nil {
+				_ = json.Unmarshal(b, &presets)
+				m.presets = presets
+			}
+		}
 		if raw, ok := msg["models"]; ok {
 			var models []agent.ModelInfo
 			if b, err := json.Marshal(raw); err == nil {
@@ -564,6 +575,12 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// （set_mode 帧），由服务端改 Policy 并回一帧 ready 同步显示。
 	if msg.String() == "shift+tab" {
 		m.cycleApprovalMode()
+		return m, nil
+	}
+	// ctrl+p 切换权限预设：和 shift+tab 一样发给服务端（set_permission_preset），
+	// 由服务端改 profile + approval mode 并回一帧 ready 同步显示。
+	if msg.String() == "ctrl+p" {
+		m.cyclePermissionPreset()
 		return m, nil
 	}
 	if m.bgPanel.open {
@@ -865,6 +882,9 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			lower := strings.ToLower(t)
 			if strings.EqualFold(t, "/theme") || strings.HasPrefix(lower, "/theme ") {
 				return m, m.handleThemeCommand(t)
+			}
+			if lower == "/permission" || strings.HasPrefix(lower, "/permission ") {
+				return m, m.handlePermissionCommand(t)
 			}
 			if lower == "/agents" || lower == "/subagents" {
 				m.agentsOpen = true

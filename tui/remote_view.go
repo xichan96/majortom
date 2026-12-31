@@ -77,6 +77,7 @@ func (m *remoteModel) View() string {
 		Role:             m.role,
 		ApprovalMode:     m.mode,
 		Permission:       m.permission,
+		PermissionPreset: m.permissionPreset,
 		Cwd:              m.cwd,
 		Branch:           m.branch,
 		PromptTokens:     m.promptTok,
