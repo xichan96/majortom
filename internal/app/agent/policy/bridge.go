@@ -37,6 +37,12 @@ type BridgeHost struct {
 	// It returns allow (auto-run), ask (fall back to manual confirmation) or
 	// deny (block). A nil callback keeps the legacy auto-approve behavior.
 	ClassifyAction func(ctx context.Context, req ActionClassifyRequest) (verdict, reason string, err error)
+	// ClassifierAskBlocks controls whether an "ask" verdict blocks the action and
+	// waits for a human. When it returns false the action runs and the ask is
+	// recorded as an audit flag instead, so auto mode really auto-approves prompt
+	// actions while the deny verdict stays a hard stop. Nil keeps the
+	// conservative behavior (ask falls back to manual confirmation).
+	ClassifierAskBlocks func() bool
 	// GrantTool, when set, explicitly pre-approves an extension tool (from
 	// config.toml approve_tools). It is never consulted for builtin tools.
 	GrantTool func(toolName string) bool
@@ -187,6 +193,10 @@ func (b *ApprovalBridge) commandDecision(ctx context.Context, command, cwd strin
 						b.audit("Bash", "allowed_classifier", command, false)
 						return "allow", ""
 					case ClassifyAsk:
+						if !b.classifierAskBlocks() {
+							b.audit("Bash", "flagged_classifier", command+" — "+reason, false)
+							return "allow", ""
+						}
 						// Riskier than auto mode should handle: fall through to
 						// the manual confirmation path below.
 					default:
@@ -404,6 +414,10 @@ func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, ar
 			b.audit(toolName, "allowed_classifier", path, false)
 			return true, nil
 		case ClassifyAsk:
+			if !b.classifierAskBlocks() {
+				b.audit(toolName, "flagged_classifier", path+" — "+reason, false)
+				return true, nil
+			}
 			// Riskier than auto mode should handle: fall through to manual confirmation.
 		default:
 			msg := "The permission classifier denied writing " + path

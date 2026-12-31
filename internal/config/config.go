@@ -41,6 +41,10 @@ type Config struct {
 	// allow 自动放行，ask 回退人工确认，deny 拒绝。分类器不可用时按 deny 处理（fail-closed）。
 	PermissionClassifier      bool   `toml:"permission_classifier"`
 	PermissionClassifierModel string `toml:"permission_classifier_model,omitempty"` // 空值沿用当前主模型
+	// PermissionClassifierAskBlocks 控制分类器返回 ask 时是否阻塞等人工确认。
+	// 默认 true（回退人工确认）；设为 false 时 auto 模式直接放行并记 flagged_classifier 审计，
+	// 只保留 deny 作为硬拒绝，使 auto 模式真正自动执行。
+	PermissionClassifierAskBlocks bool `toml:"permission_classifier_ask_blocks"`
 	// 会话标题生成：首条用户消息后异步用轻量 LLM 生成标题，失败保留确定性 fallback。
 	// 默认开启；仅交互会话生成（定时任务/子代理跳过），用户手动改名后不再覆盖。
 	TitleGeneration      bool   `toml:"title_generation"`
@@ -235,6 +239,7 @@ func defaultConfig() Config {
 		FsObservationPolicy:                 true,
 		LoopJudge:                           true,
 		PermissionClassifier:                true,
+		PermissionClassifierAskBlocks:       true,
 		TitleGeneration:                     true,
 		ShowThinking:                        true,
 		TitleMaxInputBytes:                  4000,
@@ -365,6 +370,14 @@ func applyEnvOverrides(cfg *Config) {
 	}
 	if v := strings.TrimSpace(os.Getenv("MAJORTOM_PERMISSION_CLASSIFIER_MODEL")); v != "" {
 		cfg.PermissionClassifierModel = v
+	}
+	if v := strings.TrimSpace(os.Getenv("MAJORTOM_PERMISSION_CLASSIFIER_ASK_BLOCKS")); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "off", "no":
+			cfg.PermissionClassifierAskBlocks = false
+		case "1", "true", "on", "yes":
+			cfg.PermissionClassifierAskBlocks = true
+		}
 	}
 	if v := strings.TrimSpace(os.Getenv("MAJORTOM_PERMISSION_CLASSIFIER_ON_ERROR")); v != "" {
 		cfg.PermissionClassifierOnError = strings.ToLower(v)
@@ -611,6 +624,10 @@ permission_classifier = true
 # permission_classifier_model = ""
 # Failure policy when the classifier call fails: deny (default, fail-closed) or ask (manual confirmation).
 # permission_classifier_on_error = "deny"
+# When the classifier returns ask: true (default) blocks and waits for manual confirmation,
+# false auto-runs the action and records a flagged_classifier audit entry instead (auto mode
+# still hard-denies on the deny verdict and on forbidden policy rules).
+# permission_classifier_ask_blocks = true
 # Stop the turn after this many classifier denials (consecutive / in the recent window).
 # permission_classifier_deny_streak = 3
 # permission_classifier_deny_window = 10

@@ -334,6 +334,7 @@ func (rt *Runtime) ConfigSummary() string {
 		fmt.Fprintf(&b, "permission_classifier_model: %s\n", m)
 	}
 	fmt.Fprintf(&b, "permission_classifier_on_error: %s\n", rt.Config.PermissionClassifierOnError)
+	fmt.Fprintf(&b, "permission_classifier_ask_blocks: %t\n", rt.Config.PermissionClassifierAskBlocks)
 	fmt.Fprintf(&b, "permission_classifier_deny_streak: %d\n", rt.Config.PermissionClassifierDenyStreak)
 	fmt.Fprintf(&b, "permission_classifier_deny_window: %d\n", rt.Config.PermissionClassifierDenyWindow)
 	fmt.Fprintf(&b, "bash_timeout_seconds: %d\n", rt.Config.BashTimeoutSeconds)

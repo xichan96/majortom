@@ -164,3 +164,59 @@ func TestBridgeAutoClassifierWriteVerdicts(t *testing.T) {
 		t.Fatalf("manual mode should not classify writes: classifier=%d approver=%d", calls, len(rec.calls))
 	}
 }
+
+// TestBridgeClassifierAskDoesNotBlock pins the auto mode contract: with
+// ClassifierAskBlocks=false an ask verdict auto-runs and is audited as
+// flagged_classifier, while deny and forbidden policy rules still hard-stop.
+func TestBridgeClassifierAskDoesNotBlock(t *testing.T) {
+	b, _, rec := newTestBridge(t, "auto")
+	ctx := context.Background()
+	var audit []string
+	b.Host.Audit = func(tool, decision, detail string, isErr bool) {
+		audit = append(audit, decision)
+	}
+	b.Host.ClassifierAskBlocks = func() bool { return false }
+	verdict, reason := "ask", "sudo restart of a service"
+	b.Host.ClassifyAction = func(_ context.Context, _ ActionClassifyRequest) (string, string, error) {
+		return verdict, reason, nil
+	}
+
+	// ask no longer prompts and is recorded as a flag.
+	if ok, msg := b.AuthorizeShell(ctx, "git commit -m test", "/tmp/ws"); !ok {
+		t.Fatalf("ask must auto-run when ask does not block: %s", msg)
+	}
+	if len(rec.calls) != 0 {
+		t.Fatalf("ask must not prompt when ask does not block: %+v", rec.calls)
+	}
+	if len(audit) != 1 || audit[0] != "flagged_classifier" {
+		t.Fatalf("ask should be audited as flagged_classifier, got %v", audit)
+	}
+
+	// deny still blocks with its reason.
+	verdict, reason = "deny", "pushes to production branch"
+	if ok, msg := b.AuthorizeShell(ctx, "git commit -m test", "/tmp/ws"); ok || !strings.Contains(msg, "pushes to production branch") {
+		t.Fatalf("deny must still block: ok=%v msg=%s", ok, msg)
+	}
+
+	// A forbidden policy rule stays denied regardless of the classifier.
+	verdict = "allow"
+	if ok, _ := b.AuthorizeShell(ctx, "rm -rf /", ""); ok {
+		t.Fatal("forbidden rule must stay denied in auto mode")
+	}
+
+	// Writes follow the same contract.
+	payload, _ := json.Marshal(map[string]any{"file_path": "/tmp/out.txt", "content": "hello"})
+	req := approval.BridgeRequest{ID: "w1", Kind: approval.KindApproval, SessionID: "s1", Title: "Write", Payload: payload}
+	verdict, reason = "ask", "writes outside the workspace"
+	rec.calls = nil
+	if resp, err := b.Request(ctx, req); err != nil || !resp.Approved {
+		t.Fatalf("ask write must auto-run when ask does not block: resp=%+v err=%v", resp, err)
+	}
+	if len(rec.calls) != 0 {
+		t.Fatalf("ask write must not prompt when ask does not block: %+v", rec.calls)
+	}
+	verdict = "deny"
+	if _, err := b.Request(ctx, req); err == nil {
+		t.Fatal("deny write must still fail")
+	}
+}

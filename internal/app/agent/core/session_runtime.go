@@ -206,6 +206,9 @@ func (rt *Runtime) buildBridge() *policy.ApprovalBridge {
 				}
 				return rt.classifyAction(ctx, req)
 			},
+			ClassifierAskBlocks: func() bool {
+				return rt.Config.PermissionClassifierAskBlocks
+			},
 			Audit: func(tool, decision, detail string, isErr bool) {
 				if rt.Audit == nil {
 					return
