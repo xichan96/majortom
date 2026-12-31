@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -359,11 +360,109 @@ func TestSearchSessionsTimeoutReturnsPartialResults(t *testing.T) {
 	}
 	// A deadline in the past makes the sync bail out immediately; the query must still
 	// return the indexed hit and report that it is not complete.
-	res := SearchSessionsWithOptions(root, "deadline", SearchOptions{Timeout: time.Nanosecond})
+	res := SearchSessionsWithOptions(root, "deadline", SearchOptions{Timeout: time.Nanosecond, Sync: true})
 	if len(res.Hits) != 1 {
 		t.Fatalf("hits = %#v, want the already-indexed hit", res.Hits)
 	}
 	if res.Complete {
 		t.Fatal("complete = true, want false when the sync hit the deadline")
 	}
+}
+
+// waitForSearchIndex polls until cond holds or the deadline expires. The background worker
+// reconciles asynchronously, so a test cannot assert on it right after the write.
+func waitForSearchIndex(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for the search index to catch up")
+}
+
+// TestSearchSessionsQueryDoesNotBlockOnPendingIndex covers the read path of a cold index: the
+// query answers from what is indexed and flags the result incomplete, while the background
+// worker reconciles the rest.
+func TestSearchSessionsQueryDoesNotBlockOnPendingIndex(t *testing.T) {
+	root := t.TempDir()
+	defer searchIndexStopWorker(root)
+	newSearchTestSession(t, root, "s1", []Msg{{Role: "user", Content: "cold index needle"}})
+
+	// Drop the in-memory index so the next query starts from an empty one, as a fresh process
+	// would.
+	searchIndexes.mu.Lock()
+	delete(searchIndexes.byDir, searchIndexKey(root))
+	searchIndexes.mu.Unlock()
+
+	// The query must not reconcile the index itself: it returns what it has (nothing) and
+	// reports the result as incomplete instead of scanning the session directory.
+	res := SearchSessionsWithOptions(root, "needle", SearchOptions{})
+	if res.Complete {
+		t.Fatal("complete = true, want false while the index is still catching up")
+	}
+
+	// The background worker picks the session up without another query.
+	waitForSearchIndex(t, func() bool {
+		return len(SearchSessionsWithOptions(root, "needle", SearchOptions{}).Hits) == 1
+	})
+	if res := SearchSessionsWithOptions(root, "needle", SearchOptions{}); !res.Complete {
+		t.Fatal("complete = false, want true once the worker has reconciled the index")
+	}
+}
+
+// TestSearchSessionsWorkerIndexesExternalWrite covers the change the write path cannot see: a
+// session file written by another process must reach the index without a query in between.
+func TestSearchSessionsWorkerIndexesExternalWrite(t *testing.T) {
+	root := t.TempDir()
+	defer searchIndexStopWorker(root)
+	newSearchTestSession(t, root, "s1", []Msg{{Role: "user", Content: "first body"}})
+	// Warm the index so the file is indexed at its current revision.
+	if hits := SearchSessions(root, "first", nil, 0).Hits; len(hits) != 1 {
+		t.Fatalf("hits = %#v, want s1", hits)
+	}
+
+	// Rewrite the session file behind the cache's back, the way a second process would.
+	data := SessionData{ID: "s1", Messages: []Msg{{Role: "user", Content: "external write needle"}}}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	path, err := sessionFilePath(root, "s1")
+	if err != nil {
+		t.Fatalf("sessionFilePath: %v", err)
+	}
+	if err := writeFileForTest(path, string(raw)); err != nil {
+		t.Fatalf("rewrite session: %v", err)
+	}
+	searchIndexNotify(root)
+
+	waitForSearchIndex(t, func() bool {
+		return len(SearchSessionsWithOptions(root, "needle", SearchOptions{}).Hits) == 1
+	})
+}
+
+// TestSearchSessionsWorkerDropsDeletedFile covers the other half of the reconciliation: a
+// session file removed on disk must leave the index without a query in between.
+func TestSearchSessionsWorkerDropsDeletedFile(t *testing.T) {
+	root := t.TempDir()
+	defer searchIndexStopWorker(root)
+	newSearchTestSession(t, root, "s1", []Msg{{Role: "user", Content: "vanishing needle"}})
+	if hits := SearchSessions(root, "vanishing", nil, 0).Hits; len(hits) != 1 {
+		t.Fatalf("hits = %#v, want s1", hits)
+	}
+	path, err := sessionFilePath(root, "s1")
+	if err != nil {
+		t.Fatalf("sessionFilePath: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove session file: %v", err)
+	}
+	searchIndexNotify(root)
+
+	waitForSearchIndex(t, func() bool {
+		return len(SearchSessionsWithOptions(root, "vanishing", SearchOptions{}).Hits) == 0
+	})
 }

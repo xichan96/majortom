@@ -91,10 +91,7 @@ var searchIndexes = struct {
 
 // searchIndexFor returns the process-wide search index for one data directory.
 func searchIndexFor(root string) *searchIndex {
-	key := root
-	if abs, err := filepath.Abs(root); err == nil {
-		key = abs
-	}
+	key := searchIndexKey(root)
 	searchIndexes.mu.Lock()
 	defer searchIndexes.mu.Unlock()
 	idx := searchIndexes.byDir[key]
@@ -108,6 +105,14 @@ func searchIndexFor(root string) *searchIndex {
 		searchIndexes.byDir[key] = idx
 	}
 	return idx
+}
+
+// searchIndexKey canonicalises a data directory into the map key of the index registry.
+func searchIndexKey(root string) string {
+	if abs, err := filepath.Abs(root); err == nil {
+		return abs
+	}
+	return root
 }
 
 func searchIndexPath(root string) string {
@@ -311,16 +316,18 @@ func removeID(list []string, id string) []string {
 // check in searchIndexSync picks the change up on the next query.
 //
 // Callers must invoke this after releasing the session cache entry lock: the index lock and
-// the cache entry lock are never held at the same time.
+// the cache entry lock are never held at the same time. The background worker is woken up so
+// the change also reaches the on-disk index without a query in between.
 func searchIndexMarkDirty(root string, data SessionData) {
 	if strings.TrimSpace(root) == "" || strings.TrimSpace(data.ID) == "" {
 		return
 	}
 	idx := searchIndexFor(root)
 	idx.mu.Lock()
-	defer idx.mu.Unlock()
 	idx.loadLocked()
 	idx.putDocLocked(searchDocFromSession(data, -1, -1))
+	idx.mu.Unlock()
+	searchIndexNotify(root)
 }
 
 // searchIndexTouch marks a session as needing a re-read on the next query without holding
@@ -331,7 +338,6 @@ func searchIndexTouch(root, id string) {
 	}
 	idx := searchIndexFor(root)
 	idx.mu.Lock()
-	defer idx.mu.Unlock()
 	idx.loadLocked()
 	if doc, ok := idx.docs[id]; ok {
 		doc.Size = -1
@@ -339,6 +345,8 @@ func searchIndexTouch(root, id string) {
 		idx.docs[id] = doc
 		idx.dirty = true
 	}
+	idx.mu.Unlock()
+	searchIndexNotify(root)
 }
 
 // searchIndexForget drops a deleted session from the index.
@@ -348,10 +356,11 @@ func searchIndexForget(root, id string) {
 	}
 	idx := searchIndexFor(root)
 	idx.mu.Lock()
-	defer idx.mu.Unlock()
 	idx.loadLocked()
 	idx.forgetDocLocked(id)
 	idx.saveLocked()
+	idx.mu.Unlock()
+	searchIndexNotify(root)
 }
 
 // searchIndexSync brings the index up to date with the session files on disk: sessions whose
@@ -360,7 +369,7 @@ func searchIndexForget(root, id string) {
 //
 // timeout bounds the wait: when it expires the sync stops where it is and returns false, so the
 // caller reports partial results with Complete=false. The index stays usable and the next query
-// resumes the reconciliation.
+// resumes the reconciliation. A zero timeout waits for the sync to finish.
 func searchIndexSync(idx *searchIndex, timeout time.Duration) bool {
 	dir := SessionsDir(idx.root)
 	if dir == "" {
@@ -435,13 +444,21 @@ type SearchOptions struct {
 	// files. When it expires the query returns the already-indexed part with Complete=false
 	// (0 = wait for the sync to finish).
 	Timeout time.Duration
+	// Sync makes the query reconcile the index with the session files itself instead of
+	// relying on the background worker. Queries never block on a cold index: when the index
+	// has pending work and Sync is false the query runs against what is already indexed and
+	// reports Complete=false, while the background worker catches up.
+	Sync bool
 }
 
 // SearchSessions runs a full-text query over the persisted sessions of one data directory.
 // Every whitespace-separated term must match in at least one of the requested fields. When
 // fields is empty the default field set is used. limit caps the number of hits (0 = default).
+//
+// The query reconciles the index with the session files before answering, so it is the form to
+// use when the caller wants a complete result and can wait for it.
 func SearchSessions(root, query string, fields []string, limit int) appdto.SearchResult {
-	return SearchSessionsWithOptions(root, query, SearchOptions{Fields: fields, Limit: limit})
+	return SearchSessionsWithOptions(root, query, SearchOptions{Fields: fields, Limit: limit, Sync: true})
 }
 
 // SearchSessionsWithOptions runs a full-text query with the given scope.
@@ -457,13 +474,22 @@ func SearchSessionsWithOptions(root, query string, opts SearchOptions) appdto.Se
 	idx := searchIndexFor(root)
 	idx.mu.Lock()
 	idx.loadLocked()
-	if !searchIndexSync(idx, opts.Timeout) {
+	if opts.Sync {
+		if !searchIndexSync(idx, opts.Timeout) {
+			result.Complete = false
+		}
+	} else if idx.hasPendingLocked() {
+		// The background worker has not caught up yet: answer from the index as it stands
+		// and ask the worker to reconcile instead of blocking the query.
 		result.Complete = false
 	}
 	result.Complete = result.Complete && idx.complete
 	hits := idx.queryLocked(terms, result.Fields, opts.Workspace)
 	idx.saveLocked()
 	idx.mu.Unlock()
+	if !opts.Sync {
+		searchIndexNotify(root)
+	}
 
 	sortSearchHits(hits)
 	result.Total = len(hits)
