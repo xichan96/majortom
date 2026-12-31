@@ -277,6 +277,15 @@ The server owns the agent runtime, sessions, roles/skills, approval policy, memo
 web UI and the TUI are WebSocket clients. Once a session is open in the web UI, a TUI attached to the
 same `--session` sees the same context and streamed output.
 
+The web console's **Settings** modal edits the same `config.toml` keys: the permission section shows the
+effective `permission_presets` table (built-in `readonly/ask/auto/full` plus your overrides — a row with a
+built-in name overrides it, a new name is appended), the `default_permission_preset` a new session starts
+with, and `permission_skip_confirmations` for skipping the confirmation a preset marked
+`requires_confirmation` (the built-in `full`) would otherwise ask for. Switching to such a preset in the
+composer chip asks for confirmation inline before the change is sent. The sidebar's session menu has a
+**Refresh title** action that calls `POST /api/sessions/{id}/title/refresh`; a user-pinned title is left
+alone.
+
 HTTP routes:
 
 | Method | Path | Purpose |

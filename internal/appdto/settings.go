@@ -6,32 +6,38 @@ import "github.com/xichan96/majortom/internal/config"
 // (the settings object of GET /api/settings). The API key itself never appears here:
 // only whether one is configured plus a masked hint.
 type SettingsPayload struct {
-	Provider             string                   `json:"provider"`
-	BaseURL              string                   `json:"base_url"`
-	APIKeySet            bool                     `json:"api_key_set"`
-	APIKeyMask           string                   `json:"api_key_mask"`
-	APIKeyEnvFallback    bool                     `json:"api_key_env_fallback"`
-	Model                string                   `json:"model"`
-	ReasoningEffort      string                   `json:"reasoning_effort"`
-	ContextWindow        int                      `json:"context_window"`
-	MaxTokens            int                      `json:"max_tokens"`
-	ReserveTokens        int                      `json:"reserve_tokens"`
-	MaxSteps             int                      `json:"max_steps"`
-	MemoryWindow         int                      `json:"memory_window"`
-	CompressThreshold    int                      `json:"compress_threshold"`
-	AutoCompact          bool                     `json:"auto_compact"`
-	CompactRatio         float64                  `json:"compact_ratio"`
-	Models               []config.ModelConfig     `json:"models"`
-	ModelAliases         map[string]string        `json:"model_aliases"`
-	ApprovalMode         string                   `json:"approval_mode"`
-	PermissionProfile    string                   `json:"permission_profile"`
-	RolePermissions      map[string]string        `json:"role_permissions"`
-	WorkspacePermissions map[string]string        `json:"workspace_permissions"`
-	MCPServers           []config.MCPServerConfig `json:"mcp_servers"`
-	Hooks                []config.HookConfig      `json:"hooks"`
-	AuditEnabled         bool                     `json:"audit_enabled"`
-	TelemetryEnabled     bool                     `json:"telemetry_enabled"`
-	Language             string                   `json:"language"`
+	Provider             string               `json:"provider"`
+	BaseURL              string               `json:"base_url"`
+	APIKeySet            bool                 `json:"api_key_set"`
+	APIKeyMask           string               `json:"api_key_mask"`
+	APIKeyEnvFallback    bool                 `json:"api_key_env_fallback"`
+	Model                string               `json:"model"`
+	ReasoningEffort      string               `json:"reasoning_effort"`
+	ContextWindow        int                  `json:"context_window"`
+	MaxTokens            int                  `json:"max_tokens"`
+	ReserveTokens        int                  `json:"reserve_tokens"`
+	MaxSteps             int                  `json:"max_steps"`
+	MemoryWindow         int                  `json:"memory_window"`
+	CompressThreshold    int                  `json:"compress_threshold"`
+	AutoCompact          bool                 `json:"auto_compact"`
+	CompactRatio         float64              `json:"compact_ratio"`
+	Models               []config.ModelConfig `json:"models"`
+	ModelAliases         map[string]string    `json:"model_aliases"`
+	ApprovalMode         string               `json:"approval_mode"`
+	PermissionProfile    string               `json:"permission_profile"`
+	RolePermissions      map[string]string    `json:"role_permissions"`
+	WorkspacePermissions map[string]string    `json:"workspace_permissions"`
+	// PermissionPresets is the effective preset table (built-in plus config overrides),
+	// shown in the settings modal; DefaultPermissionPreset is the preset a new session
+	// starts with, and PermissionSkipConfirmations skips the full-preset confirmation.
+	PermissionPresets           []config.PermissionPreset `json:"permission_presets"`
+	DefaultPermissionPreset     string                    `json:"default_permission_preset"`
+	PermissionSkipConfirmations bool                      `json:"permission_skip_confirmations"`
+	MCPServers                  []config.MCPServerConfig  `json:"mcp_servers"`
+	Hooks                       []config.HookConfig       `json:"hooks"`
+	AuditEnabled                bool                      `json:"audit_enabled"`
+	TelemetryEnabled            bool                      `json:"telemetry_enabled"`
+	Language                    string                    `json:"language"`
 }
 
 // SettingsSnapshot is the GET /api/settings response: the effective config plus the
@@ -85,31 +91,40 @@ type RulesInfo struct {
 // SettingsUpdate is the PUT /api/settings body. Every field is optional: an omitted or
 // null field keeps the value currently stored in config.toml.
 type SettingsUpdate struct {
-	Provider             *string                   `json:"provider"`
-	BaseURL              *string                   `json:"base_url"`
-	APIKey               *string                   `json:"api_key"` // non-empty replaces the stored key
-	ClearAPIKey          bool                      `json:"clear_api_key"`
-	Model                *string                   `json:"model"`
-	ReasoningEffort      *string                   `json:"reasoning_effort"`
-	ContextWindow        *int                      `json:"context_window"`
-	MaxTokens            *int                      `json:"max_tokens"`
-	ReserveTokens        *int                      `json:"reserve_tokens"`
-	MaxSteps             *int                      `json:"max_steps"`
-	MemoryWindow         *int                      `json:"memory_window"`
-	CompressThreshold    *int                      `json:"compress_threshold"`
-	AutoCompact          *bool                     `json:"auto_compact"`
-	CompactRatio         *float64                  `json:"compact_ratio"`
-	Models               *[]config.ModelConfig     `json:"models"`
-	ModelAliases         *map[string]string        `json:"model_aliases"`
-	ApprovalMode         *string                   `json:"approval_mode"`
-	PermissionProfile    *string                   `json:"permission_profile"`
-	RolePermissions      *map[string]string        `json:"role_permissions"`
-	WorkspacePermissions *map[string]string        `json:"workspace_permissions"`
-	MCPServers           *[]config.MCPServerConfig `json:"mcp_servers"`
-	Hooks                *[]config.HookConfig      `json:"hooks"`
-	AuditEnabled         *bool                     `json:"audit_enabled"`
-	TelemetryEnabled     *bool                     `json:"telemetry_enabled"`
-	Language             *string                   `json:"language"`
+	Provider          *string               `json:"provider"`
+	BaseURL           *string               `json:"base_url"`
+	APIKey            *string               `json:"api_key"` // non-empty replaces the stored key
+	ClearAPIKey       bool                  `json:"clear_api_key"`
+	Model             *string               `json:"model"`
+	ReasoningEffort   *string               `json:"reasoning_effort"`
+	ContextWindow     *int                  `json:"context_window"`
+	MaxTokens         *int                  `json:"max_tokens"`
+	ReserveTokens     *int                  `json:"reserve_tokens"`
+	MaxSteps          *int                  `json:"max_steps"`
+	MemoryWindow      *int                  `json:"memory_window"`
+	CompressThreshold *int                  `json:"compress_threshold"`
+	AutoCompact       *bool                 `json:"auto_compact"`
+	CompactRatio      *float64              `json:"compact_ratio"`
+	Models            *[]config.ModelConfig `json:"models"`
+	ModelAliases      *map[string]string    `json:"model_aliases"`
+	ApprovalMode      *string               `json:"approval_mode"`
+	PermissionProfile *string               `json:"permission_profile"`
+	// PermissionSkipConfirmations skips the confirmation a preset marked
+	// requires_confirmation (the built-in full preset) would otherwise demand.
+	PermissionSkipConfirmations *bool              `json:"permission_skip_confirmations"`
+	RolePermissions             *map[string]string `json:"role_permissions"`
+	WorkspacePermissions        *map[string]string `json:"workspace_permissions"`
+	// PermissionPresets replaces the named preset table (built-in names override the
+	// built-in entry, other names are appended); empty clears the overrides.
+	PermissionPresets *[]config.PermissionPreset `json:"permission_presets"`
+	// DefaultPermissionPreset is the preset a session starts with; empty follows the
+	// permission_profile + approval_mode pair.
+	DefaultPermissionPreset *string                   `json:"default_permission_preset"`
+	MCPServers              *[]config.MCPServerConfig `json:"mcp_servers"`
+	Hooks                   *[]config.HookConfig      `json:"hooks"`
+	AuditEnabled            *bool                     `json:"audit_enabled"`
+	TelemetryEnabled        *bool                     `json:"telemetry_enabled"`
+	Language                *string                   `json:"language"`
 	// TrustProject toggles trust for the current project (same effect as /trust on|off).
 	TrustProject *bool `json:"trust_project"`
 	// RulesText replaces the global rules file (~/.majortom/AGENTS.md) when set.

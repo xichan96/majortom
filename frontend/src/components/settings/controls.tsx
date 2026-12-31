@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { t } from '../../i18n'
-import type { ModelConfig } from '../../types'
+import type { ModelConfig, PermissionPreset } from '../../types'
 
 // ---------- 小控件 ----------
 
@@ -91,6 +91,70 @@ export function ModelsTable({ models, onChange }: { models: ModelConfig[]; onCha
       </table>
       <div className="row" style={{ marginTop: 8 }}>
         <button type="button" className="btn btn-sm" onClick={() => onChange([...models, blankModel()])}><Plus /> {t('添加模型')}</button>
+      </div>
+    </div>
+  )
+}
+
+// ---------- 权限预设表 ----------
+
+const PRESET_PROFILES = ['readonly', 'ask', 'auto', 'full']
+const PRESET_MODES = ['', 'manual', 'auto']
+
+const blankPreset = (): PermissionPreset => ({ name: '', profile: 'ask', approval_mode: 'manual' })
+
+/**
+ * PermissionPresetsTable 编辑具名权限预设（docs/designs/harness-borrowing.md §3.4）。
+ * 列表是「生效预设表」（内置 + 配置覆盖），所以同名行就是覆盖内置预设，新行是追加。
+ * 内置预设不可删除：删掉行只会清掉覆盖，内置值会回来。
+ */
+export function PermissionPresetsTable({ presets, onChange }: {
+  presets: PermissionPreset[]; onChange: (next: PermissionPreset[]) => void
+}) {
+  const update = (i: number, patch: Partial<PermissionPreset>) =>
+    onChange(presets.map((p, idx) => (idx === i ? { ...p, ...patch } : p)))
+  return (
+    <div className="tbl-wrap">
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>{t('名称')}</th><th>{t('权限画像')}</th><th>approval_mode</th><th>{t('显示名')}</th>
+            <th>{t('说明')}</th><th>{t('需确认')}</th><th className="ta-r" />
+          </tr>
+        </thead>
+        <tbody>
+          {presets.length === 0 && (
+            <tr><td colSpan={7} className="tbl-empty">{t('（还没有权限预设）')}</td></tr>
+          )}
+          {presets.map((p, i) => (
+            <tr key={i}>
+              <td><input className="input mono" value={p.name} placeholder="review" onChange={(e) => update(i, { name: e.target.value })} /></td>
+              <td>
+                <select className="input" value={p.profile} onChange={(e) => update(i, { profile: e.target.value })}>
+                  {PRESET_PROFILES.map((v) => <option key={v} value={v}>{v}</option>)}
+                </select>
+              </td>
+              <td>
+                <select className="input" value={p.approval_mode || ''} onChange={(e) => update(i, { approval_mode: e.target.value })}>
+                  {PRESET_MODES.map((v) => <option key={v} value={v}>{v || t('跟随')}</option>)}
+                </select>
+              </td>
+              <td><input className="input" value={p.label || ''} onChange={(e) => update(i, { label: e.target.value })} /></td>
+              <td><input className="input" value={p.description || ''} onChange={(e) => update(i, { description: e.target.value })} /></td>
+              <td>
+                <input type="checkbox" checked={Boolean(p.requires_confirmation)} onChange={(e) => update(i, { requires_confirmation: e.target.checked })} />
+              </td>
+              <td className="ta-r">
+                <button type="button" className="btn btn-xs" onClick={() => onChange(presets.filter((_, idx) => idx !== i))}>{t('删除')}</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="row" style={{ marginTop: 8 }}>
+        <button type="button" className="btn btn-sm" onClick={() => onChange([...presets, blankPreset()])}>
+          <Plus /> {t('添加预设')}
+        </button>
       </div>
     </div>
   )

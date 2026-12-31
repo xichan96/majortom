@@ -227,7 +227,73 @@ func (m *settingsMerger) applyApproval(up appdto.SettingsUpdate) error {
 			m.mark("permission_profile")
 		}
 	}
+	if up.PermissionSkipConfirmations != nil && m.cfg.PermissionSkipConfirmations != *up.PermissionSkipConfirmations {
+		m.cfg.PermissionSkipConfirmations = *up.PermissionSkipConfirmations
+		m.mark("permission_skip_confirmations")
+	}
+	if up.PermissionPresets != nil {
+		presets, err := normalizePresetRows(*up.PermissionPresets)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(m.cfg.PermissionPresets, presets) {
+			m.cfg.PermissionPresets = presets
+			m.mark("permission_presets")
+		}
+	}
+	if up.DefaultPermissionPreset != nil {
+		name := strings.ToLower(strings.TrimSpace(*up.DefaultPermissionPreset))
+		if name != "" && !knownPresetName(m.cfg, name) {
+			return fmt.Errorf("unknown default_permission_preset %q", *up.DefaultPermissionPreset)
+		}
+		if m.cfg.DefaultPermissionPreset != name {
+			m.cfg.DefaultPermissionPreset = name
+			m.mark("default_permission_preset")
+		}
+	}
 	return nil
+}
+
+// normalizePresetRows trims and validates the preset editor rows; a row with no name and no
+// profile is an empty editor row and is dropped.
+func normalizePresetRows(in []config.PermissionPreset) ([]config.PermissionPreset, error) {
+	out := make([]config.PermissionPreset, 0, len(in))
+	seen := map[string]bool{}
+	for i, p := range in {
+		p.Name = strings.ToLower(strings.TrimSpace(p.Name))
+		p.Profile = normalizePermissionProfile(p.Profile)
+		p.ApprovalMode = strings.ToLower(strings.TrimSpace(p.ApprovalMode))
+		p.Label = strings.TrimSpace(p.Label)
+		p.Description = strings.TrimSpace(p.Description)
+		if p.Name == "" && p.Profile == "" {
+			continue // empty row from the editor: drop it
+		}
+		if p.Name == "" {
+			return nil, fmt.Errorf("permission preset row %d is missing a name", i+1)
+		}
+		if p.Profile == "" {
+			return nil, fmt.Errorf("permission preset %q needs a profile (readonly / ask / auto / full)", p.Name)
+		}
+		if p.ApprovalMode != "" && p.ApprovalMode != "manual" && p.ApprovalMode != "auto" {
+			return nil, fmt.Errorf("permission preset %q has an unsupported approval_mode %q (manual / auto)", p.Name, p.ApprovalMode)
+		}
+		if seen[p.Name] {
+			return nil, fmt.Errorf("duplicate permission preset name %q", p.Name)
+		}
+		seen[p.Name] = true
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// knownPresetName reports whether the name resolves to a built-in or configured preset.
+func knownPresetName(cfg *config.Config, name string) bool {
+	for _, p := range cfg.EffectivePermissionPresets() {
+		if p.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // permMapSetting normalizes a role/workspace permission map (profile names) and stores it when changed.

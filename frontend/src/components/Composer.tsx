@@ -227,10 +227,20 @@ export function PermissionPresetSwitch({ current, presets, onPick }: {
   onPick: (preset: string, confirm?: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
+  // 需确认的预设（full）不直接切：先在 chip 内弹一层确认，确认后才带 confirm:true 下去。
+  const [pending, setPending] = useState<PermissionPreset | null>(null)
   const list = presets || []
   if (!list.length) return null
   const active = (current || 'custom').toLowerCase()
   const activePreset = list.find((p) => p.name === active)
+  const pick = (p: PermissionPreset) => {
+    if (p.requires_confirmation) {
+      setPending(p)
+      return
+    }
+    setOpen(false)
+    onPick(p.name)
+  }
   return (
     <div className="preset-switch">
       <button
@@ -239,12 +249,32 @@ export function PermissionPresetSwitch({ current, presets, onPick }: {
         title={t('权限预设：一次切换权限画像与审批模式')}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => { setPending(null); setOpen((v) => !v) }}
       >
         <span className="dot" aria-hidden="true" />
         <span>{activePreset?.label || activePreset?.name || active}</span>
       </button>
-      {open && (
+      {open && pending && (
+        <div className="popover preset-pop" role="alertdialog" aria-label={t('确认切换到 {name}', { name: pending.label || pending.name })}>
+          <div className="pop-confirm">
+            <b>{t('确认切换到 {name}？', { name: pending.label || pending.name })}</b>
+            <span className="pop-hint">
+              {pending.description || t('该预设会放行所有工具调用，请确认当前工作区可以承受。')}
+            </span>
+            <div className="row" style={{ marginTop: 8 }}>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPending(null)}>{t('取消')}</button>
+              <button
+                type="button"
+                className="btn btn-sm btn-solid"
+                onClick={() => { const p = pending; setPending(null); setOpen(false); onPick(p.name, true) }}
+              >
+                {t('确认切换')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {open && !pending && (
         <div className="popover preset-pop" role="menu">
           {list.map((p) => (
             <button
@@ -252,7 +282,7 @@ export function PermissionPresetSwitch({ current, presets, onPick }: {
               key={p.name}
               role="menuitem"
               className="pop-item"
-              onClick={() => { setOpen(false); onPick(p.name, p.requires_confirmation) }}
+              onClick={() => pick(p)}
             >
               <span className="pop-key">{p.name === active ? <Check /> : null}</span>
               <span className="pop-label">{p.label || p.name}</span>

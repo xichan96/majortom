@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -163,6 +164,68 @@ func TestSaveSettingsRejectsInvalidValues(t *testing.T) {
 	if _, err := os.Stat(rt.configFilePath()); err == nil {
 		raw, _ := os.ReadFile(rt.configFilePath())
 		t.Fatalf("rejected save wrote the config file: %q", raw)
+	}
+}
+
+func TestSaveSettingsPermissionPresetsRoundTrip(t *testing.T) {
+	rt := newTestRuntime(t, "")
+	presets := []config.PermissionPreset{
+		{Name: " Review ", Profile: "readonly", ApprovalMode: "manual", Label: "Review", Description: "只读巡检"},
+		{Name: "", Profile: ""}, // empty editor row is dropped
+	}
+	res, err := rt.SaveSettings(appdto.SettingsUpdate{
+		PermissionPresets:           &presets,
+		DefaultPermissionPreset:     strp("review"),
+		PermissionSkipConfirmations: boolp(true),
+	})
+	if err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	for _, key := range []string{"permission_presets", "default_permission_preset", "permission_skip_confirmations"} {
+		if !slices.Contains(res.Applied, key) {
+			t.Fatalf("%s not reported as applied: %v", key, res.Applied)
+		}
+	}
+	fileCfg, err := config.LoadFileConfig(res.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fileCfg.PermissionPresets) != 1 || fileCfg.PermissionPresets[0].Name != "review" {
+		t.Fatalf("file config presets = %+v", fileCfg.PermissionPresets)
+	}
+	if fileCfg.DefaultPermissionPreset != "review" || !fileCfg.PermissionSkipConfirmations {
+		t.Fatalf("file config defaults not saved: %+v", fileCfg)
+	}
+	snap := rt.SettingsSnapshot()
+	if snap.Settings.DefaultPermissionPreset != "review" || !snap.Settings.PermissionSkipConfirmations {
+		t.Fatalf("snapshot lost preset defaults: %+v", snap.Settings)
+	}
+	// The effective table keeps the four built-ins and appends the custom preset.
+	names := make([]string, 0, len(snap.Settings.PermissionPresets))
+	for _, p := range snap.Settings.PermissionPresets {
+		names = append(names, p.Name)
+	}
+	if !slices.Equal(names, []string{"readonly", "ask", "auto", "full", "review"}) {
+		t.Fatalf("effective presets = %v", names)
+	}
+}
+
+func TestSaveSettingsRejectsInvalidPresets(t *testing.T) {
+	rt := newTestRuntime(t, "")
+	cases := []struct {
+		name string
+		up   appdto.SettingsUpdate
+	}{
+		{"missing name", appdto.SettingsUpdate{PermissionPresets: &[]config.PermissionPreset{{Profile: "ask"}}}},
+		{"bad profile", appdto.SettingsUpdate{PermissionPresets: &[]config.PermissionPreset{{Name: "x", Profile: "admin"}}}},
+		{"bad approval mode", appdto.SettingsUpdate{PermissionPresets: &[]config.PermissionPreset{{Name: "x", Profile: "ask", ApprovalMode: "yolo"}}}},
+		{"duplicate name", appdto.SettingsUpdate{PermissionPresets: &[]config.PermissionPreset{{Name: "x", Profile: "ask"}, {Name: "X", Profile: "auto"}}}},
+		{"unknown default preset", appdto.SettingsUpdate{DefaultPermissionPreset: strp("nope")}},
+	}
+	for _, tc := range cases {
+		if _, err := rt.SaveSettings(tc.up); err == nil {
+			t.Fatalf("%s: SaveSettings should fail", tc.name)
+		}
 	}
 }
 

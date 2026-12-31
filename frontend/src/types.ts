@@ -91,7 +91,9 @@ export interface SettingsPayload {
   memory_window: number; compress_threshold: number; auto_compact: boolean; compact_ratio: number
   models: ModelConfig[]; model_aliases: Record<string, string>
   approval_mode: string; permission_profile: string
+  /** 生效的预设表（内置 + 配置覆盖），设置面板里展示与编辑。 */
   permission_presets?: PermissionPreset[]; default_permission_preset?: string
+  permission_skip_confirmations?: boolean
   role_permissions: Record<string, string>; workspace_permissions: Record<string, string>
   mcp_servers: MCPServerConfig[]; hooks: HookConfig[]
   audit_enabled: boolean; telemetry_enabled: boolean

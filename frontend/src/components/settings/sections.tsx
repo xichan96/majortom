@@ -8,7 +8,7 @@ import type {
   HookConfig, MCPServerConfig, ModelConfig, RoleDraft, RoleEntry, SettingsPayload, SettingsSnapshot,
   SkillInstallTarget,
 } from '../../types'
-import { Field, KvTable, ModelsTable, Seg, Switch } from './controls'
+import { Field, KvTable, ModelsTable, PermissionPresetsTable, Seg, Switch } from './controls'
 
 export interface SectionCtx {
   draft: SettingsPayload
@@ -728,6 +728,37 @@ export function PermSection({ ctx }: { ctx: SectionCtx }) {
       </div>
 
       <div className="panel">
+        <div className="panel-title">{t('具名权限预设（permission_presets）')}</div>
+        <p className="set-sub">{t('预设把权限画像与审批模式捆绑成一个可切换的名字；内置 readonly / ask / auto / full，同名行覆盖内置预设，新行追加。')}</p>
+        <PermissionPresetsTable
+          presets={draft.permission_presets || []}
+          onChange={(next) => set('permission_presets', next)}
+        />
+        <div className="row wrap" style={{ marginTop: 12 }}>
+          <Field label={t('默认预设 default_permission_preset')} hint={t('新会话未指定预设时使用它；留空则跟随上面的权限画像 + 审批模式。')}>
+            <select
+              className="input"
+              value={draft.default_permission_preset || ''}
+              onChange={(e) => set('default_permission_preset', e.target.value)}
+            >
+              <option value="">{t('跟随权限画像')}</option>
+              {(draft.permission_presets || []).map((p) => (
+                <option key={p.name} value={p.name}>{p.label || p.name}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div className="switch-row">
+          <div className="txt"><b>{t('跳过预设确认 permission_skip_confirmations')}</b><span>{t('开启后切到需确认的预设（如 full）不再弹确认。')}</span></div>
+          <Switch
+            on={Boolean(draft.permission_skip_confirmations)}
+            onChange={(v) => set('permission_skip_confirmations', v)}
+            label={t('跳过预设确认')}
+          />
+        </div>
+      </div>
+
+      <div className="panel">
         <div className="panel-title">{t('按角色覆盖（role_permissions）')}</div>
         <KvTable
           rows={draft.role_permissions} onChange={(next) => set('role_permissions', next)}
@@ -1006,6 +1037,8 @@ export function tomlPreview(s: SettingsPayload): string {
   lines.push(`max_steps = ${s.max_steps}`)
   lines.push(`approval_mode = ${q(s.approval_mode)}`)
   if (s.permission_profile) lines.push(`permission_profile = ${q(s.permission_profile)}`)
+  if (s.default_permission_preset) lines.push(`default_permission_preset = ${q(s.default_permission_preset)}`)
+  if (s.permission_skip_confirmations) lines.push('permission_skip_confirmations = true')
   lines.push(`auto_compact = ${s.auto_compact}`)
   lines.push(`compact_ratio = ${s.compact_ratio}`)
   lines.push(`memory_window = ${s.memory_window}`)
@@ -1030,6 +1063,14 @@ export function tomlPreview(s: SettingsPayload): string {
   if (wsPerms.length) {
     lines.push('', '[workspace_permissions]')
     for (const [k, v] of wsPerms) lines.push(`${q(k)} = ${q(v)}`)
+  }
+  for (const p of s.permission_presets || []) {
+    if (!p.name) continue
+    lines.push('', '[[permission_presets]]', `name = ${q(p.name)}`, `profile = ${q(p.profile)}`)
+    if (p.approval_mode) lines.push(`approval_mode = ${q(p.approval_mode)}`)
+    if (p.label) lines.push(`label = ${q(p.label)}`)
+    if (p.description) lines.push(`description = ${q(p.description)}`)
+    if (p.requires_confirmation) lines.push('requires_confirmation = true')
   }
   if (s.models.length) {
     for (const m of s.models) {

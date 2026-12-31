@@ -109,6 +109,14 @@ export async function renameSession(id: string, title: string): Promise<string> 
   return j?.title || ''
 }
 
+/** 重新生成会话标题（`POST /api/sessions/:id/title/refresh`）；force 时覆盖用户 pin。 */
+export async function refreshSessionTitle(id: string, force = false): Promise<string> {
+  const q = force ? '?force=1' : ''
+  const r = await fetch('/api/sessions/' + encodeURIComponent(id) + '/title/refresh' + q, { method: 'POST' })
+  const j = await jsonOrThrow<{ title?: string }>(r, t('刷新会话标题失败'))
+  return j?.title || ''
+}
+
 async function jsonOrThrow<T>(r: Response, fallback: string): Promise<T> {
   const raw = await r.text()
   let parsed: unknown = null

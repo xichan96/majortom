@@ -228,7 +228,8 @@ mjt 当前的三个确定性缺口：
 - **WS**：`set_permission_preset`（`{preset, confirm}`）切预设并回 `ready`；`ready` 增加 `permission_preset` / `permission_presets` / `permission_skip_confirmations`。
 - **TUI/CLI**：`/permission` 无参输出预设表与当前预设，`/permission <preset>` 切预设，未知名字报错；`/mode` 与 shift+tab 走会话级 `SetApprovalMode`。
 - **前端**：`Composer` 新增 `PermissionPresetSwitch` chip（列预设、显示 `profile · approval_mode`、`full` 带「需确认」），`App.tsx` 发 `set_permission_preset`；`frontend/dist` 已重建。
-- **未做**：预设的编辑 UI（设置面板仍只编辑 `permission_profile` / `approval_mode` 两个 knob，`permission_presets` 只能写 config.toml）；`full` 的确认目前是「标记 + 服务端 409」，前端未弹二次确认框（`full` 需 `confirm:true` 才生效，直接点会收到错误提示）。
+- **预设编辑 UI + full 二次确认（P2 已落地）**：`appdto.SettingsPayload` 增加 `permission_presets`（生效预设表：内置 + 配置覆盖）/ `default_permission_preset` / `permission_skip_confirmations`，`SettingsUpdate` 增加同名可写字段；`core/settings_update.go` 新增 `normalizePresetRows`（空行丢弃、缺 name / 无效 profile / 无效 approval_mode / 重名报错）与 `knownPresetName`（默认预设必须存在），改动记入 `Applied`。前端 `controls.tsx` 新增 `PermissionPresetsTable`（名称 / 权限画像 / approval_mode / 显示名 / 说明 / 需确认 / 删除 + 添加预设），接在设置面板「权限与审批」分区，并带默认预设下拉与「跳过预设确认」开关；`tomlPreview` 输出 `[[permission_presets]]` 块。`Composer` 的 `PermissionPresetSwitch` 选中 `requires_confirmation` 的预设时先在 chip 内弹一层确认（`role="alertdialog"`），确认才带 `confirm:true` 下发，不再依赖服务端 409 报错。
+- **未做**：无（预设编辑与 `full` 确认均已落地）。
 
 **目标**：保留现有 `readonly/ask/auto/full` 语义，提供具名预设（把 `permission_profile` 与 `approval_mode` 捆绑）、默认预设、`custom` 派生、每会话持久选择和 UI catalog；不引入 OS 沙箱。
 
@@ -253,7 +254,7 @@ mjt 当前的三个确定性缺口：
 
 ### 3.5 会话标题生成（P1）
 
-**已落地**：`store/types.go` 增加 `TitleSource`/`TitleUpdatedAt`，`store/sessions.go` 增加 `SaveGeneratedSessionTitle`（缓存锁内拒绝覆盖 `user` pin，`RenameSession` 清空标题即取消 pin）；`core/title.go` 实现 `fallbackSessionTitle`（复用导出的 `store.SessionPreview`）、`sanitizeGeneratedTitle`（首行、去 Markdown/引号、80 rune 截断）、`generateTitle`（`lightweightLLMConfig` + 超时，辅助请求不进历史）、`maybeGenerateSessionTitle`（`finishTurn` 后异步触发，先写 fallback 再升级 provider 标题，失败重试一次后静默保留 fallback）、`RefreshSessionTitle`；`config.go` 新增 `TitleGeneration`（默认 true）/`TitleModel`/`TitleMaxInputBytes`/`TitleMaxOutputTokens`/`TitleTimeoutSeconds`；`Event.SessionID` + `session_title` 事件经 WS 下发，前端只更新对应会话名；`POST /api/sessions/:id/title/refresh`（`?force=1` 可覆盖用户 pin）；TUI 不处理该事件（不展示标题）。**未做**：Web 会话列表没有「刷新标题」按钮（路由已可用）。
+**已落地**：`store/types.go` 增加 `TitleSource`/`TitleUpdatedAt`，`store/sessions.go` 增加 `SaveGeneratedSessionTitle`（缓存锁内拒绝覆盖 `user` pin，`RenameSession` 清空标题即取消 pin）；`core/title.go` 实现 `fallbackSessionTitle`（复用导出的 `store.SessionPreview`）、`sanitizeGeneratedTitle`（首行、去 Markdown/引号、80 rune 截断）、`generateTitle`（`lightweightLLMConfig` + 超时，辅助请求不进历史）、`maybeGenerateSessionTitle`（`finishTurn` 后异步触发，先写 fallback 再升级 provider 标题，失败重试一次后静默保留 fallback）、`RefreshSessionTitle`；`config.go` 新增 `TitleGeneration`（默认 true）/`TitleModel`/`TitleMaxInputBytes`/`TitleMaxOutputTokens`/`TitleTimeoutSeconds`；`Event.SessionID` + `session_title` 事件经 WS 下发，前端只更新对应会话名；`POST /api/sessions/:id/title/refresh`（`?force=1` 可覆盖用户 pin）；TUI 不处理该事件（不展示标题）。**Web 会话列表的「刷新标题」按钮已落地**：`api.ts` 新增 `refreshSessionTitle(id, force?)`，`SessionItem` 菜单新增「刷新标题」（仅在传入 `onRefreshTitle` 时渲染），`App.tsx` 的 `refreshTitleById` 调路由并就地更新列表标题，用户 pin 的标题不被覆盖时提示「标题未变」。
 
 **目标**：首条用户消息后异步生成标题；模型不可用/失败时立即有确定性 fallback；用户手动改名后 pin；输入/输出/超时有界；不阻塞 turn。
 
@@ -378,9 +379,9 @@ mjt 当前的三个确定性缺口：
 | **P1** | 工具结果落盘 Phase B：head/tail 保留、省略字节数、路径提示、`SkipTools` | 在 Phase A 基础上对齐 harness 的“可恢复预览”体验。**已完成**（cortex v1.75.19 `RetainHeadTail`/`SkipTools`/`NoticeFormatter` + mjt `tool_result_spill_head_tail`/`tool_result_spill_skip_tools`） | 1-2 天 | 中 |
 | **P1** | todo 渲染出口：cortex 按 session 分桶 + 返回完整 tasks；mjt 事件 + TUI/Web 清单 | 工具已注册但用户只能看到 JSON；修复 rebuild 丢状态和会话隔离。**已完成**（cortex v1.75.18 + mjt `bea7588`） | 1-2 天 | 低到中 |
 | **P1** | thinking 事件透传：mjt emit `thinking_delta` + **调大 OutputBufferSize**，TUI/Web 折叠展示 | cortex 已发 `EventTypeThinking`，mjt 在 `agent_events.go:51-59` 丢弃；透传前必须把 `OutputBufferSize` 从 10 调大否则丢事件 | 1 天 | 低到中 |
-| **P1** | 权限预设（配置级 + 当前会话切换） | 已有 `readonly/ask/auto/full` 事实预设，缺具名表、默认值和 UI | 2-3 天 | 中 |
-| **P2** | 权限预设持久化与完整 UI | 依赖 P1 预设模型；需处理 session JSON 兼容、TUI/Web 同步和确认流程 | 2-3 天 | 中 |
-| **P2** | 全文检索增强：TUI 全文搜索、workspace scope、thinking 索引、跨进程增量对账 | 依赖 P1 搜索索引与 thinking 持久化决策 | 2-4 天 | 中 |
+| **P1** | 权限预设（配置级 + 当前会话切换） | 已有 `readonly/ask/auto/full` 事实预设，缺具名表、默认值和 UI。**已完成**（`config/permission_presets.go` + `core/permission_presets.go` + `GET /api/permission-presets` / `PUT /api/sessions/:id/permission` + WS `set_permission_preset` + `PermissionPresetSwitch` chip） | 2-3 天 | 中 |
+| **P2** | 权限预设持久化与完整 UI | 依赖 P1 预设模型；需处理 session JSON 兼容、TUI/Web 同步和确认流程。**已完成**（`store.SessionData.PermissionPreset` + 设置面板 `PermissionPresetsTable` 编辑 / 默认预设 / 跳过确认 + `full` 二次确认弹层） | 2-3 天 | 中 |
+| **P2** | 全文检索增强：TUI 全文搜索、workspace scope、thinking 索引、跨进程增量对账 | 依赖 P1 搜索索引与 thinking 持久化决策。**未做**（Web 侧已可用） | 2-4 天 | 中 |
 | **不做** | 执行主机 / SSH | 超出 local-first 定位，安全面大；cortex execution plane 未接入 in-tree pipeline | 5-10 天 | 高 |
 | **不做** | PTC 运行时（`run_code`/TypeScript 工具编排） | mjt 是 Go 单二进制、无 Node 运行时；cortex 无 PTC；成本与风险远高于当前收益 | 4-8 周以上 | 很高 |
 | **不做** | 照搬 harness 的 exec-host Node daemon / SSH bootstrap 协议 | 可直接用 SSH 执行 + SFTP，无需在目标机安装 Node daemon | — | 高 |
@@ -393,8 +394,8 @@ mjt 当前的三个确定性缺口：
 4. ~~**重复提醒（1-2 天）**~~ — **已完成**（`core/tool_repeat_reminder.go` + `checkLoop` 只保留 period 2-4；`loop_guard_hard_stop` 可回退）。
 5. ~~**todo 渲染出口（1-2 天）**~~ — **已完成**（cortex v1.75.18 按 session 分桶 + 快照；mjt `todo` 事件 + TUI/Web 清单）。
 6. ~~**会话列表元数据索引（1-2 天，旁路 JSON）**~~ — **已完成**（`store/session_index.go`，`ListSessions` 只做 `ReadDir`+`stat`）。
-7. **权限预设（1-2 天）** — `policy/bridge.go` 三处都要改用会话级 approval mode。
-8. **会话标题（1-2 天）** — 复用 `lightweightLLMConfig`。
+7. ~~**权限预设（1-2 天）**~~ — **已完成**：`policy/bridge.go` 三处改用会话级 approval mode；预设表 / 每会话持久化 / 设置面板编辑 UI / `full` 二次确认均已落地。
+8. ~~**会话标题（1-2 天）**~~ — **已完成**：复用 `lightweightLLMConfig`；Web 会话列表已有「刷新标题」按钮。
 9. ~~**全文检索（3-5 天）**~~ — **已完成**：选型定为纯 Go 倒排（trigram + CJK 字符对），未引入 SQLite；`GET /api/sessions/search` + Web 侧边栏 snippet 高亮。TUI `/search` 与 thinking 索引留待 P2。
 
 执行主机/SSH 单独立项；PTC 暂不投入。

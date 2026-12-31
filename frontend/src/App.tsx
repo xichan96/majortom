@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Circle, CircleAlert, ListTodo, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Sun, Target } from 'lucide-react'
-import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, renameSession, searchSessions } from './api'
+import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, refreshSessionTitle, renameSession, searchSessions } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
 import { CopyMessageButton } from './components/CopyMessageButton'
@@ -569,6 +569,14 @@ export default function App() {
       toast(saved ? t('已重命名会话') : t('已恢复默认名称'))
     } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
   }
+  // 重新生成会话标题：用户 pin 的标题服务端不会覆盖（除非 force）。
+  const refreshTitleById = async (id: string) => {
+    try {
+      const title = await refreshSessionTitle(id)
+      if (title) setSessions((prev) => prev.map((s) => (s.ID === id ? { ...s, Title: title } : s)))
+      toast(title ? t('已刷新会话标题') : t('标题未变（用户自定义的标题不会被覆盖）'))
+    } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
+  }
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
     setTheme(next)
@@ -615,6 +623,7 @@ export default function App() {
               onOpen={(id) => { setDrawer(false); void connectSession(id) }}
               onRename={(id, title) => void renameSessionById(id, title)}
               onDelete={(id) => void removeSession(id)}
+              onRefreshTitle={(id) => void refreshTitleById(id)}
             />
           ))}
         </div>

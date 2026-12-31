@@ -66,4 +66,15 @@ describe('SessionItem 渲染', () => {
     )
     expect(html).toContain('<mark>short</mark>')
   })
+
+  it('传入 onRefreshTitle 时渲染「刷新标题」菜单项', () => {
+    const html = plain(
+      renderToString(
+        <SessionItem s={base} active={false} onOpen={noop} onRename={noop} onDelete={noop} onRefreshTitle={noop} />,
+      ),
+    )
+    // 菜单未展开：菜单项不渲染，但组件仍接受该回调。
+    expect(html).toContain('session-more')
+    expect(html).not.toContain('刷新标题')
+  })
 })

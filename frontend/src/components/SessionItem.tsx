@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { MoreHorizontal, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { t } from '../i18n'
 import type { SearchHighlight, SearchHit, SessionMeta } from '../types'
 
@@ -23,6 +23,8 @@ interface SessionItemProps {
   onOpen: (id: string) => void
   onRename: (id: string, title: string) => void
   onDelete: (id: string) => void
+  /** 重新生成标题（POST /api/sessions/:id/title/refresh）。 */
+  onRefreshTitle?: (id: string) => void
 }
 
 /**
@@ -49,7 +51,7 @@ function snippetParts(snippet: string, highlight?: SearchHighlight[]): { text: s
 }
 
 /** 侧边栏里的单条会话：整行点击打开，右侧「⋯」菜单里放重命名与删除（删除仍需二次确认）。 */
-export function SessionItem({ s, active, hit, onOpen, onRename, onDelete }: SessionItemProps) {
+export function SessionItem({ s, active, hit, onOpen, onRename, onDelete, onRefreshTitle }: SessionItemProps) {
   const id = s.ID || ''
   const [menuOpen, setMenuOpen] = useState(false)
   // 列表是滚动容器，靠近底部时菜单向下会被裁掉，改为向上展开。
@@ -180,6 +182,16 @@ export function SessionItem({ s, active, hit, onOpen, onRename, onDelete }: Sess
           <button type="button" role="menuitem" className="session-menu-item" onClick={startRename}>
             <Pencil /> {t('重命名')}
           </button>
+          {onRefreshTitle && (
+            <button
+              type="button"
+              role="menuitem"
+              className="session-menu-item"
+              onClick={() => { closeMenu(); onRefreshTitle(id) }}
+            >
+              <RefreshCw /> {t('刷新标题')}
+            </button>
+          )}
           {confirming ? (
             <button
               type="button"

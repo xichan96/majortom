@@ -940,6 +940,9 @@ table.md-table th { background: var(--surface-2); }
 .preset-switch { position: relative; display: inline-flex; }
 .preset-switch .mode-chip.custom { border-style: dashed; }
 .preset-switch .preset-pop { bottom: calc(100% + 8px); right: 0; left: auto; min-width: 210px; }
+.pop-confirm { display: flex; flex-direction: column; gap: 4px; padding: 8px; max-width: 260px; }
+.pop-confirm b { color: var(--text); font-size: 12px; }
+.pop-confirm .pop-hint { max-width: none; white-space: normal; line-height: 1.5; }
 .cwd-popover .cwd-current { display: flex; align-items: center; gap: 5px; padding: 2px 8px 6px; color: var(--muted); font: 11px var(--font-mono); word-break: break-all; }
 .cwd-form { display: flex; gap: 6px; padding: 4px 4px 6px; }
 .cwd-input {
