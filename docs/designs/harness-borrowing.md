@@ -346,7 +346,7 @@ mjt 当前的三个确定性缺口：
 |---|---|---|---|---|
 | **P0** | 工具结果落盘 Phase A：cortex 降 `spillFactor` 阈值 + 接入 `SessionSpillWriter`，配置 spill 目录/保留期，并把目录加入 `AllowedReadRoots` | mjt 当前超过约 120KB 的结果直接中间截断、无法取回；但仅接线无效——`spillFactor=8` 意味着只有 >960KB 才落盘，**必须同时把阈值降到内联预算**。**已完成**（cortex `SpillThresholdFactor` + `SecureSessionSpillWriter`，mjt `core/tool_spill.go`） | 1-1.5 天 | 低到中 |
 | **P0** | 会话列表元数据索引：`ListSessions` 不再全量反序列化（旁路 JSON，**不引 SQLite**） | 当前对每个 `.json` 全量 `LoadSession` + clone；只需 5 个字段，纯 Go 旁路元数据即可，也是全文检索的前置。**已完成**（`store/session_index.go`） | 1-2 天 | 低 |
-| **P1** | 读前写保护：cortex fs observation store + mjt 配置开关 | 当前 `Write` 不检查是否读过，`Edit` 只在“曾读过”时检查 hash；数据安全能力 | 2-3 天 | 中 |
+| **P1** | 读前写保护：cortex fs observation store + mjt 配置开关 | 当前 `Write` 不检查是否读过，`Edit` 只在“曾读过”时检查 hash；数据安全能力。**已完成**（cortex v1.75.17 `fs/observation.go` + mjt `fs_observation_policy`） | 2-3 天 | 中 |
 | **P1** | 会话全文检索：独立索引 + `SearchSessions` + Web 搜索框 | 高价值本地能力；依赖 P0 元数据索引；先做 Web，TUI `/search` 后置 | 3-5 天 | 中 |
 | **P1** | 会话标题生成：fallback + 异步轻量 LLM + 用户改名 pin | mjt 只有手动改名；复用 `lightweightLLMConfig`，不阻塞 turn | 1-2 天 | 低到中 |
 | **P1** | 重复工具调用提醒：3/5/8 建议 + 保留周期检测 | 现有 `checkLoop` 第 4 次精确重复就停 turn，容易误杀 | 1-2 天 | 中 |
@@ -363,7 +363,7 @@ mjt 当前的三个确定性缺口：
 **建议实施顺序（按“卡住 coding 循环的程度”排，而非按 P0/P1 标签）**
 
 1. ~~**工具结果落盘 Phase A（1-1.5 天）**~~ — **已完成**：cortex `SpillThresholdFactor`（mjt 传 1）+ `SecureSessionSpillWriter`，mjt `core/tool_spill.go` 接线 + 启动清理。**Phase B 未做**（head/tail 保留、省略字节数、`SkipTools`），当前模型看到的是 cortex 默认的路径提示 + 截断正文。`AllowedReadRoots` 写权限副作用已由 cortex 只读 root 修复（写工具照常审批）。
-2. **读前写保护（1-2 天）** — 模型没读就 Edit 是破坏性行为，必须拦。
+2. ~~**读前写保护（1-2 天）**~~ — **已完成**：cortex `fs/observation.go`（按 ctx sessionID 分桶的 ObservationStore，`NewObserving{Read,Write,Edit}Tool` + `Tools.FsObservationPolicy`），mjt `fs_observation_policy`（默认 true）+ 基础提示词指引。
 3. **thinking 透传 + OutputBufferSize 调大（1 天）** — 信任问题；透传前必须把 `OutputBufferSize` 从 10 调大（≥256）否则丢事件。**已完成**。
 4. **重复提醒（1-2 天）** — 模型卡在同一个 grep 上反复试是高频失败模式；先写清与 `checkLoop` period=1 分支的重叠。
 5. **todo 渲染出口（1-2 天）** — 长任务进度可见性。
