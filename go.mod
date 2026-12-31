@@ -23,14 +23,13 @@ require (
 	github.com/muesli/termenv v0.16.0
 	github.com/rivo/uniseg v0.4.7
 	github.com/robfig/cron/v3 v3.0.1
-	github.com/xichan96/cortex v1.75.18
+	github.com/xichan96/cortex v1.75.19
 	github.com/xo/terminfo v1.3.1
 	github.com/yuin/goldmark v1.8.8
 	github.com/yuin/goldmark-emoji v1.0.6
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 	golang.org/x/text v0.45.0
-	gopkg.in/yaml.v3 v3.0.1
 	mvdan.cc/sh/v3 v3.15.0
 )
 
@@ -92,6 +91,7 @@ require (
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	google.golang.org/protobuf v1.36.10 // indirect
+	gopkg.in/yaml.v3 v3.0.1 // indirect
 	gorm.io/driver/mysql v1.6.0 // indirect
 	gorm.io/gorm v1.31.1 // indirect
 	gorm.io/plugin/dbresolver v1.6.2 // indirect

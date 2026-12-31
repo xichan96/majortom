@@ -129,7 +129,7 @@ mjt 当前的三个确定性缺口：
 - mjt `internal/app/agent/core/tool_spill.go`（新）：`toolResultSpillDir` / `toolResultSpillWriter` / `cleanupToolResultSpill`；`factory.go` 接线 `SpillWriter` + `SpillThresholdFactor=1` + 把 spill 目录追加进 `AllowedReadRoots`；`runtime.go` 启动时按保留期清理。
 - 配置键：`tool_result_spill`（默认 true）、`tool_result_spill_dir`、`tool_result_spill_retention_days`（默认 7）。
 - **只读 root 已落地**：cortex `ExternalPathApprovalTool` 现在只对读工具（`Read`/`Glob`/`Grep`）应用 `extraRoots` 免审批 + `ContextWithApprovedPrefix`；`Write`/`Edit` 即使落在 `AllowedReadRoots` 下也照常走审批（`session/factory/defined_tool.go` 的 `isReadOnlyPathTool`，测试 `TestExtraReadRootsDoNotGrantWrite`）。因此把 spill 目录（以及技能目录）加进 `AllowedReadRoots` 不再等于放开写权限。
-- **尚未做**：Phase B 的 head/tail 保留与 `SkipTools` 未做，目前模型看到的是 cortex 默认的“路径提示 + 截断正文”。
+- **Phase B 已完成（cortex v1.75.19）**：`Truncation.RetainHeadTail` 在上下文里保留首尾预览（head 60% / tail 40%，UTF-8 安全）+ 省略字节数 + 落盘路径；`SkipTools`（默认 `read`/`glob`/`grep`）永不落盘；`NoticeFormatter` 可自定义提示。mjt 侧配置键 `tool_result_spill_head_tail`（默认 true）、`tool_result_spill_skip_tools`。落盘仍走 `SecureSessionSpillWriter`（0700/0600、随机名、O_EXCL）。
 
 **Phase A（接线 + 降阈值，合并原 A/B 的最小闭环）**
 
@@ -371,7 +371,7 @@ mjt 当前的三个确定性缺口：
 | **P1** | 会话全文检索：独立索引 + `SearchSessions` + Web 搜索框 | 高价值本地能力；依赖 P0 元数据索引；先做 Web，TUI `/search` 后置 | 3-5 天 | 中 |
 | **P1** | 会话标题生成：fallback + 异步轻量 LLM + 用户改名 pin | mjt 只有手动改名；复用 `lightweightLLMConfig`，不阻塞 turn | 1-2 天 | 低到中 |
 | **P1** | 重复工具调用提醒：3/5/8 建议 + 保留周期检测 | 现有 `checkLoop` 第 4 次精确重复就停 turn，容易误杀 | 1-2 天 | 中 |
-| **P1** | 工具结果落盘 Phase B：head/tail 保留、省略字节数、路径提示、`SkipTools` | 在 Phase A 基础上对齐 harness 的“可恢复预览”体验；cortex 加字段默认关闭。安全 writer 已在 Phase A 完成 | 1-2 天 | 中 |
+| **P1** | 工具结果落盘 Phase B：head/tail 保留、省略字节数、路径提示、`SkipTools` | 在 Phase A 基础上对齐 harness 的“可恢复预览”体验。**已完成**（cortex v1.75.19 `RetainHeadTail`/`SkipTools`/`NoticeFormatter` + mjt `tool_result_spill_head_tail`/`tool_result_spill_skip_tools`） | 1-2 天 | 中 |
 | **P1** | todo 渲染出口：cortex 按 session 分桶 + 返回完整 tasks；mjt 事件 + TUI/Web 清单 | 工具已注册但用户只能看到 JSON；修复 rebuild 丢状态和会话隔离。**已完成**（cortex v1.75.18 + mjt `bea7588`） | 1-2 天 | 低到中 |
 | **P1** | thinking 事件透传：mjt emit `thinking_delta` + **调大 OutputBufferSize**，TUI/Web 折叠展示 | cortex 已发 `EventTypeThinking`，mjt 在 `agent_events.go:51-59` 丢弃；透传前必须把 `OutputBufferSize` 从 10 调大否则丢事件 | 1 天 | 低到中 |
 | **P1** | 权限预设（配置级 + 当前会话切换） | 已有 `readonly/ask/auto/full` 事实预设，缺具名表、默认值和 UI | 2-3 天 | 中 |
@@ -383,7 +383,7 @@ mjt 当前的三个确定性缺口：
 
 **建议实施顺序（按“卡住 coding 循环的程度”排，而非按 P0/P1 标签）**
 
-1. ~~**工具结果落盘 Phase A（1-1.5 天）**~~ — **已完成**：cortex `SpillThresholdFactor`（mjt 传 1）+ `SecureSessionSpillWriter`，mjt `core/tool_spill.go` 接线 + 启动清理。**Phase B 未做**（head/tail 保留、省略字节数、`SkipTools`），当前模型看到的是 cortex 默认的路径提示 + 截断正文。`AllowedReadRoots` 写权限副作用已由 cortex 只读 root 修复（写工具照常审批）。
+1. ~~**工具结果落盘 Phase A + B（1-1.5 天）**~~ — **已完成**：cortex `SpillThresholdFactor`（mjt 传 1）+ `SecureSessionSpillWriter`，mjt `core/tool_spill.go` 接线 + 启动清理；Phase B（cortex v1.75.19）head/tail 预览 + 省略字节数 + `SkipTools`。`AllowedReadRoots` 写权限副作用已由 cortex 只读 root 修复（写工具照常审批）。
 2. ~~**读前写保护（1-2 天）**~~ — **已完成**：cortex `fs/observation.go`（按 ctx sessionID 分桶的 ObservationStore，`NewObserving{Read,Write,Edit}Tool` + `Tools.FsObservationPolicy`），mjt `fs_observation_policy`（默认 true）+ 基础提示词指引。
 3. **thinking 透传 + OutputBufferSize 调大（1 天）** — 信任问题；透传前必须把 `OutputBufferSize` 从 10 调大（≥256）否则丢事件。**已完成**。
 4. ~~**重复提醒（1-2 天）**~~ — **已完成**（`core/tool_repeat_reminder.go` + `checkLoop` 只保留 period 2-4；`loop_guard_hard_stop` 可回退）。

@@ -78,3 +78,50 @@ func TestSpillWriterReachesDiskThroughPipeline(t *testing.T) {
 		t.Fatalf("spilled %d bytes, want %d", len(data), len(big))
 	}
 }
+
+// TestSpillHeadTailPreviewReachesModel is the §3.1 Phase B check: with
+// RetainHeadTail the model keeps the head and tail of an oversized result plus
+// the omitted byte count and the spill path, while the full output is on disk.
+func TestSpillHeadTailPreviewReachesModel(t *testing.T) {
+	dataDir := t.TempDir()
+	cfg := Config{DataDir: dataDir, ToolResultSpill: true}
+	writer := toolResultSpillWriter(cfg, "session-headtail")
+	if writer == nil {
+		t.Fatal("spill writer is nil")
+	}
+	big := "HEAD-MARKER " + strings.Repeat("x", 300_000) + " TAIL-MARKER"
+	p := pipeline.New(pipeline.Config{
+		Authorizer: pipeline.AuthorizerFunc(func(context.Context, *pipeline.Call) (pipeline.Decision, error) {
+			return pipeline.Decision{Action: pipeline.ActionContinue}, nil
+		}),
+		Truncation: pipeline.Truncation{
+			DefaultMaxBytes:      120_000,
+			Spill:                writer,
+			SpillThresholdFactor: 1,
+			RetainHeadTail:       true,
+			SkipTools:            []string{"read"},
+		},
+	})
+	r, err := p.ExecuteOne(context.Background(), &pipeline.Call{
+		ID:        "c1",
+		Name:      "Bash",
+		Tool:      &bigOutputTool{text: big},
+		SessionID: "session-headtail",
+	})
+	if err != nil {
+		t.Fatalf("ExecuteOne: %v", err)
+	}
+	text := r.Text()
+	if len(text) > 120_000 {
+		t.Fatalf("result length = %d, want <= budget", len(text))
+	}
+	if !strings.Contains(text, "HEAD-MARKER") || !strings.Contains(text, "TAIL-MARKER") {
+		t.Fatalf("head/tail preview missing: %.200q", text)
+	}
+	if !strings.Contains(text, "bytes omitted") {
+		t.Fatalf("omitted byte count missing: %.200q", text)
+	}
+	if !strings.Contains(text, "Full output saved to:") && !strings.Contains(text, "use Read/Grep") {
+		t.Fatalf("spill path hint missing: %.200q", text)
+	}
+}

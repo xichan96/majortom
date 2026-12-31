@@ -53,6 +53,10 @@ type Config struct {
 	ToolResultSpill              bool   `toml:"tool_result_spill"`
 	ToolResultSpillDir           string `toml:"tool_result_spill_dir,omitempty"`
 	ToolResultSpillRetentionDays int    `toml:"tool_result_spill_retention_days,omitempty"`
+	// 落盘结果在上下文里保留首尾预览（而非只给路径），并附省略字节数与文件路径。
+	// 默认开启；Read 类工具永不落盘（模型可直接重读原文件）。
+	ToolResultSpillHeadTail  bool     `toml:"tool_result_spill_head_tail"`
+	ToolResultSpillSkipTools []string `toml:"tool_result_spill_skip_tools,omitempty"`
 	// 读前写保护：Write/Edit 要求本会话先 Read 过目标文件，且内容未在读取后被外部修改。
 	// 默认开启；关闭后恢复「不读也能改」的旧行为。
 	FsObservationPolicy bool `toml:"fs_observation_policy"`
@@ -222,6 +226,8 @@ func defaultConfig() Config {
 		CompactRatio:                        0.75,
 		ToolResultSpill:                     true,
 		ToolResultSpillRetentionDays:        7,
+		ToolResultSpillHeadTail:             true,
+		ToolResultSpillSkipTools:            []string{"read", "glob", "grep"},
 		FsObservationPolicy:                 true,
 		LoopJudge:                           true,
 		PermissionClassifier:                true,

@@ -89,7 +89,10 @@ Tool output that exceeds the per-result budget (~120KB) is written to a session-
 `<data_dir>/tool-results/` and the model gets a path hint instead of a middle-truncated body, so it can
 read the rest back with `Read`/`Grep`. `tool_result_spill` (default true) toggles it,
 `tool_result_spill_dir` overrides the directory, and `tool_result_spill_retention_days` (default 7)
-controls how long spilled files are kept before startup cleanup removes them.
+controls how long spilled files are kept before startup cleanup removes them. With
+`tool_result_spill_head_tail` (default true) the model keeps a head/tail preview of the output plus
+the omitted byte count and the spill path, and `tool_result_spill_skip_tools` (default
+`read`, `glob`, `grep`) lists tools whose output is never spilled because it can be re-read.
 
 `Write`/`Edit` require the session to have read the target file first: overwriting a file the
 session never read is refused, and so is an edit onto content that changed after the read (re-read,

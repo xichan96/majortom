@@ -119,6 +119,11 @@ func buildSessionFactoryConfig(cfg config.Config, workspace string, skillRoots [
 	if writer := toolResultSpillWriter(cfg, ""); writer != nil {
 		dino.ToolPipeline.SpillWriter = writer
 		dino.ToolPipeline.SpillThresholdFactor = 1
+		// Phase B: keep a head/tail preview plus the omitted byte count and the
+		// spill path in the context, and never spill tools whose output the
+		// model can re-read from the original file.
+		dino.ToolPipeline.SpillRetainHeadTail = cfg.ToolResultSpillHeadTail
+		dino.ToolPipeline.SpillSkipTools = append([]string(nil), cfg.ToolResultSpillSkipTools...)
 	}
 	dino.ApprovalTimeout = 0 // 0 = no timeout while waiting for a manual decision
 	// The question tool blocks until the user answers, so it must not inherit the
