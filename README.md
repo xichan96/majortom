@@ -87,6 +87,10 @@ read the rest back with `Read`/`Grep`. `tool_result_spill` (default true) toggle
 `tool_result_spill_dir` overrides the directory, and `tool_result_spill_retention_days` (default 7)
 controls how long spilled files are kept before startup cleanup removes them.
 
+`Write`/`Edit` require the session to have read the target file first: overwriting a file the
+session never read is refused, and so is an edit onto content that changed after the read (re-read,
+then retry). `fs_observation_policy` (default true) toggles this guard.
+
 `language` selects the UI language: `zh` (default) or `en`. It is also editable under
 设置 → 通用 in the web console. The web console ships a small i18n layer
 (`frontend/src/i18n.ts`): components call `t('中文原文')`, which returns the Chinese text for
