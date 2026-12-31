@@ -40,14 +40,17 @@ func TestPermissionPresetCatalogBuiltin(t *testing.T) {
 	if !cat.Presets[3].RequiresConfirmation {
 		t.Fatal("yolo preset must require confirmation")
 	}
-	// Default config: manual approval + empty profile => matches no preset, so the
-	// catalog falls back to the closest preset (ro) and keeps the real pair in the
-	// custom detail fields instead of exposing a synthetic "custom" name.
-	if cat.Current != "ro" {
-		t.Fatalf("current = %q, want ro", cat.Current)
+	// Default config: manual approval + empty profile resolves to the default
+	// permission profile (ask), so the catalog reports ask as the current preset
+	// and carries no custom detail.
+	if cat.Current != "ask" {
+		t.Fatalf("current = %q, want ask", cat.Current)
 	}
-	if cat.CustomProfile != "" || cat.CustomApprovalMode != "manual" {
-		t.Fatalf("custom detail = %q/%q", cat.CustomProfile, cat.CustomApprovalMode)
+	if cat.DefaultPreset != "ask" {
+		t.Fatalf("default preset = %q, want ask", cat.DefaultPreset)
+	}
+	if cat.CustomProfile != "" || cat.CustomApprovalMode != "" {
+		t.Fatalf("custom detail = %q/%q, want empty", cat.CustomProfile, cat.CustomApprovalMode)
 	}
 }
 

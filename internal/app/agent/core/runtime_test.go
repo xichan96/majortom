@@ -287,6 +287,11 @@ func TestEffectivePermissionProfile(t *testing.T) {
 	if rt.Toolbox.PermissionProfile != "ro" {
 		t.Fatalf("apply failed: %q", rt.Toolbox.PermissionProfile)
 	}
+	// 未配置权限画像时默认 ask。
+	rt.Config.PermissionProfile = ""
+	if got := rt.EffectivePermissionProfile(); got != "ask" {
+		t.Fatalf("default profile = %q, want ask", got)
+	}
 }
 
 // A fresh install (no model configured) must still assemble a runtime so the TUI / web console

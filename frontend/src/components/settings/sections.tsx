@@ -728,10 +728,10 @@ export function PermSection({ ctx }: { ctx: SectionCtx }) {
             onChange={(v) => set('approval_mode', v)}
           />
         </Field>
-        <Field label={t('权限画像 permission_profile')} hint={t('留空则跟随 approval_mode。full 等于放行所有工具，谨慎使用。')}>
+        <Field label={t('权限画像 permission_profile')} hint={t('留空则默认 ask。full 等于放行所有工具，谨慎使用。')}>
           <Seg
             value={draft.permission_profile}
-            options={[{ value: '', label: t('跟随') }, ...PERMISSION_OPTIONS]}
+            options={[{ value: '', label: t('默认（ask）') }, ...PERMISSION_OPTIONS]}
             onChange={(v) => set('permission_profile', v)}
           />
         </Field>
@@ -745,7 +745,7 @@ export function PermSection({ ctx }: { ctx: SectionCtx }) {
           onChange={(next) => set('permission_presets', next)}
         />
         <div className="row wrap" style={{ marginTop: 12 }}>
-          <Field label={t('默认预设 default_permission_preset')} hint={t('新会话未指定预设时使用它；留空则跟随上面的权限画像 + 审批模式。')}>
+          <Field label={t('默认预设 default_permission_preset')} hint={t('新会话未指定预设时使用它；留空则跟随上面的权限画像 + 审批模式（默认 ask）。')}>
             <select
               className="input"
               value={draft.default_permission_preset || ''}

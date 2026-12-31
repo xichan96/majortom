@@ -432,8 +432,9 @@ export const EN: Record<string, string> = {
   'manual（询问用户）': 'manual (ask the user)',
   'auto（无人值守）': 'auto (unattended)',
   '权限画像 permission_profile': 'Permission profile permission_profile',
-  '留空则跟随 approval_mode。full 等于放行所有工具，谨慎使用。':
-    'Empty follows approval_mode. full allows every tool — use with care.',
+  '留空则默认 ask。full 等于放行所有工具，谨慎使用。':
+    'Empty defaults to ask. full allows every tool — use with care.',
+  '默认（ask）': 'default (ask)',
   '按角色覆盖（role_permissions）': 'Per-role overrides (role_permissions)',
   '按工作区覆盖（workspace_permissions）': 'Per-workspace overrides (workspace_permissions)',
   '工作区路径': 'Workspace path',
@@ -636,8 +637,8 @@ export const EN: Record<string, string> = {
   '预设把权限画像与审批模式捆绑成一个可切换的名字；内置 ro / ask / auto / yolo，同名行覆盖内置预设，新行追加。':
     'A preset bundles a permission profile with an approval mode under one switchable name; ro / ask / auto / yolo are built in, a row with the same name overrides it and a new name is appended.',
   '默认预设 default_permission_preset': 'Default preset default_permission_preset',
-  '新会话未指定预设时使用它；留空则跟随上面的权限画像 + 审批模式。':
-    'Used when a new session has no preset of its own; empty follows the permission profile + approval mode above.',
+  '新会话未指定预设时使用它；留空则跟随上面的权限画像 + 审批模式（默认 ask）。':
+    'Used when a new session has no preset of its own; empty follows the permission profile + approval mode above (default ask).',
   '跟随权限画像': 'Follow the permission profile',
   '跳过预设确认 permission_skip_confirmations': 'Skip preset confirmation permission_skip_confirmations',
   '开启后切到需确认的预设（如 full）不再弹确认。':

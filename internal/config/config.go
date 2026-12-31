@@ -699,8 +699,8 @@ title_generation = true
 show_thinking = true
 # Trust the current project and load project-level .mjt/AGENTS.md / .majortom/rules (or /trust on in the TUI)
 # trust_project = false
-# Permission profile (ro/ask/auto/yolo; empty follows approval_mode)
-# permission_profile = ""
+# Permission profile (ro/ask/auto/yolo; defaults to ask when unset)
+# permission_profile = "ask"
 # Named permission presets bundle a profile with an approval mode (built-in: ro / ask / auto / yolo).
 # default_permission_preset = "ask"
 # permission_skip_confirmations = false

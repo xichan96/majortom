@@ -45,12 +45,15 @@ func (rt *Runtime) findPermissionPreset(name string) (config.PermissionPreset, b
 	return config.PermissionPreset{}, false
 }
 
+// DefaultPermissionPresetName 是未配置 default_permission_preset 时的默认预设名。
+const DefaultPermissionPresetName = "ask"
+
 // defaultPermissionPreset resolves the preset used when a session has no stored
 // choice: DefaultPermissionPreset when configured and known, else the preset
 // matching the effective profile + approval mode (which may be "custom").
 func (rt *Runtime) defaultPermissionPreset() string {
 	if rt == nil {
-		return appdto.PermissionPresetCustom
+		return DefaultPermissionPresetName
 	}
 	if name := strings.ToLower(strings.TrimSpace(rt.Config.DefaultPermissionPreset)); name != "" {
 		if _, ok := rt.findPermissionPreset(name); ok {
@@ -64,10 +67,11 @@ func (rt *Runtime) defaultPermissionPreset() string {
 // or "custom" when none does.
 func (rt *Runtime) matchPermissionPreset(profile, mode string) string {
 	profile = normalizePermissionProfile(profile)
-	mode = strings.ToLower(strings.TrimSpace(mode))
 	if profile == "" {
-		return appdto.PermissionPresetCustom
+		// 空画像按默认 ask 解析，这样未配置的会话报告 ask 而不是 custom。
+		profile = DefaultPermissionProfile
 	}
+	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode == "" {
 		mode = string(ApprovalManual)
 	}

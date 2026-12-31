@@ -63,13 +63,8 @@ func callerEffectiveProfile(rt *Runtime) string {
 	if rt == nil {
 		return "ro"
 	}
-	if p := rt.EffectivePermissionProfile(); p != "" {
-		return p
-	}
-	if rt.ApprovalMode() == string(ApprovalAuto) {
-		return "auto"
-	}
-	return "ask"
+	// EffectivePermissionProfile 已经带默认值（ask），因此这里不再按 approval_mode 兜底。
+	return rt.EffectivePermissionProfile()
 }
 
 type taskRun struct {
