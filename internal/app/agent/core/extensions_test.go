@@ -307,12 +307,12 @@ func TestExtensionToolsDeniedInPlanAndReadonly(t *testing.T) {
 		t.Fatalf("plan mode should deny extension tools: %+v", pol)
 	}
 	rt.SetPlanMode(false)
-	if err := rt.SetPermissionProfile("readonly"); err != nil {
+	if err := rt.SetPermissionProfile("ro"); err != nil {
 		t.Fatal(err)
 	}
 	pol = rt.currentToolPolicy()
 	if !hasString(pol.Denied, "ext__coreext__echo") {
-		t.Fatalf("readonly should deny extension tools: %+v", pol)
+		t.Fatalf("ro should deny extension tools: %+v", pol)
 	}
 }
 

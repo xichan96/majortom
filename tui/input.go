@@ -46,7 +46,7 @@ func DefaultSuggestions() []Suggestion {
 		{Command: "/init", Description: "Analyze project and create/update rules (.mjt/AGENTS.md)"},
 		{Command: "/trust", Description: "[on|off] trust/untrust current project rules"},
 		{Command: "/cd", Description: "[dir] show or switch the working directory"},
-		{Command: "/permission", Description: "[readonly|ask|auto|full] view or switch permission profile"},
+		{Command: "/permission", Description: "[ro|ask|auto|yolo] view or switch permission profile"},
 		{Command: "/reasoning", Description: "[off|low|medium|high|xhigh] reasoning effort"},
 		{Command: "/mode", Description: "[manual|auto] view or switch approval mode"},
 		{Command: "/compact", Description: "[focus] manually compact conversation history"},
@@ -344,7 +344,7 @@ type InputAreaOptions struct {
 	Role          string
 	ApprovalMode  string
 	Permission    string
-	// PermissionPreset is the named preset in effect (readonly / ask / auto / full / custom).
+	// PermissionPreset is the named preset in effect (ro / ask / auto / yolo / custom).
 	PermissionPreset string
 	Cwd              string
 	Branch           string
@@ -628,7 +628,7 @@ func RenderInputArea(opt InputAreaOptions, s styles.Styles) string {
 		modeColor = lipgloss.NewStyle().Foreground(s.Success).Bold(true)
 	}
 	// 底部只显示一个统一的模式名：preset 名就是 profile 名
-	// （readonly / ask / auto / full），没有 preset 时才回落到 approval_mode。
+	// （ro / ask / auto / yolo），没有 preset 时才回落到 approval_mode。
 	modeText := opt.PermissionPreset
 	if modeText == "" {
 		modeText = opt.Permission

@@ -633,15 +633,15 @@ export const EN: Record<string, string> = {
   '添加预设': 'Add preset',
   '（还没有权限预设）': '(no permission presets yet)',
   '具名权限预设（permission_presets）': 'Named permission presets (permission_presets)',
-  '预设把权限画像与审批模式捆绑成一个可切换的名字；内置 readonly / ask / auto / full，同名行覆盖内置预设，新行追加。':
-    'A preset bundles a permission profile with an approval mode under one switchable name; readonly / ask / auto / full are built in, a row with the same name overrides it and a new name is appended.',
+  '预设把权限画像与审批模式捆绑成一个可切换的名字；内置 ro / ask / auto / yolo，同名行覆盖内置预设，新行追加。':
+    'A preset bundles a permission profile with an approval mode under one switchable name; ro / ask / auto / yolo are built in, a row with the same name overrides it and a new name is appended.',
   '默认预设 default_permission_preset': 'Default preset default_permission_preset',
   '新会话未指定预设时使用它；留空则跟随上面的权限画像 + 审批模式。':
     'Used when a new session has no preset of its own; empty follows the permission profile + approval mode above.',
   '跟随权限画像': 'Follow the permission profile',
   '跳过预设确认 permission_skip_confirmations': 'Skip preset confirmation permission_skip_confirmations',
   '开启后切到需确认的预设（如 full）不再弹确认。':
-    'When on, switching to a preset that needs confirmation (such as full) no longer asks.',
+    'When on, switching to a preset that needs confirmation (such as yolo) no longer asks.',
   '跳过预设确认': 'Skip preset confirmation',
   '确认切换到 {name}？': 'Switch to {name}?',
   '确认切换到 {name}': 'Confirm switching to {name}',

@@ -10,8 +10,12 @@ import (
 
 func normalizePermissionProfile(p string) string {
 	switch strings.ToLower(strings.TrimSpace(p)) {
-	case "readonly", "ask", "auto", "full":
+	case "ro", "readonly":
+		return "ro"
+	case "ask", "auto":
 		return strings.ToLower(strings.TrimSpace(p))
+	case "yolo", "full":
+		return "yolo"
 	default:
 		return ""
 	}
@@ -65,7 +69,7 @@ func (rt *Runtime) ApplyPermissionProfile() {
 func (rt *Runtime) SetPermissionProfile(profile string) error {
 	raw := strings.ToLower(strings.TrimSpace(profile))
 	if raw != "" && normalizePermissionProfile(raw) == "" {
-		return fmt.Errorf("unknown permission profile %q (expected readonly / ask / auto / full)", profile)
+		return fmt.Errorf("unknown permission profile %q (expected ro / ask / auto / yolo)", profile)
 	}
 	rt.Config.PermissionProfile = normalizePermissionProfile(raw)
 	rt.ApplyPermissionProfile()
@@ -97,8 +101,8 @@ func (rt *Runtime) PermissionSummary() string {
 		names = append(names, p.Name)
 	}
 	lines = append(lines, "presets: "+strings.Join(names, " / "))
-	lines = append(lines, "profile notes: readonly=allow read-only commands, deny the rest; ask=manual confirmation; auto=allow/prompt run automatically, forbidden is denied; full=allow everything (use with care)")
-	lines = append(lines, "usage: /permission [readonly|ask|auto|full|<preset>]")
+	lines = append(lines, "profile notes: ro=allow read-only commands, deny the rest; ask=manual confirmation; auto=allow/prompt run automatically, forbidden is denied; yolo=allow everything (use with care)")
+	lines = append(lines, "usage: /permission [ro|ask|auto|yolo|<preset>]")
 	return strings.Join(lines, "\n")
 }
 

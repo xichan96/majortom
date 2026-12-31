@@ -78,13 +78,13 @@ mjt 当前的三个确定性缺口：
 
 ### 2.4 `runtime_permission.go` 的权限模型
 
-- 四个 profile：`readonly / ask / auto / full`，见 `internal/app/agent/core/runtime_permission.go:11-18`。
+- 四个 profile：`ro / ask / auto / yolo`，见 `internal/app/agent/core/runtime_permission.go:11-18`。
 - 生效优先级：**角色覆盖 > 最长 workspace 前缀覆盖 > 全局 `permission_profile`**（`EffectivePermissionProfile`，20-54 行）；`ApplyPermissionProfile` 同步到 `Toolbox.PermissionProfile`（56-62 行）；`SetPermissionProfile` 改运行时配置并立即应用（64-73 行）。
 - 真正执行在 `internal/app/agent/policy/bridge.go`：
-  - `commandDecision`（133-203 行）：Plan mode 先拒绝；`full` 全允许；`readonly` 只允许策略引擎判 `allow` 的命令；`ask` 强制人工确认；`auto` 或 `approval_mode=auto` 时对 `prompt` 命令调轻量 LLM 分类器，`forbidden` 仍拒绝；最后看 approval memory。
-  - `authorizeWrite`（362-409 行）：`full` 允许；`readonly` 拒绝写；`auto` 对写操作分类；否则人工确认 + remember。
+  - `commandDecision`（133-203 行）：Plan mode 先拒绝；`yolo` 全允许；`ro` 只允许策略引擎判 `allow` 的命令；`ask` 强制人工确认；`auto` 或 `approval_mode=auto` 时对 `prompt` 命令调轻量 LLM 分类器，`forbidden` 仍拒绝；最后看 approval memory。
+  - `authorizeWrite`（362-409 行）：`yolo` 允许；`ro` 拒绝写；`auto` 对写操作分类；否则人工确认 + remember。
   - 审批模式 `manual/auto` 定义在 `internal/app/agent/policy/approval.go:21-37`；分类器在 `internal/app/agent/core/permission_classifier.go:64-117`，失败默认 fail-closed，`on_error=ask` 可回退人工；审批记忆 scope 在 `approval.go:252-319`。
-- 没有 OS 级文件/进程沙箱；`readonly` 是工具/命令策略层面只读，不是文件系统隔离。
+- 没有 OS 级文件/进程沙箱；`ro` 是工具/命令策略层面只读，不是文件系统隔离。
 
 结论：**单 profile + 独立 approval_mode** 的模型，profile 混合了“能力范围”和“审批行为”，不是 harness 的“两个独立 knob + 具名预设”。
 
@@ -219,38 +219,38 @@ mjt 当前的三个确定性缺口：
 ### 3.4 权限预设（P1/P2）
 
 **已落地**：
-- `internal/config/permission_presets.go`（从 `config.go` 拆出以守住 800 行上限）：`PermissionPreset` 结构、`BuiltinPermissionPresets()`（readonly/ask/auto/full，`full` 带 `requires_confirmation`）、`Config.EffectivePermissionPresets()`（同名覆盖内置、自定义追加）、`normalizePermissionPresets`；`Config` 新增 `PermissionPresets` / `DefaultPermissionPreset` / `PermissionSkipConfirmations`。
+- `internal/config/permission_presets.go`（从 `config.go` 拆出以守住 800 行上限）：`PermissionPreset` 结构、`BuiltinPermissionPresets()`（ro/ask/auto/yolo，`yolo` 带 `requires_confirmation`）、`Config.EffectivePermissionPresets()`（同名覆盖内置、自定义追加）、`normalizePermissionPresets`；`Config` 新增 `PermissionPresets` / `DefaultPermissionPreset` / `PermissionSkipConfirmations`。
 - `internal/appdto/permission.go`：`PresetOption`、`PermissionCatalog`（含 `default_preset`、`current`、`skip_confirmations`、`custom_profile`、`custom_approval_mode`）、`PermissionPresetCustom`。
-- `core/permission_presets.go`：`PermissionCatalog`、`CurrentPermissionPreset`（存盘预设仍匹配则用它，否则按当前 profile+approval 匹配，都不匹配返回 `custom`）、`SetPermissionPreset`（写 profile + 会话级 approval mode，`full` 无确认返回 `ErrPresetNeedsConfirm`，`custom` 不可选）、`SaveSessionPermissionPreset`（无 live runtime 时只写盘）、`applySessionPermissionPreset`。
+- `core/permission_presets.go`：`PermissionCatalog`、`CurrentPermissionPreset`（存盘预设仍匹配则用它，否则按当前 profile+approval 匹配，都不匹配返回 `custom`）、`SetPermissionPreset`（写 profile + 会话级 approval mode，`yolo` 无确认返回 `ErrPresetNeedsConfirm`，`custom` 不可选）、`SaveSessionPermissionPreset`（无 live runtime 时只写盘）、`applySessionPermissionPreset`。
 - **共享 `ApprovalPolicy` 修复**：`Runtime` 新增 `ApprovalMode()` / `SetApprovalMode()`（会话 runtime 只改自己的 `Config.ApprovalMode`，不改共享 `Policy`），`BridgeHost` 新增 `ApprovalMode func() string`，`policy/bridge.go` 的 `commandDecision` 与 `authorizeWrite` 均改用 `b.approvalMode()`；`readyMsg`、`/mode`、`/config`、`settings`、后台任务 profile 派生都改读 `rt.ApprovalMode()`。`TestSessionApprovalModeIsolation` 守住跨会话不串扰。
 - **每会话持久化**：`store.SessionData.PermissionPreset` + `store.SaveSessionPermissionPreset`；`NewSessionRuntime` 在 `ApplyPermissionProfile` 后应用会话预设。
-- **HTTP**：`GET /api/permission-presets`、`GET /api/sessions/:id/permission`、`PUT /api/sessions/:id/permission`（`full` 无 `confirm` 返回 409；未知预设 400；未知会话 404）。
+- **HTTP**：`GET /api/permission-presets`、`GET /api/sessions/:id/permission`、`PUT /api/sessions/:id/permission`（`yolo` 无 `confirm` 返回 409；未知预设 400；未知会话 404）。
 - **WS**：`set_permission_preset`（`{preset, confirm}`）切预设并回 `ready`；`ready` 增加 `permission_preset` / `permission_presets` / `permission_skip_confirmations`。
 - **TUI/CLI**：`/permission` 无参输出预设表与当前预设，`/permission <preset>` 切预设，未知名字报错；`/mode` 与 shift+tab 走会话级 `SetApprovalMode`。
-- **前端**：`Composer` 新增 `PermissionPresetSwitch` chip（列预设、显示 `profile · approval_mode`、`full` 带「需确认」），`App.tsx` 发 `set_permission_preset`；`frontend/dist` 已重建。
+- **前端**：`Composer` 新增 `PermissionPresetSwitch` chip（列预设、显示 `profile · approval_mode`、`yolo` 带「需确认」），`App.tsx` 发 `set_permission_preset`；`frontend/dist` 已重建。
 - **预设编辑 UI + full 二次确认（P2 已落地）**：`appdto.SettingsPayload` 增加 `permission_presets`（生效预设表：内置 + 配置覆盖）/ `default_permission_preset` / `permission_skip_confirmations`，`SettingsUpdate` 增加同名可写字段；`core/settings_update.go` 新增 `normalizePresetRows`（空行丢弃、缺 name / 无效 profile / 无效 approval_mode / 重名报错）与 `knownPresetName`（默认预设必须存在），改动记入 `Applied`。前端 `controls.tsx` 新增 `PermissionPresetsTable`（名称 / 权限画像 / approval_mode / 显示名 / 说明 / 需确认 / 删除 + 添加预设），接在设置面板「权限与审批」分区，并带默认预设下拉与「跳过预设确认」开关；`tomlPreview` 输出 `[[permission_presets]]` 块。`Composer` 的 `PermissionPresetSwitch` 选中 `requires_confirmation` 的预设时先在 chip 内弹一层确认（`role="alertdialog"`），确认才带 `confirm:true` 下发，不再依赖服务端 409 报错。
-- **未做**：无（预设编辑与 `full` 确认均已落地）。
+- **未做**：无（预设编辑与 `yolo` 确认均已落地）。
 
-**目标**：保留现有 `readonly/ask/auto/full` 语义，提供具名预设（把 `permission_profile` 与 `approval_mode` 捆绑）、默认预设、`custom` 派生、每会话持久选择和 UI catalog；不引入 OS 沙箱。
+**目标**：保留现有 `ro/ask/auto/yolo` 语义，提供具名预设（把 `permission_profile` 与 `approval_mode` 捆绑）、默认预设、`custom` 派生、每会话持久选择和 UI catalog；不引入 OS 沙箱。
 
 **改哪里（mjt）**
 
-- `internal/config/config.go`：新增 `PermissionPreset` 结构（`profile`、`approval_mode`、`label`、`description`、`requires_confirmation`）、`PermissionPresets` 表、`DefaultPermissionPreset`、`PermissionSkipConfirmations`。默认表提供 `readonly/ask/auto/full`。
+- `internal/config/config.go`：新增 `PermissionPreset` 结构（`profile`、`approval_mode`、`label`、`description`、`requires_confirmation`）、`PermissionPresets` 表、`DefaultPermissionPreset`、`PermissionSkipConfirmations`。默认表提供 `ro/ask/auto/yolo`。
 - `internal/appdto/permission.go`：`PresetOption`、`PermissionCatalog`、`PermissionSelection`。
 - `internal/app/agent/core/runtime_permission.go`：新增 `CurrentPermissionPreset`、`SetPermissionPreset`、`PermissionCatalog`；`custom` 为派生值（当前 profile+approval 不匹配任何预设时返回，不可切换）；未知预设报错。
 - 每会话持久化：`store/types.go` 的 `SessionData` 增加 `PermissionPreset`（旧 JSON 为空，兼容）；`sessions.go` 保存/读取；`session_runtime.go` 在 `bindSession` 后应用会话预设。
 - 解决共享 `ApprovalPolicy`：`NewSessionRuntime` 把 `Policy: parent.Policy` 共享（`session_runtime.go:72-81`），`SetMode` 会影响所有会话。设计上给 `Runtime` 增加会话级 approval mode override，`buildBridge` 的 `BridgeHost` 增加 `ApprovalMode func() string`。
 - `policy/bridge.go`：**三处**都要改用会话级 approval mode，不能只改 `commandDecision`：① `commandDecision`（133-203 行）里的 `b.Policy.Mode()` 判断（含 157 行 `ApprovalAuto` 分支）；② `authorizeWrite`（362-409 行）；③ 审批记忆写入路径。否则 `auto` profile + 会话级 `manual` 的组合会算错。预设切换仍通过 profile + mode 两个真实 knob 写入。
 - `cmd/server/handler/agent.go`、`router/router.go`：新增 `GET /api/permissions/presets`、`PUT /api/sessions/:id/permission`；`readyMsg` 带 `permission_preset` 和 catalog。
-- `frontend/src/types.ts`、`App.tsx`、会话头部：显示当前预设与下拉切换，`full` 弹确认；`tui/commands.go`、`tui/render.go`、`tui/remote.go` 支持 `/permission`。
+- `frontend/src/types.ts`、`App.tsx`、会话头部：显示当前预设与下拉切换，`yolo` 弹确认；`tui/commands.go`、`tui/render.go`、`tui/remote.go` 支持 `/permission`。
 
 **cortex**：不需要改公开 API（只用现有 `permission_profile` 与 `approval_mode`）。
 
-**兼容性**：现有 `/permission readonly|ask|auto|full` 继续有效；默认预设从当前配置派生；`custom` 保留为派生值；新增字段对旧 session JSON 透明。
+**兼容性**：现有 `/permission ro|ask|auto|yolo` 继续有效；默认预设从当前配置派生；`custom` 保留为派生值；新增字段对旧 session JSON 透明。
 
 **分层**：config/appdto（L2）；core/policy（L4）；handler/tui/frontend（L6）。
 
-**工作量与风险**：配置级 1-2 天；加持久化、共享 policy 修复和 UI 约 3-4 天。风险中等（预设名与 profile 名混淆、共享 policy 跨会话串扰、`full` 确认被绕过、旧 `/permission` 回归）。
+**工作量与风险**：配置级 1-2 天；加持久化、共享 policy 修复和 UI 约 3-4 天。风险中等（预设名与 profile 名混淆、共享 policy 跨会话串扰、`yolo` 确认被绕过、旧 `/permission` 回归）。
 
 ### 3.5 会话标题生成（P1）
 
@@ -383,8 +383,8 @@ mjt 当前的三个确定性缺口：
 | **P1** | 工具结果落盘 Phase B：head/tail 保留、省略字节数、路径提示、`SkipTools` | 在 Phase A 基础上对齐 harness 的“可恢复预览”体验。**已完成**（cortex v1.75.19 `RetainHeadTail`/`SkipTools`/`NoticeFormatter` + mjt `tool_result_spill_head_tail`/`tool_result_spill_skip_tools`） | 1-2 天 | 中 |
 | **P1** | todo 渲染出口：cortex 按 session 分桶 + 返回完整 tasks；mjt 事件 + TUI/Web 清单 | 工具已注册但用户只能看到 JSON；修复 rebuild 丢状态和会话隔离。**已完成**（cortex v1.75.18 + mjt `bea7588`） | 1-2 天 | 低到中 |
 | **P1** | thinking 事件透传：mjt emit `thinking_delta` + **调大 OutputBufferSize**，TUI/Web 折叠展示 | cortex 已发 `EventTypeThinking`，mjt 在 `agent_events.go:51-59` 丢弃；透传前必须把 `OutputBufferSize` 从 10 调大否则丢事件。**已完成**（`sessionOutputBufferSize = 256` + `thinking_delta` 全链路 + `show_thinking` 展示开关） | 1 天 | 低到中 |
-| **P1** | 权限预设（配置级 + 当前会话切换） | 已有 `readonly/ask/auto/full` 事实预设，缺具名表、默认值和 UI。**已完成**（`config/permission_presets.go` + `core/permission_presets.go` + `GET /api/permission-presets` / `PUT /api/sessions/:id/permission` + WS `set_permission_preset` + `PermissionPresetSwitch` chip） | 2-3 天 | 中 |
-| **P2** | 权限预设持久化与完整 UI | 依赖 P1 预设模型；需处理 session JSON 兼容、TUI/Web 同步和确认流程。**已完成**（`store.SessionData.PermissionPreset` + 设置面板 `PermissionPresetsTable` 编辑 / 默认预设 / 跳过确认 + `full` 二次确认弹层） | 2-3 天 | 中 |
+| **P1** | 权限预设（配置级 + 当前会话切换） | 已有 `ro/ask/auto/yolo` 事实预设，缺具名表、默认值和 UI。**已完成**（`config/permission_presets.go` + `core/permission_presets.go` + `GET /api/permission-presets` / `PUT /api/sessions/:id/permission` + WS `set_permission_preset` + `PermissionPresetSwitch` chip） | 2-3 天 | 中 |
+| **P2** | 权限预设持久化与完整 UI | 依赖 P1 预设模型；需处理 session JSON 兼容、TUI/Web 同步和确认流程。**已完成**（`store.SessionData.PermissionPreset` + 设置面板 `PermissionPresetsTable` 编辑 / 默认预设 / 跳过确认 + `yolo` 二次确认弹层） | 2-3 天 | 中 |
 | **P2** | 全文检索增强：TUI 全文搜索、workspace scope、thinking 索引、跨进程增量对账 | 依赖 P1 搜索索引与 thinking 持久化决策。**已完成**（`tui/search_panel.go` + `store/search_fold.go` + `Msg.Thinking` + `SearchOptions.Workspace/Timeout` + `store/search_worker.go` 后台防抖 worker） | 2-4 天 | 中 |
 | **不做** | 执行主机 / SSH | 超出 local-first 定位，安全面大；cortex execution plane 未接入 in-tree pipeline | 5-10 天 | 高 |
 | **不做** | PTC 运行时（`run_code`/TypeScript 工具编排） | mjt 是 Go 单二进制、无 Node 运行时；cortex 无 PTC；成本与风险远高于当前收益 | 4-8 周以上 | 很高 |
@@ -398,7 +398,7 @@ mjt 当前的三个确定性缺口：
 4. ~~**重复提醒（1-2 天）**~~ — **已完成**（`core/tool_repeat_reminder.go` + `checkLoop` 只保留 period 2-4；`loop_guard_hard_stop` 可回退）。
 5. ~~**todo 渲染出口（1-2 天）**~~ — **已完成**（cortex v1.75.18 按 session 分桶 + 快照；mjt `todo` 事件 + TUI/Web 清单）。
 6. ~~**会话列表元数据索引（1-2 天，旁路 JSON）**~~ — **已完成**（`store/session_index.go`，`ListSessions` 只做 `ReadDir`+`stat`）。
-7. ~~**权限预设（1-2 天）**~~ — **已完成**：`policy/bridge.go` 三处改用会话级 approval mode；预设表 / 每会话持久化 / 设置面板编辑 UI / `full` 二次确认均已落地。
+7. ~~**权限预设（1-2 天）**~~ — **已完成**：`policy/bridge.go` 三处改用会话级 approval mode；预设表 / 每会话持久化 / 设置面板编辑 UI / `yolo` 二次确认均已落地。
 8. ~~**会话标题（1-2 天）**~~ — **已完成**：复用 `lightweightLLMConfig`；Web 会话列表已有「刷新标题」按钮。
 9. ~~**全文检索（3-5 天）**~~ — **已完成**：选型定为纯 Go 倒排（trigram + CJK 字符对），未引入 SQLite；`GET /api/sessions/search` + Web 侧边栏 snippet 高亮；P2 增强（TUI `/search`、workspace scope、`thinking` 索引、250ms 查询超时、后台防抖 worker）也已落地。
 

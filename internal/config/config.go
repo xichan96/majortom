@@ -114,11 +114,11 @@ type Config struct {
 	ShowThinking bool          `toml:"show_thinking"`
 	Models       []ModelConfig `toml:"models,omitempty"`
 	// 权限画像、Hook 与审计
-	PermissionProfile    string            `toml:"permission_profile,omitempty"` // readonly / ask / auto / full
+	PermissionProfile    string            `toml:"permission_profile,omitempty"` // ro / ask / auto / yolo
 	RolePermissions      map[string]string `toml:"role_permissions,omitempty"`
 	WorkspacePermissions map[string]string `toml:"workspace_permissions,omitempty"`
 	// 权限预设：把 permission_profile 与 approval_mode 捆绑成具名预设（docs/designs/harness-borrowing.md §3.4）。
-	// 内置 readonly/ask/auto/full 四个预设；同名条目覆盖内置预设。
+	// 内置 ro/ask/auto/yolo 四个预设；同名条目覆盖内置预设。
 	PermissionPresets []PermissionPreset `toml:"permission_presets,omitempty"`
 	// DefaultPermissionPreset 是未指定预设时使用的预设名；空值表示沿用上面的 profile + approval_mode。
 	DefaultPermissionPreset string `toml:"default_permission_preset,omitempty"`
@@ -699,14 +699,14 @@ title_generation = true
 show_thinking = true
 # Trust the current project and load project-level .mjt/AGENTS.md / .majortom/rules (or /trust on in the TUI)
 # trust_project = false
-# Permission profile (readonly/ask/auto/full; empty follows approval_mode)
+# Permission profile (ro/ask/auto/yolo; empty follows approval_mode)
 # permission_profile = ""
-# Named permission presets bundle a profile with an approval mode (built-in: readonly / ask / auto / full).
+# Named permission presets bundle a profile with an approval mode (built-in: ro / ask / auto / yolo).
 # default_permission_preset = "ask"
 # permission_skip_confirmations = false
 # [[permission_presets]]
 # name = "review"
-# profile = "readonly"
+# profile = "ro"
 # approval_mode = "manual"
 # label = "Review"
 # description = "Read-only inspection"
@@ -714,7 +714,7 @@ show_thinking = true
 # [role_permissions]
 # ops = "ask"
 # [workspace_permissions]
-# "/srv/prod" = "readonly"
+# "/srv/prod" = "ro"
 # Audit log (default <data_dir>/audit.jsonl; set to "off" to disable)
 # audit_log = ""
 # Tool-chain telemetry (enabled by default, writes <data_dir>/traces/toolchain.jsonl; "off" disables it)

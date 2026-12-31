@@ -81,8 +81,12 @@ func (b *ApprovalBridge) profile() string {
 		return ""
 	}
 	switch strings.ToLower(strings.TrimSpace(b.Host.PermissionProfile())) {
-	case "readonly", "ask", "auto", "full":
+	case "ro", "readonly":
+		return "ro"
+	case "ask", "auto":
 		return strings.ToLower(strings.TrimSpace(b.Host.PermissionProfile()))
+	case "yolo", "full":
+		return "yolo"
 	}
 	return ""
 }
@@ -165,13 +169,13 @@ func (b *ApprovalBridge) commandDecision(ctx context.Context, command, cwd strin
 	res := b.Policy.Evaluate(command, cwd)
 	profile := b.profile()
 	switch profile {
-	case "full":
+	case "yolo":
 		return "allow", ""
-	case "readonly":
+	case "ro":
 		if res.Decision == DecisionAllow {
 			return "allow", ""
 		}
-		msg := "The read-only permission profile (readonly) denies commands that need confirmation or are forbidden:\n" + FormatPolicyResult(res)
+		msg := "The read-only permission profile (ro) denies commands that need confirmation or are forbidden:\n" + FormatPolicyResult(res)
 		b.audit("Bash", "denied_readonly", command, true)
 		return "deny", msg
 	case "ask":
@@ -393,12 +397,12 @@ func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, ar
 	}
 	profile := b.profile()
 	switch profile {
-	case "full":
+	case "yolo":
 		return true, nil
-	case "readonly":
+	case "ro":
 		path := stringArg(args, "file_path", "path")
 		b.audit(toolName, "denied_readonly", path, true)
-		return false, errors.New("The read-only permission profile (readonly) forbids writing files.")
+		return false, errors.New("The read-only permission profile (ro) forbids writing files.")
 	}
 	if profile == "auto" || (b.approvalMode() == ApprovalAuto && profile != "ask") {
 		path := stringArg(args, "file_path", "path")

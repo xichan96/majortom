@@ -6,22 +6,23 @@ import "strings"
 // 内置预设见 BuiltinPermissionPresets；配置里的同名条目覆盖内置预设。
 type PermissionPreset struct {
 	Name                 string `toml:"name"`
-	Profile              string `toml:"profile"`                 // readonly / ask / auto / full
+	Profile              string `toml:"profile"`                 // ro / ask / auto / yolo
 	ApprovalMode         string `toml:"approval_mode,omitempty"` // manual / auto
 	Label                string `toml:"label,omitempty"`
 	Description          string `toml:"description,omitempty"`
 	RequiresConfirmation bool   `toml:"requires_confirmation,omitempty"`
 }
 
-// BuiltinPermissionPresets 返回内置的四个权限预设（readonly / ask / auto / full）。
+// BuiltinPermissionPresets 返回内置的四个权限预设（ro / ask / auto / yolo）。
 //
-// 模式名与底层 profile 名保持一致：readonly / ask / auto / full。
+// 模式名与底层 profile 名保持一致：ro / ask / auto / yolo。
+// 旧名 full 仍作为兼容输入被接受并归一化为 yolo。
 func BuiltinPermissionPresets() []PermissionPreset {
 	return []PermissionPreset{
-		{Name: "readonly", Profile: "readonly", ApprovalMode: "manual", Label: "readonly", Description: "Read-only: allow reads, deny every write and prompt command"},
+		{Name: "ro", Profile: "ro", ApprovalMode: "manual", Label: "ro", Description: "Read-only: allow reads, deny every write and prompt command"},
 		{Name: "ask", Profile: "ask", ApprovalMode: "manual", Label: "ask", Description: "Ask: reads run without approval, high-risk actions need user confirmation"},
 		{Name: "auto", Profile: "auto", ApprovalMode: "auto", Label: "auto", Description: "Auto: run allow / prompt automatically, deny forbidden (classifier checked)"},
-		{Name: "full", Profile: "full", ApprovalMode: "auto", Label: "full", Description: "Full access: allow everything, use with care", RequiresConfirmation: true},
+		{Name: "yolo", Profile: "yolo", ApprovalMode: "auto", Label: "yolo", Description: "Yolo: allow everything, use with care", RequiresConfirmation: true},
 	}
 }
 
@@ -64,7 +65,11 @@ func normalizePermissionPresets(in []PermissionPreset) []PermissionPreset {
 			continue
 		}
 		switch p.Profile {
-		case "readonly", "ask", "auto", "full":
+		case "ro", "readonly":
+			p.Profile = "ro"
+		case "ask", "auto":
+		case "yolo", "full":
+			p.Profile = "yolo"
 		default:
 			continue
 		}

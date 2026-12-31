@@ -95,21 +95,21 @@ func TestBridgeAutoClassifierCommandVerdicts(t *testing.T) {
 		t.Fatalf("manual mode should not classify: classifier=%d approver=%d", calls, len(rec.calls))
 	}
 
-	// readonly denies without classifying; auto profile and full keep their meaning.
+	// ro denies without classifying; auto profile and full keep their meaning.
 	ap.SetMode("auto")
-	b.Host.PermissionProfile = func() string { return "readonly" }
+	b.Host.PermissionProfile = func() string { return "ro" }
 	if ok, _ := b.AuthorizeShell(ctx, "git commit -m test", ""); ok {
-		t.Fatal("readonly should deny prompt command")
+		t.Fatal("ro should deny prompt command")
 	}
 	if calls != 0 {
-		t.Fatalf("readonly must not classify, got %d calls", calls)
+		t.Fatalf("ro must not classify, got %d calls", calls)
 	}
 	b.Host.PermissionProfile = func() string { return "auto" }
 	verdict = "allow"
 	if ok, msg := b.AuthorizeShell(ctx, "git commit -m test", ""); !ok || calls != 1 {
 		t.Fatalf("auto profile should classify prompt command: ok=%v calls=%d msg=%s", ok, calls, msg)
 	}
-	b.Host.PermissionProfile = func() string { return "full" }
+	b.Host.PermissionProfile = func() string { return "yolo" }
 	calls = 0
 	if ok, _ := b.AuthorizeShell(ctx, "rm -rf /", ""); !ok || calls != 0 {
 		t.Fatalf("full profile must bypass classification: calls=%d", calls)

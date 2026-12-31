@@ -98,7 +98,7 @@ func TestScheduleTaskToolAcceptsTopLevelPermissionProfile(t *testing.T) {
 		"type":               "agent.task",
 		"schedule":           "0 3 * * *",
 		"enabled":            false,
-		"permission_profile": "readonly",
+		"permission_profile": "ro",
 		"config":             map[string]interface{}{"instruction": "say hello"},
 	}); err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -108,7 +108,7 @@ func TestScheduleTaskToolAcceptsTopLevelPermissionProfile(t *testing.T) {
 		t.Fatalf("enabled=false not honored: %#v", got["enabled"])
 	}
 	cfg := got["config"].(map[string]interface{})
-	if cfg["permission_profile"] != "readonly" {
+	if cfg["permission_profile"] != "ro" {
 		t.Fatalf("permission_profile not merged into config: %#v", cfg)
 	}
 }

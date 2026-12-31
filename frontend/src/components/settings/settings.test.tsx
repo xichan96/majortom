@@ -67,7 +67,7 @@ describe('设置草稿差异（editablePatch）', () => {
     const base = settings({ models: [{ provider: 'openai', model: 'a' }], role_permissions: { ops: 'ask' } })
     const draft = cloneSettings(base)
     draft.models[0].model = 'b'
-    draft.role_permissions.ops = 'full'
+    draft.role_permissions.ops = 'yolo'
     expect(base.models[0].model).toBe('a')
     expect(base.role_permissions.ops).toBe('ask')
   })
@@ -97,7 +97,7 @@ describe('设置草稿差异（editablePatch）', () => {
   it('权限预设相关字段改动会进补丁', () => {
     const base = settings({ permission_presets: [{ name: 'ask', profile: 'ask', approval_mode: 'manual' }] })
     const draft = cloneSettings(base)
-    draft.permission_presets = [{ name: 'review', profile: 'readonly', approval_mode: 'manual' }]
+    draft.permission_presets = [{ name: 'review', profile: 'ro', approval_mode: 'manual' }]
     draft.default_permission_preset = 'review'
     draft.permission_skip_confirmations = true
     const patch = editablePatch(draft, base)
@@ -198,14 +198,14 @@ describe('设置分区渲染冒烟', () => {
       <PermissionPresetsTable
         presets={[
           { name: 'ask', profile: 'ask', approval_mode: 'manual', label: 'Ask' },
-          { name: 'review', profile: 'readonly', approval_mode: 'manual', label: 'Review', requires_confirmation: true },
+          { name: 'review', profile: 'ro', approval_mode: 'manual', label: 'Review', requires_confirmation: true },
         ]}
         onChange={() => undefined}
       />,
     ))
     expect(html).toContain('review')
     expect(html).toContain('Review')
-    expect(html).toContain('readonly')
+    expect(html).toContain('ro')
     expect(html).toContain('checked')
     expect(html).toContain('添加预设')
     const empty = plain(renderToString(<PermissionPresetsTable presets={[]} onChange={() => undefined} />))
@@ -248,7 +248,7 @@ describe('源文件预览', () => {
     const text = tomlPreview(settings({
       default_permission_preset: 'review',
       permission_skip_confirmations: true,
-      permission_presets: [{ name: 'review', profile: 'readonly', approval_mode: 'manual', label: 'Review', requires_confirmation: true }],
+      permission_presets: [{ name: 'review', profile: 'ro', approval_mode: 'manual', label: 'Review', requires_confirmation: true }],
     }))
     expect(text).toContain('default_permission_preset = "review"')
     expect(text).toContain('permission_skip_confirmations = true')

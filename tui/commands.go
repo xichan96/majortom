@@ -60,7 +60,7 @@ func (m *model) handleLocalCommand(text string) (bool, tea.Cmd) { //nolint:gocog
   /search [query]          Full-text search across saved sessions
   /model                   Open searchable model picker
   /reasoning [level]       View/set reasoning effort (off/low/medium/high/xhigh)
-  /permission [profile]    View/switch permission profile (readonly/ask/auto/full)
+  /permission [profile]    View/switch permission profile (ro/ask/auto/yolo)
   /rules                   View loaded global/project rules
   /init                    Analyze project and create/update rules (.mjt/AGENTS.md)
   /trust [status|on|off]   Trust/untrust current project rules
@@ -88,7 +88,7 @@ Keys:
   Type + enter while a task is running: message is queued and sent after the task
   ctrl+c Interrupt current task; double-press when idle to quit
   ctrl+o Expand / collapse tool output
-  shift+tab Cycle permission mode (readonly / ask / auto)
+  shift+tab Cycle permission mode (ro / ask / auto)
   ? Show keybindings overlay
   Approval: ↑/↓ select, enter confirm, y allow once, s session, a always, n/esc deny`)})
 		return true, nil

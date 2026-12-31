@@ -16,7 +16,7 @@ func TestRenderBackgroundTasksPanel(t *testing.T) {
 	now := time.Now()
 	tasks := []agent.BackgroundTaskRecord{
 		{ID: "6b302daed5a93a1d2257c56c55f07588", Status: "running", PermissionProfile: "auto", Workspace: "/repo/app", StartedAt: now.Add(-2 * time.Second)},
-		{ID: "9f1a2c3d4e5f60718293a4b5c6d7e8f9", Status: "done", PermissionProfile: "readonly", Workspace: "/repo/app", DurationMS: 3200, FinishedAt: now, Output: "all good"},
+		{ID: "9f1a2c3d4e5f60718293a4b5c6d7e8f9", Status: "done", PermissionProfile: "ro", Workspace: "/repo/app", DurationMS: 3200, FinishedAt: now, Output: "all good"},
 		{ID: "00000000000000000000000000000000", Status: "done", PermissionProfile: "auto", FinishedAt: now.Add(-time.Hour)},
 	}
 	panel := renderBackgroundTasksPanel(tasks, 60, st)
@@ -48,7 +48,7 @@ func TestBackgroundTasksPanelInteractive(t *testing.T) {
 	now := time.Now()
 	tasks := []agent.BackgroundTaskRecord{
 		{ID: "aaaa1111bbbb2222", Status: "running", PermissionProfile: "auto", Workspace: "/repo/app", StartedAt: now.Add(-2 * time.Second), Instruction: "run the test suite", Output: "line one\nline two"},
-		{ID: "cccc3333dddd4444", Status: "queued", PermissionProfile: "readonly", StartedAt: now, Output: "all good", TotalTokens: 1200, ToolCalls: 3, CostUSD: 0.0123},
+		{ID: "cccc3333dddd4444", Status: "queued", PermissionProfile: "ro", StartedAt: now, Output: "all good", TotalTokens: 1200, ToolCalls: 3, CostUSD: 0.0123},
 	}
 	// 关闭状态保持紧凑只读列表。
 	closed := renderBackgroundTasksPanelWithState(tasks, bgTaskPanelState{}, 70, st)

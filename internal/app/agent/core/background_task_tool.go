@@ -29,7 +29,7 @@ func (t *backgroundTaskTool) Schema() map[string]interface{} {
 			"action":             map[string]interface{}{"type": "string", "enum": []string{"start", "status", "list", "cancel", "wait"}, "description": "Action to perform (default start)"},
 			"instruction":        str("Task instruction for the background agent (required for start)"),
 			"model":              str("Optional model override (defaults to the caller model)"),
-			"permission_profile": str("Optional permission profile; may only narrow the caller's effective profile (readonly / ask / auto / full)"),
+			"permission_profile": str("Optional permission profile; may only narrow the caller's effective profile (ro / ask / auto / yolo)"),
 			"timeout_seconds":    map[string]interface{}{"type": "integer", "description": "Optional task timeout in seconds"},
 			"max_steps":          map[string]interface{}{"type": "integer", "description": "Optional maximum model steps (capped by config)"},
 			"task_id":            str("Task id for status/cancel/wait"),

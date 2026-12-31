@@ -12,7 +12,7 @@ import (
 
 // Permission presets (docs/designs/harness-borrowing.md §3.4).
 //
-// A preset bundles the permission profile (readonly / ask / auto / full) with an
+// A preset bundles the permission profile (ro / ask / auto / yolo) with an
 // approval mode (manual / auto). Switching a preset writes both real knobs
 // (Config.PermissionProfile and the session approval mode) and persists the
 // choice on the session so a reconnect keeps it. The profile / approval mode
@@ -176,7 +176,7 @@ func (rt *Runtime) PermissionCatalog() appdto.PermissionCatalog {
 
 // SetPermissionPreset switches the session to the named preset: it writes the
 // preset's profile and approval mode and persists the choice on the session.
-// The full preset (or any preset marked requires_confirmation) is refused unless
+// The yolo preset (or any preset marked requires_confirmation) is refused unless
 // confirm is true or permission_skip_confirmations is set.
 func (rt *Runtime) SetPermissionPreset(name string, confirm bool) error {
 	if rt == nil {

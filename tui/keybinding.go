@@ -12,7 +12,7 @@ import (
 )
 
 func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocognit,gocyclo,funlen // moved verbatim from model.go; pre-existing complexity
-	// shift+tab 在权限模式之间轮换（readonly / ask / auto …，跳过需要确认的 full），
+	// shift+tab 在权限模式之间轮换（ro / ask / auto …，跳过需要确认的 full），
 	// 必须在最前面处理：恢复 session 后 m.pending / m.picker / 建议列表
 	// 等状态都可能残留，放在后面会被这些分支提前 return 吞掉（表现为按键完全没反应）。
 	if msg.String() == "shift+tab" {

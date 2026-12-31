@@ -98,7 +98,7 @@ export function ModelsTable({ models, onChange }: { models: ModelConfig[]; onCha
 
 // ---------- 权限预设表 ----------
 
-const PRESET_PROFILES = ['readonly', 'ask', 'auto', 'full']
+const PRESET_PROFILES = ['ro', 'ask', 'auto', 'yolo']
 const PRESET_MODES = ['', 'manual', 'auto']
 
 const blankPreset = (): PermissionPreset => ({ name: '', profile: 'ask', approval_mode: 'manual' })

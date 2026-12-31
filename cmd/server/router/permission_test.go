@@ -49,10 +49,10 @@ func TestPermissionPresetsAPI(t *testing.T) {
 		t.Fatalf("GET session permission: %d %s", status, body)
 	}
 
-	// full requires confirmation: 409 without confirm.
-	status, body = doJSON(t, http.MethodPut, srv.URL+"/api/sessions/"+created.ID+"/permission", map[string]any{"preset": "full"})
+	// yolo requires confirmation: 409 without confirm.
+	status, body = doJSON(t, http.MethodPut, srv.URL+"/api/sessions/"+created.ID+"/permission", map[string]any{"preset": "yolo"})
 	if status != http.StatusConflict {
-		t.Fatalf("PUT full without confirm: %d %s, want 409", status, body)
+		t.Fatalf("PUT yolo without confirm: %d %s, want 409", status, body)
 	}
 
 	status, body = doJSON(t, http.MethodPut, srv.URL+"/api/sessions/"+created.ID+"/permission", map[string]any{"preset": "ask"})

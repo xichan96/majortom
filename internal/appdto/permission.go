@@ -2,9 +2,9 @@ package appdto
 
 // Permission presets (docs/designs/harness-borrowing.md §3.4).
 //
-// A preset bundles a permission profile (readonly / ask / auto / full) with an
+// A preset bundles a permission profile (ro / ask / auto / yolo) with an
 // approval mode (manual / auto) under a name the user can pick. The built-in
-// presets are readonly / ask / auto / full; a session may persist its own choice.
+// presets are ro / ask / auto / yolo; a session may persist its own choice.
 // "custom" is a derived value: the current profile + approval mode matches no
 // preset, so there is nothing to switch to.
 

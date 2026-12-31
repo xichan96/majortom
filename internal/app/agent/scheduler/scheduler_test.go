@@ -51,7 +51,7 @@ func TestTaskValidate(t *testing.T) {
 		},
 		{
 			name:    "bad permission profile",
-			task:    Task{Type: TypeAgentRun, Schedule: "* * * * *", Config: TaskConfig{Instruction: "do it", PermissionProfile: "yolo"}},
+			task:    Task{Type: TypeAgentRun, Schedule: "* * * * *", Config: TaskConfig{Instruction: "do it", PermissionProfile: "bogus"}},
 			wantErr: "unknown permission profile",
 		},
 		{

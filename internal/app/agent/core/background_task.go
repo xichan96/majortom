@@ -46,13 +46,13 @@ func bgInt(v, def int) int {
 
 func profileRank(p string) int {
 	switch normalizePermissionProfile(p) {
-	case "readonly":
+	case "ro":
 		return 0
 	case "ask":
 		return 1
 	case "auto":
 		return 2
-	case "full":
+	case "yolo":
 		return 3
 	default:
 		return -1
@@ -61,7 +61,7 @@ func profileRank(p string) int {
 
 func callerEffectiveProfile(rt *Runtime) string {
 	if rt == nil {
-		return "readonly"
+		return "ro"
 	}
 	if p := rt.EffectivePermissionProfile(); p != "" {
 		return p
@@ -227,8 +227,8 @@ func (m *backgroundTaskManager) Start(caller *Runtime, req startBackgroundTaskRe
 	if requested == "" {
 		requested = callerProfile
 	}
-	if requested == "full" && !m.host.Config.BackgroundTaskAllowFullPermission {
-		return BackgroundTaskRecord{}, errors.New("full permission is not allowed for background tasks")
+	if requested == "yolo" && !m.host.Config.BackgroundTaskAllowFullPermission {
+		return BackgroundTaskRecord{}, errors.New("yolo permission is not allowed for background tasks")
 	}
 	if profileRank(requested) < 0 || profileRank(requested) > profileRank(callerProfile) {
 		return BackgroundTaskRecord{}, fmt.Errorf("permission_profile %q cannot exceed the caller profile %q", requested, callerProfile)

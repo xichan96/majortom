@@ -841,7 +841,7 @@ func renderShortcutOverlay(width int, s styles.Styles) string {
 	items := [][2]string{
 		{"enter", "send message"},
 		{"alt+enter / ctrl+j", "newline in input"},
-		{"shift+tab", "cycle permission mode (readonly / ask / auto)"},
+		{"shift+tab", "cycle permission mode (ro / ask / auto)"},
 		{"ctrl+c", "interrupt task; double-press when idle to quit"},
 		{"ctrl+v", "paste image from clipboard (or drag image file into terminal)"},
 		{"ctrl+o", "expand / collapse tool output"},

@@ -22,10 +22,10 @@ export interface SectionCtx {
 }
 
 const PERMISSION_OPTIONS = [
-  { value: 'readonly', label: 'readonly' },
+  { value: 'ro', label: 'ro' },
   { value: 'ask', label: 'ask' },
   { value: 'auto', label: 'auto' },
-  { value: 'full', label: 'full' },
+  { value: 'yolo', label: 'yolo' },
 ]
 
 // ---------- 模型与 LLM ----------
@@ -739,7 +739,7 @@ export function PermSection({ ctx }: { ctx: SectionCtx }) {
 
       <div className="panel">
         <div className="panel-title">{t('具名权限预设（permission_presets）')}</div>
-        <p className="set-sub">{t('预设把权限画像与审批模式捆绑成一个可切换的名字；内置 readonly / ask / auto / full，同名行覆盖内置预设，新行追加。')}</p>
+        <p className="set-sub">{t('预设把权限画像与审批模式捆绑成一个可切换的名字；内置 ro / ask / auto / yolo，同名行覆盖内置预设，新行追加。')}</p>
         <PermissionPresetsTable
           presets={draft.permission_presets || []}
           onChange={(next) => set('permission_presets', next)}

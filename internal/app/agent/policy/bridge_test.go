@@ -100,17 +100,17 @@ func TestBridgeCommandProfilesAndPrompt(t *testing.T) {
 		t.Fatalf("auto mode should deny forbidden: ok=%v reason=%s", ok, reason)
 	}
 
-	// permission profiles readonly / full / ask
+	// permission profiles ro / full / ask
 	ap.SetMode("manual")
 	rec.approve = true
-	b.Host.PermissionProfile = func() string { return "readonly" }
+	b.Host.PermissionProfile = func() string { return "ro" }
 	if ok, _ := b.AuthorizeShell(ctx, "rm -rf /tmp/x", ""); ok {
-		t.Fatal("readonly should deny prompt command")
+		t.Fatal("ro should deny prompt command")
 	}
 	if ok, _ := b.AuthorizeShell(ctx, "ls /tmp", ""); !ok {
-		t.Fatal("readonly should allow read-only command")
+		t.Fatal("ro should allow read-only command")
 	}
-	b.Host.PermissionProfile = func() string { return "full" }
+	b.Host.PermissionProfile = func() string { return "yolo" }
 	if ok, reason := b.AuthorizeShell(ctx, "rm -rf /", ""); !ok {
 		t.Fatalf("full should allow forbidden: %s", reason)
 	}
@@ -182,15 +182,15 @@ func TestBridgeWriteApprovalAndRemember(t *testing.T) {
 	if len(rec.calls) != 1 || !strings.Contains(rec.calls[0].Detail, "a.txt") {
 		t.Fatalf("unexpected write request: %+v", rec.calls)
 	}
-	// readonly denies writes
-	b.Host.PermissionProfile = func() string { return "readonly" }
+	// ro denies writes
+	b.Host.PermissionProfile = func() string { return "ro" }
 	if _, err := b.Request(context.Background(), approval.BridgeRequest{
 		ID: "req-2", Kind: approval.KindApproval, SessionID: "s1", Title: "Edit", Payload: payload,
 	}); err == nil {
-		t.Fatal("readonly should deny write")
+		t.Fatal("ro should deny write")
 	}
 	// plan mode blocks writes
-	b.Host.PermissionProfile = func() string { return "full" }
+	b.Host.PermissionProfile = func() string { return "yolo" }
 	b.Host.PlanMode = func() bool { return true }
 	if _, err := b.Request(context.Background(), approval.BridgeRequest{
 		ID: "req-3", Kind: approval.KindApproval, SessionID: "s1", Title: "Write", Payload: payload,

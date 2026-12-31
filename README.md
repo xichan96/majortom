@@ -4,7 +4,7 @@ A standalone, local-first coding agent. It runs on your machine, keeps its state
 and talks to whichever OpenAI-compatible or Anthropic endpoint you point it at.
 
 - **Role packs + skills** — switch persona and tool allow/deny lists with `@<role>` or `/role`.
-- **Tool-call approval policies** — `manual` / `auto` modes plus permission profiles (`readonly` / `ask` / `auto` / `full`). In auto mode / the `auto` profile, prompt commands and writes are judged by a lightweight LLM permission classifier (`allow` / `ask` / `deny`) before running.
+- **Tool-call approval policies** — `manual` / `auto` modes plus permission profiles (`ro` / `ask` / `auto` / `yolo`). In auto mode / the `auto` profile, prompt commands and writes are judged by a lightweight LLM permission classifier (`allow` / `ask` / `deny`) before running.
 - **Local, network and MCP tools** — Bash, file tools, web search/fetch, `memory`, `update_plan`, stdio MCP servers.
 - **Read-only subagents** — `delegate_to_agent` fans work out without giving away write access.
 - **Message queueing and automatic context compaction** — long sessions stay within the window.
@@ -227,7 +227,7 @@ Supported by the TUI, the plain-text REPL and the web console composer:
 | `/skills`, `/skill <name> <task>` | list skills / invoke a skill |
 | `/extensions` | list installed extensions and their tools |
 | `/model [model]`, `/provider [name] [model]` | show or switch model / provider |
-| `/permission [readonly\|ask\|auto\|full\|<preset>]` | show the presets or switch the permission preset / profile |
+| `/permission [ro\|ask\|auto\|yolo\|<preset>]` | show the presets or switch the permission preset / profile |
 | `/mode [manual\|auto]` | show or switch the approval mode |
 | `/policy` | show the approval policy and rules |
 | `/rules`, `/trust [on\|off]` | show loaded rules and trust status / trust the project |
@@ -285,10 +285,10 @@ web UI and the TUI are WebSocket clients. Once a session is open in the web UI, 
 same `--session` sees the same context and streamed output.
 
 The web console's **Settings** modal edits the same `config.toml` keys: the permission section shows the
-effective `permission_presets` table (built-in `readonly/ask/auto/full` plus your overrides — a row with a
+effective `permission_presets` table (built-in `ro/ask/auto/yolo` plus your overrides — a row with a
 built-in name overrides it, a new name is appended), the `default_permission_preset` a new session starts
 with, and `permission_skip_confirmations` for skipping the confirmation a preset marked
-`requires_confirmation` (the built-in `full`) would otherwise ask for. Switching to such a preset in the
+`requires_confirmation` (the built-in `yolo`) would otherwise ask for. Switching to such a preset in the
 composer chip asks for confirmation inline before the change is sent. The sidebar's session menu has a
 **Refresh title** action that calls `POST /api/sessions/{id}/title/refresh`; a user-pinned title is left
 alone.
@@ -306,7 +306,7 @@ HTTP routes:
 | `POST` | `/api/sessions/{id}/title/refresh` | regenerate the title from the first user message (`?force=1` overrides a user pin) |
 | `GET` | `/api/permission-presets` | selectable permission presets (built-in + config overrides) |
 | `GET` | `/api/sessions/{id}/permission` | the preset in effect for one session |
-| `PUT` | `/api/sessions/{id}/permission` | switch the session's preset (`{preset, confirm}`; `full` needs `confirm`) |
+| `PUT` | `/api/sessions/{id}/permission` | switch the session's preset (`{preset, confirm}`; `yolo` needs `confirm`) |
 | `DELETE` | `/api/sessions/{id}` | delete a session |
 | `GET` | `/api/sessions/{id}/traces?limit=10` | persisted turn traces, newest first (404 when the session does not exist) |
 | `GET` | `/api/settings` | settings snapshot |

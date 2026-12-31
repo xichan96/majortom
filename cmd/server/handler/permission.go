@@ -12,7 +12,7 @@ import (
 )
 
 // PermissionPresetsAPI serves GET /api/permission-presets: the selectable permission presets
-// (built-in readonly / ask / auto / full plus config overrides) and the host defaults.
+// (built-in ro / ask / auto / yolo plus config overrides) and the host defaults.
 func (h *Handler) PermissionPresetsAPI(c *gin.Context) {
 	cat := h.rt.PermissionCatalog()
 	cat.Current = ""

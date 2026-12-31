@@ -28,7 +28,7 @@ infrastructure.
    host, MCP or other extension tools are rejected.
 3. Extension tools require manual confirmation by default and are excluded from
    `--yes` auto-approval; explicit grants come only from `approve_tools` in
-   `config.toml` (manifest permissions are untrusted). Plan mode and readonly
+   `config.toml` (manifest permissions are untrusted). Plan mode and ro
    profile deny them.
 4. Disable revokes registrations immediately (`Registry.UnregisterExtension`)
    and rebuilds the session factory; crashes do not auto-restart in P0.

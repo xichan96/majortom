@@ -16,8 +16,8 @@ func TestSaveConfigRoundTripKeepsEditedKeys(t *testing.T) {
 		AutoCompact: false, CompactRatio: 0.6, ReserveTokens: 4096,
 		ContextWindow: 200000, MaxTokens: 8192, ReasoningEffort: "high",
 		PermissionProfile:    "ask",
-		RolePermissions:      map[string]string{"ops": "readonly"},
-		WorkspacePermissions: map[string]string{"/srv/prod": "full"},
+		RolePermissions:      map[string]string{"ops": "ro"},
+		WorkspacePermissions: map[string]string{"/srv/prod": "yolo"},
 		ModelAliases:         map[string]string{"fast": "openai/gpt-4o-mini"},
 		Models: []ModelConfig{{
 			Provider: "openai", Model: "gpt-4o-mini", ContextWindow: 128000, MaxOutput: 16384,
@@ -50,7 +50,7 @@ func TestSaveConfigRoundTripKeepsEditedKeys(t *testing.T) {
 	if got.Provider != cfg.Provider || got.MaxSteps != 7 || got.AutoCompact || got.CompactRatio != 0.6 {
 		t.Fatalf("roundtrip lost scalar keys: %+v", got)
 	}
-	if got.RolePermissions["ops"] != "readonly" || got.WorkspacePermissions["/srv/prod"] != "full" {
+	if got.RolePermissions["ops"] != "ro" || got.WorkspacePermissions["/srv/prod"] != "yolo" {
 		t.Fatalf("roundtrip lost permission maps: %+v", got.RolePermissions)
 	}
 	if got.ModelAliases["fast"] != "openai/gpt-4o-mini" {

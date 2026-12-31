@@ -73,10 +73,10 @@ is implemented.
 2. **Permission model**
    - `permission_profile` is a model-supplied tool argument. It must never
      escalate beyond the caller's effective profile (`EffectivePermissionProfile`):
-     a `readonly`/`ask` caller cannot request `auto`/`full`. The task may only
+     a `ro`/`ask` caller cannot request `auto`/`yolo`. The task may only
      narrow the profile.
    - Default profile for `background_task` is the caller's effective profile
-     (or narrower), not `auto`. `full` is unavailable for background tasks
+     (or narrower), not `auto`. `yolo` is unavailable for background tasks
      unless explicitly enabled by config.
    - `forbidden` policy decisions remain denied in every profile.
    - The non-interactive approver must not be an implicit `allowAll`. For
@@ -319,7 +319,7 @@ All follow the existing flat TOML style, `MAJORTOM_*` env overrides and
   `timeout`; `queued` semantics, cancel on queued/running (idempotent, race with
   completion/timeout); `wait` timeout/cancel bounds; ownership checks on
   `status/list/wait/cancel`; cross-session access rejected; permission profile
-  narrowing only (readonly/ask cannot request auto/full); default profile
+  narrowing only (ro/ask cannot request auto/yolo); default profile
   equals caller or narrower; classifier still active in automated tasks;
   approver never blocks (no live connection) and forbidden stays denied;
   `background_task`/`schedule_task`/`question`/`delegate_to_agent` unavailable

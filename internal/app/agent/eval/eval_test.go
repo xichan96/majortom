@@ -73,12 +73,12 @@ func TestExternalScenarioValidation(t *testing.T) {
 		},
 		{
 			name: "permission profile not allowed",
-			body: `{"name":"x","steps":[{"content":"hi"}],"config":{"permission_profile":"full"},"expect":{"outcome":"completed"}}`,
+			body: `{"name":"x","steps":[{"content":"hi"}],"config":{"permission_profile":"yolo"},"expect":{"outcome":"completed"}}`,
 			want: "unknown",
 		},
 		{
 			name: "approval mode full not allowed",
-			body: `{"name":"x","steps":[{"content":"hi"}],"config":{"approval_mode":"full"},"expect":{"outcome":"completed"}}`,
+			body: `{"name":"x","steps":[{"content":"hi"}],"config":{"approval_mode":"yolo"},"expect":{"outcome":"completed"}}`,
 			want: "not allowed",
 		},
 		{

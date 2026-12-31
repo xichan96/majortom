@@ -98,8 +98,8 @@ func TestSettingsPutPersistsAndReloads(t *testing.T) {
 	body := map[string]any{
 		"provider": "anthropic", "base_url": "https://api.anthropic.com", "model": "claude-sonnet-4",
 		"approval_mode": "auto", "permission_profile": "ask", "max_steps": 12,
-		"role_permissions":      map[string]string{"ops": "readonly"},
-		"workspace_permissions": map[string]string{"/srv/prod": "readonly"},
+		"role_permissions":      map[string]string{"ops": "ro"},
+		"workspace_permissions": map[string]string{"/srv/prod": "ro"},
 		"model_aliases":         map[string]string{"fast": "openai/gpt-4o-mini"},
 		"models":                []map[string]any{{"provider": "openai", "model": "gpt-4o-mini", "context_window": 128000}},
 		"mcp_servers":           []map[string]any{{"name": "fs", "command": "npx", "args": []string{"-y", "x"}}},
@@ -143,7 +143,7 @@ func TestSettingsPutPersistsAndReloads(t *testing.T) {
 	if out.Snapshot.Settings.ApprovalMode != "auto" || out.Snapshot.Settings.MaxSteps != 12 {
 		t.Fatalf("approval/max_steps not applied: %s", raw)
 	}
-	if out.Snapshot.Settings.RolePerms["ops"] != "readonly" {
+	if out.Snapshot.Settings.RolePerms["ops"] != "ro" {
 		t.Fatalf("role permissions not applied: %s", raw)
 	}
 	if !strings.Contains(out.Snapshot.Rules.GlobalContent, "测试规则") {

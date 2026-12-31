@@ -136,9 +136,9 @@ func TestBackgroundTaskCancelAndPermissionNarrowing(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// Caller with readonly profile cannot request auto or full.
+	// Caller with ro profile cannot request auto or yolo.
 	rt := newBackgroundTaskTestRuntime(t, srv.URL+"/v1", func(c *config.Config) {
-		c.PermissionProfile = "readonly"
+		c.PermissionProfile = "ro"
 	})
 	tool := &backgroundTaskTool{rt: rt}
 	if _, err := tool.Execute(context.Background(), map[string]interface{}{
@@ -147,25 +147,25 @@ func TestBackgroundTaskCancelAndPermissionNarrowing(t *testing.T) {
 		t.Fatalf("permission escalation should fail, got %v", err)
 	}
 	if _, err := tool.Execute(context.Background(), map[string]interface{}{
-		"action": "start", "instruction": "x", "permission_profile": "full",
+		"action": "start", "instruction": "x", "permission_profile": "yolo",
 	}); err == nil {
-		t.Fatal("full profile should be rejected by default")
+		t.Fatal("yolo profile should be rejected by default")
 	}
 
-	// Caller auto can narrow to readonly and cancel a running task.
+	// Caller auto can narrow to ro and cancel a running task.
 	rt2 := newBackgroundTaskTestRuntime(t, srv.URL+"/v1", func(c *config.Config) {
 		c.PermissionProfile = "auto"
 	})
 	tool2 := &backgroundTaskTool{rt: rt2}
 	out, err := tool2.Execute(context.Background(), map[string]interface{}{
-		"action": "start", "instruction": "slow task", "permission_profile": "readonly",
+		"action": "start", "instruction": "slow task", "permission_profile": "ro",
 	})
 	if err != nil {
 		t.Fatalf("start slow: %v", err)
 	}
 	m, _ := out.(map[string]interface{})
 	taskID, _ := m["task_id"].(string)
-	if m["permission_profile"] != "readonly" {
+	if m["permission_profile"] != "ro" {
 		t.Fatalf("profile not narrowed: %+v", out)
 	}
 	time.Sleep(100 * time.Millisecond)

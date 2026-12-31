@@ -60,12 +60,12 @@ internal/app/agent/scheduler/
 |---|---|
 | `commandDecision` `:141` | `forbidden` 仍 deny，其余 **allow** |
 | `authorizeWrite` `:325` | **allow** |
-| `full` 分支 | 直接 allow，连 forbidden 也不拦 |
+| `yolo` 分支 | 直接 allow，连 forbidden 也不拦 |
 
-注意：`auto` / `full` 画像下 **approver 根本不会被调用** —— 放行是画像直接给的，
+注意：`auto` / `yolo` 画像下 **approver 根本不会被调用** —— 放行是画像直接给的，
 `allowAllApprover` 只在用户显式把画像改成 `ask`（或留空走 `approval_mode`）时才生效。
 
-**不用 `full`**：`full` 连 `forbidden` 命令都放行，`auto` 保留了策略层最后一道拦截。
+**不用 `yolo`**：`yolo` 连 `forbidden` 命令都放行，`auto` 保留了策略层最后一道拦截。
 
 ### 3. 轮数上限复用 `MaxSteps`
 
@@ -294,8 +294,8 @@ const RIGHT_TABS = [
   `auto` 模式下 approver 不被调用，连审计都少一层。被否决。
 - **非交互 approver 默认拒绝**。安全但定时任务只能做只读的事，价值被削掉大半。
   被否决，改为「默认 `auto` 画像 + approver 放行」的组合。
-- **默认 `readonly` 画像**。定时任务连写文件都做不了，实用价值太低。被否决，默认 `auto`。
-- **默认 `full` 画像**。连 `forbidden` 命令都放行，安全边界太薄。被否决，用 `auto`。
+- **默认 `ro` 画像**。定时任务连写文件都做不了，实用价值太低。被否决，默认 `auto`。
+- **默认 `yolo` 画像**。连 `forbidden` 命令都放行，安全边界太薄。被否决，用 `auto`。
 - **复用 `core.Runtime.RunShell` 跑脚本**。`cmd.Env = os.Environ()` 泄漏环境变量，
   超时固定 120s，输出只留头部。被否决。
 - **用 `cron.WithChain(cron.SkipIfStillRunning(...))`**。logger 在 `Reload()` 时重置，

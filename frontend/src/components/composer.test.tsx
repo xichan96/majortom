@@ -7,10 +7,10 @@ import type { PermissionPreset } from '../types'
 const plain = (html: string) => html.replace(/<!--.*?-->/g, '')
 
 const PRESETS: PermissionPreset[] = [
-  { name: 'readonly', profile: 'readonly', approval_mode: 'manual', label: 'Read only' },
+  { name: 'ro', profile: 'ro', approval_mode: 'manual', label: 'Read only' },
   { name: 'ask', profile: 'ask', approval_mode: 'manual', label: 'Ask' },
   { name: 'auto', profile: 'auto', approval_mode: 'auto', label: 'Auto' },
-  { name: 'full', profile: 'full', approval_mode: 'auto', label: 'Full access', requires_confirmation: true },
+  { name: 'yolo', profile: 'yolo', approval_mode: 'auto', label: 'Full access', requires_confirmation: true },
 ]
 
 describe('权限预设开关', () => {

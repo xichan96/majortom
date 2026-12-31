@@ -264,9 +264,9 @@ func TestEffectivePermissionProfile(t *testing.T) {
 	dir := t.TempDir()
 	rt := &Runtime{
 		Config: Config{
-			PermissionProfile:    "readonly",
+			PermissionProfile:    "ro",
 			RolePermissions:      map[string]string{"ops": "auto"},
-			WorkspacePermissions: map[string]string{dir: "full"},
+			WorkspacePermissions: map[string]string{dir: "yolo"},
 		},
 		ActiveRole: "ops",
 		Workspace:  dir,
@@ -276,15 +276,15 @@ func TestEffectivePermissionProfile(t *testing.T) {
 		t.Fatalf("role override = %q", got)
 	}
 	rt.ActiveRole = "dev"
-	if got := rt.EffectivePermissionProfile(); got != "full" {
+	if got := rt.EffectivePermissionProfile(); got != "yolo" {
 		t.Fatalf("workspace override = %q", got)
 	}
 	rt.Config.WorkspacePermissions = nil
-	if got := rt.EffectivePermissionProfile(); got != "readonly" {
+	if got := rt.EffectivePermissionProfile(); got != "ro" {
 		t.Fatalf("global profile = %q", got)
 	}
 	rt.ApplyPermissionProfile()
-	if rt.Toolbox.PermissionProfile != "readonly" {
+	if rt.Toolbox.PermissionProfile != "ro" {
 		t.Fatalf("apply failed: %q", rt.Toolbox.PermissionProfile)
 	}
 }

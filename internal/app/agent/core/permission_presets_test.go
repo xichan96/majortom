@@ -31,14 +31,14 @@ func TestPermissionPresetCatalogBuiltin(t *testing.T) {
 	if len(cat.Presets) != 4 {
 		t.Fatalf("expected 4 built-in presets, got %d", len(cat.Presets))
 	}
-	want := []string{"readonly", "ask", "auto", "full"}
+	want := []string{"ro", "ask", "auto", "yolo"}
 	for i, name := range want {
 		if cat.Presets[i].Name != name {
 			t.Fatalf("preset %d = %q, want %q", i, cat.Presets[i].Name, name)
 		}
 	}
 	if !cat.Presets[3].RequiresConfirmation {
-		t.Fatal("full preset must require confirmation")
+		t.Fatal("yolo preset must require confirmation")
 	}
 	// Default config: manual approval + empty profile => matches no preset.
 	if cat.Current != appdto.PermissionPresetCustom {
@@ -52,8 +52,8 @@ func TestPermissionPresetCatalogBuiltin(t *testing.T) {
 func TestPermissionPresetCatalogConfigOverride(t *testing.T) {
 	rt := newPresetTestRuntime(t, func(c *Config) {
 		c.PermissionPresets = []config.PermissionPreset{
-			{Name: "review", Profile: "readonly", ApprovalMode: "manual", Label: "Review"},
-			{Name: "auto", Profile: "full", ApprovalMode: "auto", RequiresConfirmation: true},
+			{Name: "review", Profile: "ro", ApprovalMode: "manual", Label: "Review"},
+			{Name: "auto", Profile: "yolo", ApprovalMode: "auto", RequiresConfirmation: true},
 		}
 		c.DefaultPermissionPreset = "review"
 		c.PermissionSkipConfirmations = true
@@ -66,7 +66,7 @@ func TestPermissionPresetCatalogConfigOverride(t *testing.T) {
 		t.Fatalf("default preset = %q, want review", cat.DefaultPreset)
 	}
 	// The override replaced the built-in auto preset.
-	if got := cat.Presets[2]; got.Name != "auto" || got.Profile != "full" || !got.RequiresConfirmation {
+	if got := cat.Presets[2]; got.Name != "auto" || got.Profile != "yolo" || !got.RequiresConfirmation {
 		t.Fatalf("auto preset not overridden: %+v", got)
 	}
 	if !cat.SkipConfirmations {
@@ -102,27 +102,27 @@ func TestSetPermissionPresetWritesProfileAndMode(t *testing.T) {
 
 func TestSetPermissionPresetFullNeedsConfirm(t *testing.T) {
 	rt := newPresetTestRuntime(t, nil)
-	err := rt.SetPermissionPreset("full", false)
+	err := rt.SetPermissionPreset("yolo", false)
 	if err == nil {
-		t.Fatal("full preset without confirm must fail")
+		t.Fatal("yolo preset without confirm must fail")
 	}
 	if !strings.Contains(err.Error(), "confirmation") {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got := rt.EffectivePermissionProfile(); got == "full" {
+	if got := rt.EffectivePermissionProfile(); got == "yolo" {
 		t.Fatal("profile must not change when the preset is refused")
 	}
-	if err := rt.SetPermissionPreset("full", true); err != nil {
-		t.Fatalf("confirmed full preset: %v", err)
+	if err := rt.SetPermissionPreset("yolo", true); err != nil {
+		t.Fatalf("confirmed yolo preset: %v", err)
 	}
-	if got := rt.EffectivePermissionProfile(); got != "full" {
-		t.Fatalf("profile = %q, want full", got)
+	if got := rt.EffectivePermissionProfile(); got != "yolo" {
+		t.Fatalf("profile = %q, want yolo", got)
 	}
 
 	// permission_skip_confirmations lifts the gate.
 	rt2 := newPresetTestRuntime(t, func(c *Config) { c.PermissionSkipConfirmations = true })
-	if err := rt2.SetPermissionPreset("full", false); err != nil {
-		t.Fatalf("skip_confirmations should allow full: %v", err)
+	if err := rt2.SetPermissionPreset("yolo", false); err != nil {
+		t.Fatalf("skip_confirmations should allow yolo: %v", err)
 	}
 }
 
@@ -160,18 +160,18 @@ func TestSaveSessionPermissionPresetWithoutLiveRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEmptySession: %v", err)
 	}
-	if err := rt.SaveSessionPermissionPreset(id, "readonly", false); err != nil {
+	if err := rt.SaveSessionPermissionPreset(id, "ro", false); err != nil {
 		t.Fatalf("SaveSessionPermissionPreset: %v", err)
 	}
 	data, err := store.LoadSession(rt.Store.Dir, id)
 	if err != nil {
 		t.Fatalf("LoadSession: %v", err)
 	}
-	if data.PermissionPreset != "readonly" {
-		t.Fatalf("stored preset = %q, want readonly", data.PermissionPreset)
+	if data.PermissionPreset != "ro" {
+		t.Fatalf("stored preset = %q, want ro", data.PermissionPreset)
 	}
-	if err := rt.SaveSessionPermissionPreset(id, "full", false); err == nil {
-		t.Fatal("full without confirm must be refused")
+	if err := rt.SaveSessionPermissionPreset(id, "yolo", false); err == nil {
+		t.Fatal("yolo without confirm must be refused")
 	}
 	if err := rt.SaveSessionPermissionPreset("does-not-exist", "ask", false); err == nil {
 		t.Fatal("unknown session must be refused")
@@ -243,7 +243,7 @@ func TestSessionApprovalModeIsolation(t *testing.T) {
 func TestPermissionCommandListsPresets(t *testing.T) {
 	rt := newPresetTestRuntime(t, nil)
 	out := rt.PermissionCommand("")
-	for _, want := range []string{"permission preset:", "presets:", "readonly", "ask", "auto", "full"} {
+	for _, want := range []string{"permission preset:", "presets:", "ro", "ask", "auto", "yolo"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("summary missing %q:\n%s", want, out)
 		}
@@ -254,9 +254,9 @@ func TestPermissionCommandListsPresets(t *testing.T) {
 	if got := rt.CurrentPermissionPreset(); got != "ask" {
 		t.Fatalf("current preset = %q, want ask", got)
 	}
-	// A bare profile name that is also a preset name switches the preset (readonly keeps manual).
-	if out := rt.PermissionCommand("readonly"); !strings.Contains(out, "permission preset switched to: readonly") {
-		t.Fatalf("unexpected /permission readonly output:\n%s", out)
+	// A bare profile name that is also a preset name switches the preset (ro keeps manual).
+	if out := rt.PermissionCommand("ro"); !strings.Contains(out, "permission preset switched to: ro") {
+		t.Fatalf("unexpected /permission ro output:\n%s", out)
 	}
 	// An unknown name is an error, not a silent profile switch.
 	if out := rt.PermissionCommand("bogus"); !strings.Contains(out, "error:") {

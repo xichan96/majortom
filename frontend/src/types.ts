@@ -33,7 +33,7 @@ export interface Ready {
   cost_usd?: number; permission?: string; models?: ModelInfo[]; plan_mode?: boolean; goal?: GoalState | null; agents_running?: number
   /** 会话持久化的待办清单（docs/designs/harness-borrowing.md §3.9），重连时恢复。 */
   todo?: TodoState | null
-  /** 当前会话生效的权限预设（readonly / ask / auto / full / 自定义名 / custom）。 */
+  /** 当前会话生效的权限预设（ro / ask / auto / yolo / 自定义名 / custom）。 */
   permission_preset?: string
   /** 可选的权限预设表（内置 + 配置覆盖）。 */
   permission_presets?: PermissionPreset[]

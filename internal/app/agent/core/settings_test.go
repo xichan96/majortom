@@ -78,7 +78,7 @@ func TestSaveSettingsWritesConfigAndAppliesLive(t *testing.T) {
 		ContextWindow:     intp(200000),
 		MaxTokens:         intp(8192),
 		ApprovalMode:      strp("auto"),
-		PermissionProfile: strp("readonly"),
+		PermissionProfile: strp("ro"),
 		AutoCompact:       boolp(false),
 		CompactRatio:      fltp(0.6),
 		ModelAliases:      &map[string]string{"fast": "openai/gpt-4o-mini"},
@@ -100,7 +100,7 @@ func TestSaveSettingsWritesConfigAndAppliesLive(t *testing.T) {
 	if rt.Config.ApprovalMode != "auto" || rt.Policy.Mode() != "auto" {
 		t.Fatalf("approval mode not applied: cfg=%q policy=%q", rt.Config.ApprovalMode, rt.Policy.Mode())
 	}
-	if rt.EffectivePermissionProfile() != "readonly" {
+	if rt.EffectivePermissionProfile() != "ro" {
 		t.Fatalf("permission profile not applied: %q", rt.EffectivePermissionProfile())
 	}
 	if rt.ContextWindow() != 200000 {
@@ -170,7 +170,7 @@ func TestSaveSettingsRejectsInvalidValues(t *testing.T) {
 func TestSaveSettingsPermissionPresetsRoundTrip(t *testing.T) {
 	rt := newTestRuntime(t, "")
 	presets := []config.PermissionPreset{
-		{Name: " Review ", Profile: "readonly", ApprovalMode: "manual", Label: "Review", Description: "只读巡检"},
+		{Name: " Review ", Profile: "ro", ApprovalMode: "manual", Label: "Review", Description: "只读巡检"},
 		{Name: "", Profile: ""}, // empty editor row is dropped
 	}
 	res, err := rt.SaveSettings(appdto.SettingsUpdate{
@@ -205,7 +205,7 @@ func TestSaveSettingsPermissionPresetsRoundTrip(t *testing.T) {
 	for _, p := range snap.Settings.PermissionPresets {
 		names = append(names, p.Name)
 	}
-	if !slices.Equal(names, []string{"readonly", "ask", "auto", "full", "review"}) {
+	if !slices.Equal(names, []string{"ro", "ask", "auto", "yolo", "review"}) {
 		t.Fatalf("effective presets = %v", names)
 	}
 }

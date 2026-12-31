@@ -9,7 +9,7 @@ import (
 	tea "github.com/xichan96/majortom/internal/pkg/charmbracelet/bubbletea"
 )
 
-// shift+tab 在权限模式之间轮换（readonly / ask / auto，跳过 needs-confirm 的 full），
+// shift+tab 在权限模式之间轮换（ro / ask / auto，跳过 needs-confirm 的 yolo），
 // 不能被其它面板/浮层吞掉：恢复 session 之后 m.pending、m.picker 等状态可能残留，
 // 按键必须仍然生效。
 func TestShiftTabTogglesApprovalModeDespiteOverlays(t *testing.T) {
@@ -56,8 +56,8 @@ func TestRemoteShiftTabTogglesApprovalMode(t *testing.T) {
 	m.mode = "manual"
 	m.permissionPreset = "ask"
 	m.presets = []agent.PresetOption{
-		{Name: "readonly"}, {Name: "ask"}, {Name: "auto"},
-		{Name: "full", RequiresConfirmation: true},
+		{Name: "ro"}, {Name: "ask"}, {Name: "auto"},
+		{Name: "yolo", RequiresConfirmation: true},
 	}
 
 	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
@@ -71,8 +71,8 @@ func TestRemoteShiftTabTogglesApprovalMode(t *testing.T) {
 
 	nm, _ = got.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
 	got = nm.(*remoteModel)
-	if got.permissionPreset != "readonly" {
-		t.Fatalf("preset after auto = %q, want readonly (full skipped)", got.permissionPreset)
+	if got.permissionPreset != "ro" {
+		t.Fatalf("preset after auto = %q, want ro (yolo skipped)", got.permissionPreset)
 	}
 }
 
@@ -134,8 +134,8 @@ func TestRemotePermissionCommandSwitchesPreset(t *testing.T) {
 	m.permissionPreset = "ask"
 	m.permission = "ask"
 	m.presets = []agent.PresetOption{
-		{Name: "readonly"}, {Name: "ask"}, {Name: "auto"},
-		{Name: "full", RequiresConfirmation: true},
+		{Name: "ro"}, {Name: "ask"}, {Name: "auto"},
+		{Name: "yolo", RequiresConfirmation: true},
 	}
 
 	submit := func(m *remoteModel, text string) *remoteModel {
@@ -157,14 +157,14 @@ func TestRemotePermissionCommandSwitchesPreset(t *testing.T) {
 		t.Fatalf("bare /permission must not switch preset, got %q", got.permissionPreset)
 	}
 	last := got.transcript[len(got.transcript)-1].Content
-	if !strings.Contains(last, "auto") || !strings.Contains(last, "full (needs confirmation)") {
+	if !strings.Contains(last, "auto") || !strings.Contains(last, "yolo (needs confirmation)") {
 		t.Fatalf("summary missing preset table: %q", last)
 	}
 
-	// full 需要确认：默认拒绝，不静默切过去。
-	got = submit(got, "/permission full")
+	// yolo 需要确认：默认拒绝，不静默切过去。
+	got = submit(got, "/permission yolo")
 	if got.permissionPreset != "auto" {
-		t.Fatalf("full must not switch without confirmation, got %q", got.permissionPreset)
+		t.Fatalf("yolo must not switch without confirmation, got %q", got.permissionPreset)
 	}
 
 	// 未知预设报错。

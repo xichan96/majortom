@@ -15,7 +15,7 @@ const COMMANDS: ComposerCommand[] = [
   { key: '/model', label: '切换模型', hint: '查看或切换模型', insert: '/model ' },
   { key: '/provider', label: '切换接口', hint: 'openai / anthropic', insert: '/provider ' },
   { key: '/reasoning', label: '推理强度', hint: 'off/low/medium/high/xhigh', insert: '/reasoning ' },
-  { key: '/permission', label: '权限画像', hint: 'readonly/ask/auto/full', insert: '/permission ' },
+  { key: '/permission', label: '权限画像', hint: 'ro/ask/auto/yolo', insert: '/permission ' },
   { key: '/mode', label: '审批模式', hint: 'manual / auto', insert: '/mode ' },
   { key: '/plan', label: '计划模式', hint: 'status/show/on/off/approve/cancel', insert: '/plan ' },
   { key: '/agents', label: '子代理', hint: 'list / cancel', insert: '/agents ' },
@@ -218,7 +218,7 @@ export function normalizeApprovalMode(current?: string): ApprovalMode {
   return current === 'auto' ? 'auto' : 'manual'
 }
 
-// PermissionPresetSwitch 是权限预设 chip：点开列出内置 / 配置预设（readonly / ask / auto / full …），
+// PermissionPresetSwitch 是权限预设 chip：点开列出内置 / 配置预设（ro / ask / auto / yolo …），
 // 选中后走 set_permission_preset，一次把权限画像与审批模式都切过去并持久化到会话。
 // 当前组合不匹配任何预设时显示 custom，不可选。
 // skipConfirm 对应 permission_skip_confirmations：开启后需确认的预设（full）直接切，
