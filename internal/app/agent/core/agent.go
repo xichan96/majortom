@@ -473,6 +473,9 @@ func (a *Agent) finishTurn(rt *Runtime, assistant string, emitted *int) {
 			}
 		}
 	}
+	// Title generation runs after the turn so it never blocks the reply; it
+	// writes the deterministic fallback first and upgrades it asynchronously.
+	rt.maybeGenerateSessionTitle()
 }
 
 func cortexInput(text string, attachments []Attachment) cortextypes.AgentInput {

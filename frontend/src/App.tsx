@@ -323,6 +323,13 @@ export default function App() {
         if (m.goal) setGoal(m.goal as GoalState)
       } else if (kind === 'todo') {
         if (m.todo) setTodo(m.todo as TodoState)
+      } else if (kind === 'session_title') {
+        // 标题由模型异步生成：只更新列表里对应会话的名字，不重拉整个列表。
+        const sid = String(m.session_id || '')
+        const title = String(m.content || '')
+        if (sid && title) {
+          setSessions((prev) => prev.map((s) => (s.ID === sid ? { ...s, Title: title } : s)))
+        }
       } else if (kind === 'cleared') {
         setTimeline([])
         setGoal(null)

@@ -237,6 +237,8 @@ mjt 当前的三个确定性缺口：
 
 ### 3.5 会话标题生成（P1）
 
+**已落地**：`store/types.go` 增加 `TitleSource`/`TitleUpdatedAt`，`store/sessions.go` 增加 `SaveGeneratedSessionTitle`（缓存锁内拒绝覆盖 `user` pin，`RenameSession` 清空标题即取消 pin）；`core/title.go` 实现 `fallbackSessionTitle`（复用导出的 `store.SessionPreview`）、`sanitizeGeneratedTitle`（首行、去 Markdown/引号、80 rune 截断）、`generateTitle`（`lightweightLLMConfig` + 超时，辅助请求不进历史）、`maybeGenerateSessionTitle`（`finishTurn` 后异步触发，先写 fallback 再升级 provider 标题，失败重试一次后静默保留 fallback）、`RefreshSessionTitle`；`config.go` 新增 `TitleGeneration`（默认 true）/`TitleModel`/`TitleMaxInputBytes`/`TitleMaxOutputTokens`/`TitleTimeoutSeconds`；`Event.SessionID` + `session_title` 事件经 WS 下发，前端只更新对应会话名；`POST /api/sessions/:id/title/refresh`（`?force=1` 可覆盖用户 pin）；TUI 不处理该事件（不展示标题）。**未做**：Web 会话列表没有「刷新标题」按钮（路由已可用）。
+
 **目标**：首条用户消息后异步生成标题；模型不可用/失败时立即有确定性 fallback；用户手动改名后 pin；输入/输出/超时有界；不阻塞 turn。
 
 **改哪里（mjt）**

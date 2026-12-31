@@ -101,6 +101,13 @@ transparent to the chain, and `repeat_reminder_restart_after` (default `job_outp
 `background_task`, `question`) resets it on success. The cycle guard now only handles multi-call
 cycles (A-B-A-B); set `loop_guard_hard_stop = true` to restore stopping the turn on an exact repeat.
 
+Session titles are generated asynchronously after a turn: the deterministic fallback (the first
+user message preview) is written immediately, then a lightweight model call upgrades it. `title_generation`
+(default true) toggles it, `title_model` overrides the model (empty = current model), and
+`title_max_input_bytes` / `title_max_output_tokens` / `title_timeout_seconds` bound the request.
+A manual rename pins the title and no generated title overwrites it; scheduled and subagent
+sessions are skipped.
+
 `language` selects the UI language: `zh` (default) or `en`. It is also editable under
 设置 → 通用 in the web console. The web console ships a small i18n layer
 (`frontend/src/i18n.ts`): components call `t('中文原文')`, which returns the Chinese text for
@@ -274,7 +281,8 @@ HTTP routes:
 | `GET` | `/api/sessions` | list sessions |
 | `POST` | `/api/sessions` | create a session |
 | `GET` | `/api/sessions/{id}` | session history |
-| `PATCH` | `/api/sessions/{id}` | rename a session |
+| `PATCH` | `/api/sessions/{id}` | rename a session (pins the title; an empty title clears it) |
+| `POST` | `/api/sessions/{id}/title/refresh` | regenerate the title from the first user message (`?force=1` overrides a user pin) |
 | `DELETE` | `/api/sessions/{id}` | delete a session |
 | `GET` | `/api/sessions/{id}/traces?limit=10` | persisted turn traces, newest first (404 when the session does not exist) |
 | `GET` | `/api/settings` | settings snapshot |
@@ -302,7 +310,7 @@ HTTP routes:
 WebSocket messages — the client sends `chat`, `command`, `shell`, `interrupt`, `approval_response`,
 `question_response`, `resume`, `agents_list`, `agents_cancel`, `subscribe_trace`, `unsubscribe_trace`;
 the server sends `ready`, `event` (`assistant_delta`, `assistant`, `thinking_delta`, `tool_call`,
-`tool_result`, `notice`, `plan`, `todo`),
+`tool_result`, `notice`, `plan`, `todo`, `session_title`),
 `message`, `approval_request`, `question_request`, `done`, `turn_started`, `trace`, `trace_subscribed`.
 
 Sessions run in parallel: each session gets its own runtime (conversation history, goal/plan, plan mode,

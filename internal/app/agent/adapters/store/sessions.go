@@ -133,6 +133,42 @@ func SaveSessionWorkspace(root, id, workspace string) error {
 // maxSessionTitleRunes caps a user-assigned session title (ellipsis included).
 const maxSessionTitleRunes = 80
 
+// Title sources recorded in SessionData.TitleSource.
+const (
+	TitleSourceUser     = "user"
+	TitleSourceFallback = "fallback"
+	TitleSourceProvider = "provider"
+)
+
+// SaveGeneratedSessionTitle stores a generated (fallback or provider) title unless the session
+// has been pinned by a user rename. expectedSource is the source the caller observed before
+// generating: an empty expectedSource accepts any non-user state, so a title generated for a
+// session that already has a fallback title can still be upgraded to the provider title.
+// It returns the stored title and whether it was written.
+func SaveGeneratedSessionTitle(root, id, title, source, expectedSource string) (string, bool, error) {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return "", false, err
+	}
+	if !SessionExists(root, clean) {
+		return "", false, fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+	}
+	title = normalizeSessionTitle(title)
+	if title == "" {
+		return "", false, nil
+	}
+	return cachedSaveGeneratedSessionTitle(root, clean, title, source, expectedSource)
+}
+
+// normalizeSessionTitle collapses whitespace and caps a title at maxSessionTitleRunes.
+func normalizeSessionTitle(title string) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if r := []rune(title); len(r) > maxSessionTitleRunes {
+		title = string(r[:maxSessionTitleRunes-1]) + "…"
+	}
+	return title
+}
+
 // RenameSession sets the user-visible title of a session; an empty title clears it so the list
 // falls back to the derived preview. History and the Updated timestamp stay untouched, so
 // renaming does not reorder the session list. It returns the normalised title.
@@ -144,11 +180,13 @@ func RenameSession(root, id, title string) (string, error) {
 	if !SessionExists(root, clean) {
 		return "", fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
 	}
-	title = strings.Join(strings.Fields(title), " ")
-	if r := []rune(title); len(r) > maxSessionTitleRunes {
-		title = string(r[:maxSessionTitleRunes-1]) + "…"
+	title = normalizeSessionTitle(title)
+	// 清空标题（title == ""）是取消 pin：来源也清空，后续自动生成可以重新接管。
+	source := TitleSourceUser
+	if title == "" {
+		source = ""
 	}
-	if err := cachedSaveSessionTitle(root, clean, title); err != nil {
+	if err := cachedSaveSessionTitle(root, clean, title, source); err != nil {
 		if errors.Is(err, ErrSessionNotFound) || strings.Contains(err.Error(), "session not found") {
 			return "", fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
 		}
@@ -198,6 +236,13 @@ func DeleteSession(root, id string) error {
 		return err
 	}
 	return nil
+}
+
+// SessionPreview builds the one-line preview shown in the session list. Expanded skill
+// prompts (`<skill name="x">…`) are folded back to `/<name> <request>` so the list shows what
+// the user asked for instead of the skill body (or a bare "(skill invocation)").
+func SessionPreview(content string) string {
+	return sessionPreview(content)
 }
 
 // sessionPreview builds the one-line preview shown in the session list. Expanded skill

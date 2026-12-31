@@ -307,7 +307,7 @@ func cachedSaveSessionWorkspace(root, id, workspace string) error {
 
 // cachedSaveSessionTitle stores the user-assigned title without touching Updated: renaming must
 // not reorder the session list (markDirtyLocked bumps the timestamp, so it is not used here).
-func cachedSaveSessionTitle(root, id, title string) error {
+func cachedSaveSessionTitle(root, id, title, source string) error {
 	entry, err := cacheEntryFor(root, id)
 	if err != nil {
 		return err
@@ -318,10 +318,41 @@ func cachedSaveSessionTitle(root, id, title string) error {
 		return err
 	}
 	entry.data.Title = title
+	entry.data.TitleSource = source
+	entry.data.TitleUpdatedAt = time.Now().Format(time.RFC3339)
 	entry.dirty = true
 	entry.cortexCache = nil
 	sessionIndexPut(root, entry.data, time.Now())
 	return nil
+}
+
+// cachedSaveGeneratedSessionTitle writes a generated title only when the session is not pinned
+// by a user rename. The source check and the write happen under the same cache lock, so a
+// concurrent RenameSession either wins (and the generated title is dropped) or loses (and the
+// user's title overwrites it).
+func cachedSaveGeneratedSessionTitle(root, id, title, source, expectedSource string) (string, bool, error) {
+	entry, err := cacheEntryFor(root, id)
+	if err != nil {
+		return "", false, err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		return "", false, err
+	}
+	if entry.data.TitleSource == TitleSourceUser {
+		return entry.data.Title, false, nil
+	}
+	if expectedSource != "" && entry.data.TitleSource != expectedSource {
+		return entry.data.Title, false, nil
+	}
+	entry.data.Title = title
+	entry.data.TitleSource = source
+	entry.data.TitleUpdatedAt = time.Now().Format(time.RFC3339)
+	entry.dirty = true
+	entry.cortexCache = nil
+	sessionIndexPut(root, entry.data, time.Now())
+	return title, true, nil
 }
 
 // cachedNewSessionFile creates and registers an empty session file.

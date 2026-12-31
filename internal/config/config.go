@@ -41,6 +41,13 @@ type Config struct {
 	// allow 自动放行，ask 回退人工确认，deny 拒绝。分类器不可用时按 deny 处理（fail-closed）。
 	PermissionClassifier      bool   `toml:"permission_classifier"`
 	PermissionClassifierModel string `toml:"permission_classifier_model,omitempty"` // 空值沿用当前主模型
+	// 会话标题生成：首条用户消息后异步用轻量 LLM 生成标题，失败保留确定性 fallback。
+	// 默认开启；仅交互会话生成（定时任务/子代理跳过），用户手动改名后不再覆盖。
+	TitleGeneration      bool   `toml:"title_generation"`
+	TitleModel           string `toml:"title_model,omitempty"` // 空值沿用当前主模型
+	TitleMaxInputBytes   int    `toml:"title_max_input_bytes,omitempty"`
+	TitleMaxOutputTokens int    `toml:"title_max_output_tokens,omitempty"`
+	TitleTimeoutSeconds  int    `toml:"title_timeout_seconds,omitempty"`
 	// 工具结果落盘：超预算的工具输出写到磁盘，模型只看到首尾预览 + 文件路径。
 	// 默认开启；目录默认 <DataDir>/tool-results，保留期默认 7 天。
 	ToolResultSpill              bool   `toml:"tool_result_spill"`
@@ -211,6 +218,10 @@ func defaultConfig() Config {
 		FsObservationPolicy:                 true,
 		LoopJudge:                           true,
 		PermissionClassifier:                true,
+		TitleGeneration:                     true,
+		TitleMaxInputBytes:                  4000,
+		TitleMaxOutputTokens:                64,
+		TitleTimeoutSeconds:                 15,
 		BashTimeoutSeconds:                  120,
 		BashMaxTimeoutSeconds:               600,
 		LoopGuardRepeats:                    3,
@@ -456,6 +467,15 @@ func clampDefaults(cfg *Config) {
 	if cfg.PermissionClassifierDenyStreak <= 0 {
 		cfg.PermissionClassifierDenyStreak = 3
 	}
+	if cfg.TitleMaxInputBytes <= 0 {
+		cfg.TitleMaxInputBytes = 4000
+	}
+	if cfg.TitleMaxOutputTokens <= 0 {
+		cfg.TitleMaxOutputTokens = 64
+	}
+	if cfg.TitleTimeoutSeconds <= 0 {
+		cfg.TitleTimeoutSeconds = 15
+	}
 	if cfg.PermissionClassifierDenyWindow <= 0 {
 		cfg.PermissionClassifierDenyWindow = 10
 	}
@@ -574,6 +594,16 @@ permission_classifier = true
 # Stop the turn after this many classifier denials (consecutive / in the recent window).
 # permission_classifier_deny_streak = 3
 # permission_classifier_deny_window = 10
+# Session title generation: enabled by default. After a turn the deterministic fallback
+# (the first user message preview) is written, then a lightweight LLM call upgrades it.
+# A manual rename pins the title and is never overwritten; scheduled and subagent
+# sessions are skipped. Set title_generation = false to disable.
+title_generation = true
+# Optional separate (cheaper) model for titles; empty uses the main model.
+# title_model = ""
+# title_max_input_bytes = 4000
+# title_max_output_tokens = 64
+# title_timeout_seconds = 15
 # Bash foreground timeout (seconds) and the cap for an explicit timeout argument.
 # bash_timeout_seconds = 120
 # bash_max_timeout_seconds = 600

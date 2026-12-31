@@ -57,6 +57,9 @@ type Event struct {
 	// Todo carries the session's task list for a "todo" event (the todo tool's
 	// full snapshot); nil for every other event type.
 	Todo *appdto.TodoState
+	// SessionID names the session a "session_title" event belongs to, so hosts
+	// can update the right list entry without re-fetching the session list.
+	SessionID string
 }
 
 // QuestionOption / QuestionItem / QuestionRequest are host DTOs for structured questions.

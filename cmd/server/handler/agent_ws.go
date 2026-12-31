@@ -539,6 +539,9 @@ func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, 
 		if ev.Type == "todo" && ev.Todo != nil {
 			msg["todo"] = ev.Todo
 		}
+		if ev.Type == "session_title" {
+			msg["session_id"] = ev.SessionID
+		}
 		c.send(msg)
 	}
 	err := rt.Agent.RunTurnWithAttachments(ctx, runText, atts)

@@ -40,6 +40,7 @@ func RegisterAPIRouter(r *gin.Engine, rt *agent.Runtime) {
 			sessions.GET("/:id", h.GetSessionAPI)
 			sessions.GET("/:id/traces", h.SessionTracesAPI)
 			sessions.PATCH("/:id", h.RenameSessionAPI)
+			sessions.POST("/:id/title/refresh", h.RefreshSessionTitleAPI)
 			sessions.DELETE("/:id", h.DeleteSessionAPI)
 			sessions.GET("/:id/background-tasks", h.ListBackgroundTasksAPI)
 			sessions.GET("/:id/background-tasks/:task_id", h.GetBackgroundTaskAPI)
