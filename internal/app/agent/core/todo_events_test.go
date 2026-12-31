@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 	"github.com/xichan96/majortom/internal/appdto"
 )
 
@@ -101,6 +102,60 @@ func TestEmitTodoEventOnlyForTodoTool(t *testing.T) {
 	rt.emitTodoEvent("todo", map[string]any{"error": "boom"}, nil)
 	if len(events) != 1 {
 		t.Fatalf("error paths emitted events: %+v", events)
+	}
+}
+
+// TestTodoStateIsPersistedOnTheSession proves the checklist written by the todo tool
+// survives a runtime rebuild: it lands on the session file and StoredTodoState reads it
+// back for the ready snapshot (docs/designs/harness-borrowing.md §3.9).
+func TestTodoStateIsPersistedOnTheSession(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	st, err := store.NewStore(root)
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	id, err := NewEmptySession(st)
+	if err != nil {
+		t.Fatalf("NewEmptySession: %v", err)
+	}
+	rt := &Runtime{Store: st, Agent: &Agent{}}
+	rt.setActiveSessionID(id)
+
+	if got := rt.StoredTodoState(); got != nil {
+		t.Fatalf("fresh session returned a todo list: %+v", got)
+	}
+
+	payload := map[string]any{
+		"tasks": []any{
+			map[string]any{"id": "t-1", "content": "Run tests", "state": "in_progress"},
+			map[string]any{"id": "t-2", "content": "Ship it", "state": "pending"},
+		},
+		"count": 2,
+	}
+	rt.emitTodoEvent("todo", payload, nil)
+
+	data, err := store.LoadSession(st.Dir, id)
+	if err != nil {
+		t.Fatalf("LoadSession: %v", err)
+	}
+	if len(data.Todos) != 2 || data.Todos[0].Content != "Run tests" || data.Todos[1].State != "pending" {
+		t.Fatalf("persisted todos = %+v", data.Todos)
+	}
+
+	// A fresh runtime for the same session restores the checklist.
+	reloaded := &Runtime{Store: st, Agent: &Agent{}}
+	reloaded.setActiveSessionID(id)
+	got := reloaded.StoredTodoState()
+	if got == nil || got.Count != 2 || len(got.Tasks) != 2 || got.Tasks[0].Content != "Run tests" {
+		t.Fatalf("StoredTodoState = %+v, want the persisted checklist", got)
+	}
+
+	// An empty snapshot clears the stored list instead of leaving a stale one.
+	rt.emitTodoEvent("todo", map[string]any{"tasks": []any{}, "count": 0}, nil)
+	if got := rt.StoredTodoState(); got != nil {
+		t.Fatalf("cleared todo list still returned: %+v", got)
 	}
 }
 

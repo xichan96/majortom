@@ -206,6 +206,7 @@ export default function App() {
       setConn('open')
       if (r.session_id) { sidRef.current = r.session_id; setSid(r.session_id); localStorage.setItem('majortom_sid', r.session_id) }
       setGoal(r.goal || null)
+      setTodo(r.todo || null)
       setStreamingBoth(false)
       setTimeline((prev) => prev.map((it) => ((it.kind === 'assistant' || it.kind === 'thinking') && it.streaming ? { ...it, streaming: false } : it)))
       void refreshSessions()

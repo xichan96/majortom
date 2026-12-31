@@ -163,6 +163,12 @@ func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
 	if rt.Goal != nil {
 		goal = rt.Goal.Snapshot()
 	}
+	// The todo checklist is persisted on the session file, so a reopened session
+	// gets it back with the ready snapshot (docs/designs/harness-borrowing.md §3.9).
+	var todo *agent.TodoState
+	if st := rt.StoredTodoState(); st != nil {
+		todo = st
+	}
 	agentsRunning := 0
 	if rt.Toolbox != nil && rt.Toolbox.Subagents != nil {
 		for _, it := range rt.Toolbox.Subagents.Snapshot() {
@@ -187,6 +193,7 @@ func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
 		"permission_skip_confirmations": rt.Config.PermissionSkipConfirmations,
 		"models":                        agent.ListModels(cfg),
 		"plan_mode":                     rt.PlanMode(), "goal": goal, "agents_running": agentsRunning,
+		"todo": todo,
 		// active_turn_id is the turn running in this session (empty when idle).
 		"active_turn_id": rt.CurrentTurnID(),
 	}

@@ -288,14 +288,9 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 		if v, ok := msg["plan_mode"].(bool); ok {
 			m.planMode = v
 		}
-		if raw, ok := msg["goal"]; ok && raw != nil {
-			var goal agent.GoalState
-			if b, err := json.Marshal(raw); err == nil && json.Unmarshal(b, &goal) == nil {
-				m.goal = &goal
-			}
-		} else {
-			m.goal = nil
-		}
+		m.applyReadyGoal(msg["goal"])
+		// The todo checklist is persisted on the session (§3.9), so ready restores it.
+		m.applyReadyTodo(msg["todo"])
 		if _, ok := msg["skills"]; ok {
 			var skills []agent.Skill
 			if raw, err := json.Marshal(msg["skills"]); err == nil {

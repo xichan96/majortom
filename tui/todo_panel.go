@@ -34,6 +34,26 @@ func (m *remoteModel) applyTodoEvent(raw any) {
 	}
 }
 
+// applyReadyGoal restores the goal snapshot carried by a remote "ready" event;
+// a missing payload clears it.
+func (m *remoteModel) applyReadyGoal(raw any) {
+	if raw == nil {
+		m.goal = nil
+		return
+	}
+	m.applyPlanEvent(raw)
+}
+
+// applyReadyTodo restores the persisted checklist carried by a remote "ready"
+// snapshot; a missing payload clears the panel (docs/designs/harness-borrowing.md §3.9).
+func (m *remoteModel) applyReadyTodo(raw any) {
+	if raw == nil {
+		m.todo = nil
+		return
+	}
+	m.applyTodoEvent(raw)
+}
+
 // todoHasOpenTasks reports whether the checklist still has work to show; a list
 // whose tasks are all completed or cancelled is hidden from the panel.
 func todoHasOpenTasks(state agent.TodoState) bool {

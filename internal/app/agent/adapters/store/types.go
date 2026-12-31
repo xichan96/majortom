@@ -69,6 +69,10 @@ type SessionData struct {
 	PermissionPreset string            `json:"permission_preset,omitempty"`
 	Messages         []Msg             `json:"messages"`
 	Goal             *appdto.GoalState `json:"goal,omitempty"`
+	// Todos is the session's task list as last reported by the todo tool
+	// (docs/designs/harness-borrowing.md §3.9). It is restored on reconnect so the
+	// checklist survives a runtime rebuild; empty for sessions that never used todo.
+	Todos []appdto.TodoTask `json:"todos,omitempty"`
 }
 
 // SessionMeta is the summary information of a session list entry.

@@ -338,7 +338,7 @@ mjt 当前的三个确定性缺口：
 
 **工作量与风险**：1-2 天；风险低到中等（每次返回完整列表略增 token、跨 session 隔离、UI 状态同步）。
 
-**已落地**（cortex v1.75.18 + mjt `bea7588`）：cortex todo 按 ctx sessionID 分桶，add/remove/update 均返回完整 `tasks` 快照；mjt 新增 `appdto.TodoState`、`core/todo_events.go`（在 `telemetry_wire.go` 工具执行后 emit `todo` 事件）、TUI 清单面板（`tui/todo_panel.go`，含远端 TUI）与 Web 待办卡（`frontend/src/App.tsx` + `styles.css`），纯文本输出打印清单。持久化（`SessionData.Todos`）未做，仍为会话内内存。
+**已落地**（cortex v1.75.18 + mjt `bea7588`）：cortex todo 按 ctx sessionID 分桶，add/remove/update 均返回完整 `tasks` 快照；mjt 新增 `appdto.TodoState`、`core/todo_events.go`（在 `telemetry_wire.go` 工具执行后 emit `todo` 事件）、TUI 清单面板（`tui/todo_panel.go`，含远端 TUI）与 Web 待办卡（`frontend/src/App.tsx` + `styles.css`），纯文本输出打印清单。**持久化也已落地**：`store.SessionData.Todos` + `store.SaveSessionTodos`，`core/todo_events.go` 的 `emitTodoEvent` 每次写盘，`ready` 快照带 `todo` 字段供重连恢复（TUI `tui/remote.go`、Web `App.tsx` 各自回填），空清单会清掉旧列表。
 
 ### 3.10 thinking 事件透传（P1）
 
@@ -353,6 +353,10 @@ mjt 当前的三个确定性缺口：
 - `frontend/src/App.tsx:280-322`：事件 switch 增加 `thinking_delta`，追加到 `kind:'thinking'` 的临时 timeline item；`frontend/src/types.ts` 增加 Item 类型；新增 `frontend/src/components/ThinkingBlock.tsx`（默认折叠可展开）；`groupTimeline` 不把 thinking 合并进 assistant。
 - `cmd/server/handler/agent_ws.go:525-527` 已按 `ev.Type/ev.Content` 透传，无需改动。
 - 配置：`show_thinking`（默认 true；自动化/后台会话可关闭）；不写入 `SessionData`，不进入搜索索引。
+  - **订正**：`show_thinking` 已落地为**展示开关**（`config.ShowThinking`，`core/agent_events.go` 的 `showThinking()` 在 `Automated()` 时恒为关）；
+    请求侧「模型是否产生 thinking」由 `reasoning_effort` 决定，两者不要混用。
+  - **订正**：`SessionData` 持久化与搜索索引这两句已被 P2「全文检索增强」推翻 —— `st.thinking` 现在会写入
+    `SessionData.Thinking` 并进入搜索索引，`show_thinking=false` 只掐事件转发，不影响落盘与索引。
 
 **cortex**：不需要改公开 API；`session/execute.go:286-293` 已发 `EventTypeThinking`，`session/event.go:17` 已有类型。注意 `Event` 同时有 `Content`/`Thinking` 字段，mjt 读 `Content`，可兼容 `Thinking` 兜底。
 
@@ -374,11 +378,11 @@ mjt 当前的三个确定性缺口：
 | **P0** | 会话列表元数据索引：`ListSessions` 不再全量反序列化（旁路 JSON，**不引 SQLite**） | 当前对每个 `.json` 全量 `LoadSession` + clone；只需 5 个字段，纯 Go 旁路元数据即可，也是全文检索的前置。**已完成**（`store/session_index.go`） | 1-2 天 | 低 |
 | **P1** | 读前写保护：cortex fs observation store + mjt 配置开关 | 当前 `Write` 不检查是否读过，`Edit` 只在“曾读过”时检查 hash；数据安全能力。**已完成**（cortex v1.75.17 `fs/observation.go` + mjt `fs_observation_policy`） | 2-3 天 | 中 |
 | **P1** | 会话全文检索：独立索引 + `SearchSessions` + Web 搜索框 | 高价值本地能力；依赖 P0 元数据索引；先做 Web，TUI `/search` 后置。**已完成**（`store/search_index.go` + `GET /api/sessions/search` + Web 侧边栏 snippet 高亮） | 3-5 天 | 中 |
-| **P1** | 会话标题生成：fallback + 异步轻量 LLM + 用户改名 pin | mjt 只有手动改名；复用 `lightweightLLMConfig`，不阻塞 turn | 1-2 天 | 低到中 |
-| **P1** | 重复工具调用提醒：3/5/8 建议 + 保留周期检测 | 现有 `checkLoop` 第 4 次精确重复就停 turn，容易误杀 | 1-2 天 | 中 |
+| **P1** | 会话标题生成：fallback + 异步轻量 LLM + 用户改名 pin | mjt 只有手动改名；复用 `lightweightLLMConfig`，不阻塞 turn。**已完成**（`core/title.go` + `config.TitleGeneration` + `POST /api/sessions/:id/title/refresh`） | 1-2 天 | 低到中 |
+| **P1** | 重复工具调用提醒：3/5/8 建议 + 保留周期检测 | 现有 `checkLoop` 第 4 次精确重复就停 turn，容易误杀。**已完成**（`core/tool_repeat_reminder.go` + `repeat_reminder_*` 配置键） | 1-2 天 | 中 |
 | **P1** | 工具结果落盘 Phase B：head/tail 保留、省略字节数、路径提示、`SkipTools` | 在 Phase A 基础上对齐 harness 的“可恢复预览”体验。**已完成**（cortex v1.75.19 `RetainHeadTail`/`SkipTools`/`NoticeFormatter` + mjt `tool_result_spill_head_tail`/`tool_result_spill_skip_tools`） | 1-2 天 | 中 |
 | **P1** | todo 渲染出口：cortex 按 session 分桶 + 返回完整 tasks；mjt 事件 + TUI/Web 清单 | 工具已注册但用户只能看到 JSON；修复 rebuild 丢状态和会话隔离。**已完成**（cortex v1.75.18 + mjt `bea7588`） | 1-2 天 | 低到中 |
-| **P1** | thinking 事件透传：mjt emit `thinking_delta` + **调大 OutputBufferSize**，TUI/Web 折叠展示 | cortex 已发 `EventTypeThinking`，mjt 在 `agent_events.go:51-59` 丢弃；透传前必须把 `OutputBufferSize` 从 10 调大否则丢事件 | 1 天 | 低到中 |
+| **P1** | thinking 事件透传：mjt emit `thinking_delta` + **调大 OutputBufferSize**，TUI/Web 折叠展示 | cortex 已发 `EventTypeThinking`，mjt 在 `agent_events.go:51-59` 丢弃；透传前必须把 `OutputBufferSize` 从 10 调大否则丢事件。**已完成**（`sessionOutputBufferSize = 256` + `thinking_delta` 全链路 + `show_thinking` 展示开关） | 1 天 | 低到中 |
 | **P1** | 权限预设（配置级 + 当前会话切换） | 已有 `readonly/ask/auto/full` 事实预设，缺具名表、默认值和 UI。**已完成**（`config/permission_presets.go` + `core/permission_presets.go` + `GET /api/permission-presets` / `PUT /api/sessions/:id/permission` + WS `set_permission_preset` + `PermissionPresetSwitch` chip） | 2-3 天 | 中 |
 | **P2** | 权限预设持久化与完整 UI | 依赖 P1 预设模型；需处理 session JSON 兼容、TUI/Web 同步和确认流程。**已完成**（`store.SessionData.PermissionPreset` + 设置面板 `PermissionPresetsTable` 编辑 / 默认预设 / 跳过确认 + `full` 二次确认弹层） | 2-3 天 | 中 |
 | **P2** | 全文检索增强：TUI 全文搜索、workspace scope、thinking 索引、跨进程增量对账 | 依赖 P1 搜索索引与 thinking 持久化决策。**已完成**（`tui/search_panel.go` + `store/search_fold.go` + `Msg.Thinking` + `SearchOptions.Workspace/Timeout` + `store/search_worker.go` 后台防抖 worker） | 2-4 天 | 中 |

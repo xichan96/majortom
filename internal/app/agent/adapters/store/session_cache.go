@@ -208,6 +208,9 @@ func cloneSessionData(in SessionData) SessionData {
 	if in.Goal != nil {
 		out.Goal = in.Goal.Clone()
 	}
+	if len(in.Todos) > 0 {
+		out.Todos = append([]appdto.TodoTask(nil), in.Todos...)
+	}
 	return out
 }
 
@@ -312,6 +315,28 @@ func cachedSaveSessionWorkspace(root, id, workspace string) error {
 	// The workspace backs the search index' scope filter, so a /cd must reach the index
 	// right away instead of waiting for the next stat-based reconciliation.
 	searchIndexMarkDirty(root, indexed)
+	return nil
+}
+
+// cachedSaveSessionTodos stores the todo snapshot without touching Updated: updating the
+// checklist must not reorder the session list.
+func cachedSaveSessionTodos(root, id string, tasks []appdto.TodoTask) error {
+	entry, err := cacheEntryFor(root, id)
+	if err != nil {
+		return err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		return err
+	}
+	if len(tasks) == 0 {
+		entry.data.Todos = nil
+	} else {
+		entry.data.Todos = append([]appdto.TodoTask(nil), tasks...)
+	}
+	entry.dirty = true
+	entry.cortexCache = nil
 	return nil
 }
 

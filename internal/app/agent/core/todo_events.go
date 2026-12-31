@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 	"github.com/xichan96/majortom/internal/appdto"
 )
 
@@ -43,8 +44,10 @@ func todoStateFromResult(out any) (appdto.TodoState, bool) {
 }
 
 // emitTodoEvent publishes the session's task list after a todo tool call so
-// the TUI and web console can render the checklist. It is a no-op for any
-// other tool and for results that do not carry a snapshot.
+// the TUI and web console can render the checklist, and persists the snapshot
+// on the session file so it survives a runtime rebuild / reconnect
+// (docs/designs/harness-borrowing.md §3.9). It is a no-op for any other tool
+// and for results that do not carry a snapshot.
 func (rt *Runtime) emitTodoEvent(name string, out any, err error) {
 	if rt == nil || rt.Agent == nil || name != "todo" || err != nil || toolResultIsError(out) {
 		return
@@ -53,7 +56,40 @@ func (rt *Runtime) emitTodoEvent(name string, out any, err error) {
 	if !ok {
 		return
 	}
+	rt.persistTodoState(state)
 	rt.Agent.emit(Event{Type: "todo", Content: todoStateMarkdown(state), Todo: &state})
+}
+
+// persistTodoState writes the checklist onto the session file. A failure is
+// swallowed: the checklist is a UI convenience and must never fail a tool call.
+func (rt *Runtime) persistTodoState(state appdto.TodoState) {
+	if rt.Store == nil {
+		return
+	}
+	id := rt.ActiveSessionID()
+	if id == "" {
+		return
+	}
+	_ = store.SaveSessionTodos(rt.Store.Dir, id, state.Tasks)
+}
+
+// StoredTodoState returns the task list restored from the session file, or nil
+// when the session never used the todo tool. Hosts send it in the ready
+// snapshot so a reopened session shows its checklist immediately.
+func (rt *Runtime) StoredTodoState() *appdto.TodoState {
+	if rt == nil || rt.Store == nil {
+		return nil
+	}
+	id := rt.ActiveSessionID()
+	if id == "" {
+		return nil
+	}
+	data, err := store.LoadSession(rt.Store.Dir, id)
+	if err != nil || len(data.Todos) == 0 {
+		return nil
+	}
+	tasks := append([]appdto.TodoTask(nil), data.Todos...)
+	return &appdto.TodoState{Tasks: tasks, Count: len(tasks)}
 }
 
 // todoStateMarkdown renders the checklist for hosts that only show text (the

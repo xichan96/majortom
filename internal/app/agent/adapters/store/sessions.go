@@ -166,6 +166,19 @@ func SaveSessionWorkspace(root, id, workspace string) error {
 	return cachedSaveSessionWorkspace(root, id, workspace)
 }
 
+// SaveSessionTodos stores the session's task list (the todo tool snapshot), keeping the message
+// history. An empty list clears the stored checklist.
+func SaveSessionTodos(root, id string, tasks []appdto.TodoTask) error {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return err
+	}
+	if !SessionExists(root, clean) {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+	}
+	return cachedSaveSessionTodos(root, clean, tasks)
+}
+
 // SaveSessionPermissionPreset updates only the PermissionPreset field of the session, keeping the
 // message history. An empty preset clears the per-session choice so the session falls back to the
 // runtime default.
