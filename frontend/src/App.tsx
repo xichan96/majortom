@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Circle, CircleAlert, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Sun, Target } from 'lucide-react'
+import { Check, Circle, CircleAlert, ListTodo, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Sun, Target } from 'lucide-react'
 import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, renameSession } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
@@ -21,7 +21,7 @@ import { useInspector } from './inspector/useInspector'
 import { useInspectorLayout } from './inspector/useInspectorLayout'
 import type { LiveRow, TraceMessage, TraceSubscribed } from './inspector/types'
 import type {
-  ApprovalReq, Attachment, GoalState, Item, QueueItem, QuestionReq, Ready, SessionMeta,
+  ApprovalReq, Attachment, GoalState, Item, QueueItem, QuestionReq, Ready, SessionMeta, TodoState,
 } from './types'
 
 let seq = 0
@@ -74,6 +74,7 @@ export default function App() {
   const [approvals, setApprovals] = useState<ApprovalReq[]>([])
   const [questions, setQuestions] = useState<QuestionReq[]>([])
   const [goal, setGoal] = useState<GoalState | null>(null)
+  const [todo, setTodo] = useState<TodoState | null>(null)
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [toasts, setToasts] = useState<{ id: number; text: string; error?: boolean }[]>([])
   // 工具索引独立于 timeline：按 `${turnId}:${callId}` 建 Map，assistant_delta 不触发重算
@@ -320,9 +321,12 @@ export default function App() {
         })
       } else if (kind === 'plan') {
         if (m.goal) setGoal(m.goal as GoalState)
+      } else if (kind === 'todo') {
+        if (m.todo) setTodo(m.todo as TodoState)
       } else if (kind === 'cleared') {
         setTimeline([])
         setGoal(null)
+        setTodo(null)
       } else if (kind === 'shell_result') {
         setTimeline((prev) => [...prev, {
           kind: 'tool', id: uid(), name: String(m.tool_name || 'Bash'),
@@ -701,6 +705,22 @@ export default function App() {
                       <button type="button" className="btn btn-sm btn-solid" onClick={() => handleCommand('/plan approve')}>{t('批准并执行')}</button>
                     </div>
                   )}
+                </div>
+              )}
+              {todo && todo.tasks && todo.tasks.length > 0 && todo.tasks.some((it) => it.state !== 'completed' && it.state !== 'cancelled') && (
+                <div className="todo-card">
+                  <div className="todo-head">
+                    <ListTodo className="todo-head-icon" /> {t('待办')}
+                    <span className="chip">{todo.tasks.filter((it) => it.state === 'completed' || it.state === 'cancelled').length}/{todo.tasks.length}</span>
+                  </div>
+                  <div className="todo-items">
+                    {todo.tasks.map((it) => (
+                      <div key={it.id} className={`todo-item${it.state === 'completed' ? ' done' : it.state === 'in_progress' ? ' active' : it.state === 'cancelled' ? ' cancelled' : ''}`}>
+                        <span className="todo-item-icon"><PlanStepIcon status={it.state === 'cancelled' ? 'blocked' : it.state} /></span>
+                        <span>{it.state === 'in_progress' && it.active_form ? it.active_form : it.content}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
               <div className="agent-approvals">

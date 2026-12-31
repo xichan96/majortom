@@ -536,6 +536,9 @@ func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, 
 		if ev.Type == "plan" && rt.Goal != nil {
 			msg["goal"] = rt.Goal.Snapshot()
 		}
+		if ev.Type == "todo" && ev.Todo != nil {
+			msg["todo"] = ev.Todo
+		}
 		c.send(msg)
 	}
 	err := rt.Agent.RunTurnWithAttachments(ctx, runText, atts)

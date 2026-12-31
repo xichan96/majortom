@@ -302,7 +302,7 @@ HTTP routes:
 WebSocket messages — the client sends `chat`, `command`, `shell`, `interrupt`, `approval_response`,
 `question_response`, `resume`, `agents_list`, `agents_cancel`, `subscribe_trace`, `unsubscribe_trace`;
 the server sends `ready`, `event` (`assistant_delta`, `assistant`, `thinking_delta`, `tool_call`,
-`tool_result`, `notice`),
+`tool_result`, `notice`, `plan`, `todo`),
 `message`, `approval_request`, `question_request`, `done`, `turn_started`, `trace`, `trace_subscribed`.
 
 Sessions run in parallel: each session gets its own runtime (conversation history, goal/plan, plan mode,

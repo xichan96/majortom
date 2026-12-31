@@ -31,6 +31,7 @@ type remoteModel struct {
 	picker                                        *sessionPicker
 	modelPicker                                   *modelPicker
 	goal                                          *agent.GoalState
+	todo                                          *agent.TodoState
 	planMode, agentsOpen                          bool
 	agentsTasks                                   []agent.SubagentInfo
 	agentsSel                                     int

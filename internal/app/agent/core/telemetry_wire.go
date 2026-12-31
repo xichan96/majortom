@@ -212,6 +212,7 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 					rt.remindRepeat(dedup, name, c.Args, err == nil && !toolResultIsError(out))
 				}
 			}
+			rt.emitTodoEvent(name, out, err)
 			if gerr := guardOutput(out, err); gerr != nil {
 				return nil, gerr
 			}
@@ -234,6 +235,7 @@ func (rt *Runtime) toolExecutor() pipeline.Executor {
 				rt.remindRepeat(dedup, name, c.Args, err == nil && !toolResultIsError(out))
 			}
 		}
+		rt.emitTodoEvent(name, out, err)
 		if gerr := guardOutput(out, err); gerr != nil {
 			return nil, gerr
 		}

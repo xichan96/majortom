@@ -45,7 +45,7 @@ const (
 
 // Event is an event emitted while the agent runs (consumed by the TUI / plain-text / web output).
 type Event struct {
-	Type       string // assistant_delta / assistant / thinking_delta / tool_call / tool_result / notice / plan
+	Type       string // assistant_delta / assistant / thinking_delta / tool_call / tool_result / notice / plan / todo
 	ToolCallID string
 	ToolName   string
 	Summary    string
@@ -54,6 +54,9 @@ type Event struct {
 	// the web console renders it with a per-tool formatter. Empty when unavailable.
 	ToolInput string
 	IsError   bool
+	// Todo carries the session's task list for a "todo" event (the todo tool's
+	// full snapshot); nil for every other event type.
+	Todo *appdto.TodoState
 }
 
 // QuestionOption / QuestionItem / QuestionRequest are host DTOs for structured questions.

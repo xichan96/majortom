@@ -756,6 +756,21 @@ table.md-table th { background: var(--surface-2); }
 .plan-step.blocked { color: var(--coral); }
 .plan-step-spin { animation: spin .9s linear infinite; }
 .plan-actions { display: flex; gap: 7px; justify-content: flex-end; margin-top: 6px; }
+.todo-card {
+  margin: 4px 0 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+  padding: 11px 13px; box-shadow: var(--shadow-card); font-size: 11.5px;
+}
+.todo-head { display: flex; align-items: center; gap: 7px; font-weight: 650; margin-bottom: 4px; }
+.todo-head .todo-head-icon { width: 14px; height: 14px; flex: 0 0 14px; color: var(--accent-blue); }
+.todo-items { margin: 5px 0; padding-left: 4px; display: flex; flex-direction: column; gap: 3px; }
+.todo-item { display: flex; align-items: center; gap: 6px; color: var(--text-soft); }
+.todo-item-icon { display: inline-flex; align-items: center; color: var(--muted-2); }
+.todo-item-icon svg { width: 13px; height: 13px; }
+.todo-item.done { color: var(--mint-strong); }
+.todo-item.done .todo-item-icon { color: var(--mint-strong); }
+.todo-item.active { color: var(--accent-blue); }
+.todo-item.active .todo-item-icon { color: var(--accent-blue); }
+.todo-item.cancelled { color: var(--muted-2); text-decoration: line-through; }
 .agent-approval {
   border: 1px solid color-mix(in srgb, var(--warn-text) 40%, var(--line));
   background: color-mix(in srgb, var(--warn-text) 7%, var(--surface));

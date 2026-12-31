@@ -32,6 +32,8 @@ type (
 	Usage            = core.Usage
 	GoalState        = core.GoalState
 	PlanStep         = core.PlanStep
+	TodoState        = appdto.TodoState
+	TodoTask         = appdto.TodoTask
 	UpdatePlanArgs   = core.UpdatePlanArgs
 	SubagentInfo     = core.SubagentInfo
 	SubagentEnvelope = core.SubagentEnvelope

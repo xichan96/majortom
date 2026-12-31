@@ -102,6 +102,7 @@ type model struct {
 	modelPicker     *modelPicker
 	setup           *setupWizard
 	goal            *agent.GoalState
+	todo            *agent.TodoState
 	agentsOpen      bool
 	agentsTasks     []agent.SubagentInfo
 	agentsSel       int
@@ -467,6 +468,9 @@ func (m *model) View() string {
 	}
 	if m.goal != nil && m.goal.Goal != "" && (m.goal.Status == "awaiting_approval" || m.goal.Status == "blocked" || m.goal.Status == "planning") {
 		parts = append(parts, renderPlanPanel(*m.goal, m.width, m.styles))
+	}
+	if m.todo != nil && todoHasOpenTasks(*m.todo) {
+		parts = append(parts, renderTodoPanel(*m.todo, m.width, m.styles))
 	}
 	if m.agentsOpen {
 		parts = append(parts, renderAgentsPanel(m.agentsTasks, m.agentsSel, m.agentsExpanded, m.width, m.styles))

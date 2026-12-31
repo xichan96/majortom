@@ -350,16 +350,15 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 		case "notice":
 			return m, m.emit(chatMessage{Role: "system", Content: str("content")})
 		case "plan":
-			if raw, ok := msg["goal"]; ok && raw != nil {
-				var goal agent.GoalState
-				if b, err := json.Marshal(raw); err == nil && json.Unmarshal(b, &goal) == nil {
-					m.goal = &goal
-				}
-			}
+			m.applyPlanEvent(msg["goal"])
 			if m.goal != nil && m.goal.Status == "awaiting_approval" {
 				return m, m.emit(chatMessage{Role: "system", Content: "Plan ready for approval: /plan approve to execute · /plan cancel to discard · /plan show for details"})
 			}
 			return m, nil
+		case "todo":
+			m.applyTodoEvent(msg["todo"])
+			return m, nil
+
 		case "tool_call":
 			// 兜底：工具调用开始前先把仍在流式显示的文本固化到滚动区，
 			// 保持文本与工具卡片的真实先后顺序。

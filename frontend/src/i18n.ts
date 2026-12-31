@@ -63,6 +63,7 @@ export const EN: Record<string, string> = {
   '…（已配置，不回显）': '… (configured, not echoed)',
   '（未设置）': '(not set)',
   '（未知）': '(unknown)',
+  '待办': 'Todo',
   '刷新': 'Refresh',
   '删除': 'Delete',
   '添加': 'Add',

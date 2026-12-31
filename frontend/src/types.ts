@@ -13,6 +13,8 @@ export interface SessionMeta { ID?: string; id?: string; Updated?: string; updat
 export interface ModelInfo { provider: string; id: string; context_window?: number; reasoning?: boolean }
 export interface NamedInfo { name: string; description?: string }
 export interface GoalStep { id?: string; title: string; status?: string; detail?: string }
+export interface TodoTask { id: string; content: string; active_form?: string; state?: string }
+export interface TodoState { tasks: TodoTask[]; count?: number }
 export interface GoalState {
   goal?: string; status?: string; steps?: GoalStep[]; constraints?: string[]; risks?: string[]
   verification?: string[]; budget_steps?: number; used_steps?: number

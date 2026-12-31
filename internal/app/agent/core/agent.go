@@ -91,6 +91,10 @@ func (a *Agent) emit(ev Event) {
 		if preview := clipRunes(strings.TrimSpace(ev.Content), 800); preview != "" {
 			fmt.Fprintf(out, "[result] %s\n", strings.ReplaceAll(preview, "\n", "\n       "))
 		}
+	case "todo":
+		if ev.Content != "" {
+			fmt.Fprintln(out, ev.Content)
+		}
 	}
 }
 
