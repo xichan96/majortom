@@ -183,19 +183,7 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 	preSessionID := rt.ActiveSessionID()
 	var pendingInbox []inboxEntry
 	if rt.taskMgr != nil && strings.TrimSpace(preSessionID) != "" {
-		if entries := rt.taskMgr.store.pendingInbox(preSessionID); len(entries) > 0 {
-			pendingInbox = entries
-			rt.setPendingInbox(entries)
-			// Recreate the cortex session so sessionExtra includes the inbox
-			// context block for this turn.
-			rt.closeActiveSession()
-		}
-	}
-	if len(pendingInbox) > 0 {
-		defer func() {
-			rt.setPendingInbox(nil)
-			rt.closeActiveSession()
-		}()
+		pendingInbox = rt.taskMgr.store.pendingInbox(preSessionID)
 	}
 	sess, err := rt.ensureSession()
 	if err != nil {
@@ -269,6 +257,12 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 		a.emit(Event{Type: "notice", Content: fmt.Sprintf("Context is %d%% full; history will be compacted/trimmed before this turn to free space. If it still fails, use /compact or /clear.", pct)})
 	}
 	agentInput := cortexInput(input, attachments)
+	if note := formatInboxContext(pendingInbox); note != "" {
+		// Background-task notifications ride on the user message instead of the
+		// system prompt: the system prompt is the provider's cache prefix and must
+		// not change mid-session.
+		agentInput = cortexInput(note+"\n\n"+input, attachments)
+	}
 
 	select {
 	case sess.Input() <- agentInput:

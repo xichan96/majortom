@@ -2,17 +2,6 @@ package core
 
 import "strings"
 
-// setPendingInbox stores the inbox entries to inject into the next session
-// system prompt (consumed once by RunTurn).
-func (rt *Runtime) setPendingInbox(entries []inboxEntry) {
-	if rt == nil {
-		return
-	}
-	rt.mu.Lock()
-	rt.pendingInbox = append([]inboxEntry(nil), entries...)
-	rt.mu.Unlock()
-}
-
 func (rt *Runtime) registerSessionRuntime(sessionID string, child *Runtime) {
 	if rt == nil || child == nil || strings.TrimSpace(sessionID) == "" {
 		return
