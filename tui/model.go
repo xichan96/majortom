@@ -114,6 +114,9 @@ type model struct {
 	bgTickScheduled bool
 	shellRunning    bool
 	intro           welcomeIntroState
+	// pendingPresetConfirm is the needs-confirmation preset armed by one shift+tab press;
+	// the next press confirms it (see cyclePermissionPreset).
+	pendingPresetConfirm string
 }
 
 // sessionPicker is the interactive session picker state used by /resume.
@@ -341,8 +344,9 @@ func permissionPresetNames(rt *agent.Runtime) []string {
 }
 
 // cyclePermissionPreset advances to the next selectable preset, wrapping around.
-// Presets that require confirmation (full) are skipped: the footer cycle is a
-// quick toggle, not a place to accept a blanket-allow risk.
+// Presets that require confirmation (yolo) are part of the cycle, but switching to
+// them needs an explicit second shift+tab: the first press only arms the switch and
+// prints the risk note, so a quick toggle can never silently grant blanket-allow.
 // This is the single shift+tab cycle: presets carry both the permission profile
 // and the approval mode, so there is no separate manual/auto toggle.
 func (m *model) cyclePermissionPreset() {
@@ -364,10 +368,21 @@ func (m *model) cyclePermissionPreset() {
 	for step := 1; step <= len(names); step++ {
 		name := names[(idx+step)%len(names)]
 		preset, ok := m.rt.PermissionPresetOption(name)
-		if !ok || preset.RequiresConfirmation {
+		if !ok {
 			continue
 		}
-		if err := m.rt.SetPermissionPreset(name, false); err != nil {
+		confirm := false
+		if preset.RequiresConfirmation && !m.rt.Config.PermissionSkipConfirmations {
+			if m.pendingPresetConfirm != name {
+				m.pendingPresetConfirm = name
+				m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset %s grants blanket allow (%s). Press shift+tab again to confirm, or use /permission %s.", name, preset.Description, name)})
+				m.refresh()
+				return
+			}
+			confirm = true
+		}
+		m.pendingPresetConfirm = ""
+		if err := m.rt.SetPermissionPreset(name, confirm); err != nil {
 			m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
 			m.refresh()
 			return
