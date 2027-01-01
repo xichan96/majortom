@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/xichan96/majortom/internal/app/agent/adapters/audit"
 	"github.com/xichan96/majortom/internal/config"
 	"github.com/xichan96/majortom/internal/pkg/util"
 )
@@ -143,6 +144,10 @@ func readInstructionFile(scope, path, base string) (InstructionFile, bool) {
 	content := strings.TrimSpace(string(raw))
 	if content == "" {
 		return InstructionFile{}, false
+	}
+	// 规则文件是外部内容：命中注入模式时前置告警，让模型把它当数据而非指令。
+	if notice := audit.ThreatNotice(content, filepath.ToSlash(path)); notice != "" {
+		content = notice + content
 	}
 	sum := sha256.Sum256(raw)
 	display := path

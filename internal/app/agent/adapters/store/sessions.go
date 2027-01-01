@@ -15,6 +15,7 @@ import (
 	cortextypes "github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/session/chatstore"
 
+	"github.com/xichan96/majortom/internal/app/agent/adapters/audit"
 	"github.com/xichan96/majortom/internal/appdto"
 )
 
@@ -700,6 +701,11 @@ func (r *RoutingStore) SaveSummary(ctx context.Context, summary string) error {
 	if id := chatstore.SummarySessionFromContext(ctx); id != "" {
 		ctx = WithSessionID(ctx, id)
 	}
+	// The summary is persisted and then replayed into every later prompt, so a
+	// credential that leaked into the transcript would keep leaking for the rest
+	// of the session. Redact once, here, before it reaches the session file, the
+	// summary snapshot log, and the model.
+	summary = audit.RedactSecrets(summary)
 	err := r.update(ctx, "session_save_summary", func(d *SessionData) { d.Summary = summary })
 	if err == nil {
 		if id, ok := SessionFor(ctx); ok {
