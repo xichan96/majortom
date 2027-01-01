@@ -63,6 +63,11 @@ type (
 	TraceHub        = core.TraceHub
 	TraceSubscriber = core.TraceSubscriber
 	ActiveTurn      = core.ActiveTurn
+	// Live turn-event stream: every connection attached to a session receives
+	// the events of a turn it did not start (browser refresh / WS reconnect).
+	LiveEventHub   = core.LiveEventHub
+	LiveSubscriber = core.LiveSubscriber
+	LiveTurn       = core.LiveTurn
 
 	BackgroundTaskRecord = core.BackgroundTaskRecord
 	BackgroundShellInfo  = core.BackgroundShellInfo

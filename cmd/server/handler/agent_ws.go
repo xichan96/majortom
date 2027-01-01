@@ -231,6 +231,13 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 			slot.rt.TraceHub().Unsubscribe(sub)
 		}
 	}()
+	// Turn events are broadcast on the session's live event hub rather than
+	// installed as the single Agent.OnEvent callback: a turn may outlive the
+	// connection that started it (browser refresh, WS reconnect), and the next
+	// connection must keep receiving the rest of that turn's stream.
+	liveSub := slot.rt.LiveEvents().Subscribe(sessionID)
+	go writeLiveEvents(c, slot.rt, liveSub)
+	defer liveSub.Close()
 	slot.rt.RunHook(context.Background(), agent.HookSessionStart, map[string]any{"platform": "server", "session": sessionID})
 	if slot.rt.Audit != nil {
 		slot.rt.Audit.Log(agent.AuditEntry{Event: "session_start", Session: sessionID, Role: slot.rt.ActiveRole, Detail: "server"})
@@ -243,6 +250,17 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 		conn.Close()
 	}()
 	c.send(readyMsg(slot.rt, sessionID))
+	// A turn may already be running (the browser was refreshed mid-turn):
+	// announce it so the client can rebuild its streaming state, and replay the
+	// assistant text produced so far.
+	if lt := slot.rt.LiveTurn(); lt != nil {
+		c.send(map[string]any{
+			"type": "turn_active", "session_id": sessionID,
+			"turn_id": lt.TurnID, "turn": lt.Turn,
+			"started_at_us": lt.StartedAt.UnixMicro(),
+			"content":       slot.rt.LiveTurnText(),
+		})
+	}
 
 	for {
 		_, raw, err := conn.ReadMessage()
@@ -514,6 +532,58 @@ func traceSubscribedMsg(rt *agent.Runtime, sessionID string, sub *agent.TraceSub
 	}
 }
 
+// writeLiveEvents drains one connection's ordered event queue onto the socket.
+// The subscription is torn down by the caller when the connection goes away.
+func writeLiveEvents(c *wsClient, rt *agent.Runtime, sub *agent.LiveSubscriber) {
+	for {
+		select {
+		case <-sub.Done():
+			return
+		case msg, ok := <-sub.Events():
+			if !ok {
+				return
+			}
+			c.send(eventFrame(rt, msg.Event))
+		}
+	}
+}
+
+// eventFrame renders one turn event as the WS `event` frame the web console and
+// the TUI consume. goal/todo are filled in by the caller, which has the runtime
+// at hand (the hub only carries the event itself).
+func eventFrame(rt *agent.Runtime, ev agent.Event) map[string]any {
+	if ev.Type == "done" {
+		// The turn-end frame travels the live-event path like every other frame
+		// of the turn, so a connection that attached mid-turn learns the turn
+		// ended too. turn_id comes from the event: the active turn is already
+		// cleared when it is published.
+		return map[string]any{
+			"type": "done", "error": ev.Content, "status": ev.Status,
+			"turn_id": ev.TurnID,
+		}
+	}
+	msg := map[string]any{
+		"type": "event", "kind": ev.Type, "content": ev.Content,
+		"tool_call_id": ev.ToolCallID, "tool_name": ev.ToolName,
+		"summary": ev.Summary, "is_error": ev.IsError,
+		"turn_id": rt.CurrentTurnID(),
+	}
+	if ev.ToolInput != "" {
+		// 原始参数 JSON：网页控制台按工具做可读摘要；TUI 不消费这个字段。
+		msg["args"] = ev.ToolInput
+	}
+	if ev.Type == "plan" && rt.Goal != nil {
+		msg["goal"] = rt.Goal.Snapshot()
+	}
+	if ev.Type == "todo" && ev.Todo != nil {
+		msg["todo"] = ev.Todo
+	}
+	if ev.Type == "session_title" {
+		msg["session_id"] = ev.SessionID
+	}
+	return msg
+}
+
 // writeTraceOutbox drains one subscription's ordered outbox onto the socket.
 // The outbox is never closed: the writer leaves on done, so a concurrent
 // enqueue can never send on a closed channel.
@@ -531,7 +601,9 @@ func writeTraceOutbox(c *wsClient, sub *agent.TraceSubscriber) {
 	}
 }
 
-// runTurn executes one model turn for the session, streaming its events to the client.
+// runTurn executes one model turn for the session. Its events reach the clients
+// through the session's live event hub, so every attached connection (including
+// one that connects after the turn started) sees the stream.
 func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, atts []agent.Attachment) {
 	ctx, cancel := context.WithCancel(context.Background())
 	slot.setCancel(cancel)
@@ -539,34 +611,11 @@ func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, 
 		slot.clearCancel()
 		cancel()
 	}()
-	rt.Agent.OnEvent = func(ev agent.Event) {
-		msg := map[string]any{
-			"type": "event", "kind": ev.Type, "content": ev.Content,
-			"tool_call_id": ev.ToolCallID, "tool_name": ev.ToolName,
-			"summary": ev.Summary, "is_error": ev.IsError,
-			"turn_id": rt.CurrentTurnID(),
-		}
-		if ev.ToolInput != "" {
-			// 原始参数 JSON：网页控制台按工具做可读摘要；TUI 不消费这个字段。
-			msg["args"] = ev.ToolInput
-		}
-		if ev.Type == "plan" && rt.Goal != nil {
-			msg["goal"] = rt.Goal.Snapshot()
-		}
-		if ev.Type == "todo" && ev.Todo != nil {
-			msg["todo"] = ev.Todo
-		}
-		if ev.Type == "session_title" {
-			msg["session_id"] = ev.SessionID
-		}
-		c.send(msg)
-	}
 	err := rt.Agent.RunTurnWithAttachments(ctx, runText, atts)
 	// The turn identity survives until the turn ends, so read it before the
 	// deferred cleanup in RunTurnWithAttachments runs (it already ran: the
 	// call returned). done.turn_id comes from the last turn the runtime ran.
 	turnID := rt.LastTurnID()
-	rt.Agent.OnEvent = nil
 	errStr := ""
 	status := "ok"
 	if err != nil {
@@ -579,6 +628,11 @@ func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, 
 			c.send(map[string]any{"type": "message", "role": "error", "content": "error: " + errStr})
 		}
 	}
-	c.send(map[string]any{"type": "done", "error": errStr, "turn_id": turnID, "status": status})
+	// Broadcast the turn end on the session's live hub instead of sending it
+	// only to the connection that started the turn: a client that reconnected
+	// mid-turn must learn the turn finished, or it waits for a stream that will
+	// never continue. The ready snapshot that follows refreshes the state of
+	// every connection (the one that started the turn included).
+	rt.PublishTurnDone(turnID, status, errStr)
 	c.send(readyMsg(rt, slot.id))
 }

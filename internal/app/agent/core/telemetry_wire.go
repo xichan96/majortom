@@ -66,6 +66,46 @@ func (rt *Runtime) TraceHub() *TraceHub {
 	return rt.traceHub
 }
 
+// LiveEvents returns the session's live event hub: every turn event is fanned
+// out to the connections attached to the session, so a connection that attaches
+// while a turn is running keeps receiving that turn's stream.
+func (rt *Runtime) LiveEvents() *LiveEventHub {
+	if rt == nil {
+		return nil
+	}
+	return rt.liveEvents
+}
+
+// publishLiveEvent hands one turn event to the session's live event hub.
+func (rt *Runtime) publishLiveEvent(ev Event) {
+	if rt == nil || rt.liveEvents == nil {
+		return
+	}
+	rt.liveEvents.Publish(rt.ActiveSessionID(), ev)
+}
+
+// PublishTurnDone broadcasts the turn-end frame on the session's live event
+// hub. The frame is an ordinary turn event, so it reaches every attached
+// connection: a client that reconnected mid-turn must learn the turn ended
+// just like the one that started it (the old code sent done only to that
+// connection, so a refreshed tab waited forever for the stream to finish).
+// turnID is passed explicitly because the active turn is already cleared by the
+// time the turn has ended.
+func (rt *Runtime) PublishTurnDone(turnID, status, errStr string) {
+	if rt == nil || rt.liveEvents == nil {
+		return
+	}
+	rt.liveEvents.Publish(rt.ActiveSessionID(), Event{
+		Type:    "done",
+		Content: errStr,
+		Status:  status,
+		IsError: errStr != "",
+		// TurnID travels in the event because the runtime has already cleared
+		// the active turn by the time the turn has ended.
+		TurnID: turnID,
+	})
+}
+
 // ActiveTurnSnapshot returns the running turn and its open spans for a session.
 func (rt *Runtime) ActiveTurnSnapshot(sessionID string) (*ActiveTurn, []telemetry.Event) {
 	if rt == nil || rt.traceHub == nil {

@@ -38,6 +38,16 @@ export interface Ready {
   /** 可选的权限预设表（内置 + 配置覆盖）。 */
   permission_presets?: PermissionPreset[]
   permission_skip_confirmations?: boolean
+  /** 该会话当前正在跑的回合 id（空 = 空闲）。刷新页面后据此保留流式状态。 */
+  active_turn_id?: string
+}
+
+/** 连接建立时服务端告知“该会话仍在跑一个回合”，用于刷新页面后重建流式状态。 */
+export interface TurnActive {
+  type: 'turn_active'; session_id?: string; turn_id?: string; turn?: number
+  started_at_us?: number
+  /** 该回合已经产出的助手正文（重放用）。 */
+  content?: string
 }
 
 /** 具名权限预设：把权限画像与审批模式捆绑在一起。 */

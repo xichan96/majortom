@@ -57,6 +57,7 @@ func (a *Agent) handleEvent(ctx context.Context, rt *Runtime, sess *cortexsessio
 			return false
 		}
 		assistant.WriteString(ev.Content)
+		rt.appendLiveTurnText(ev.Content)
 		if tr := rt.currentTurn(); tr != nil {
 			tr.NoteAssistantChunk(time.Now())
 		}

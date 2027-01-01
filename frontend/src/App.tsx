@@ -207,8 +207,12 @@ export default function App() {
       if (r.session_id) { sidRef.current = r.session_id; setSid(r.session_id); localStorage.setItem('majortom_sid', r.session_id) }
       setGoal(r.goal || null)
       setTodo(r.todo || null)
-      setStreamingBoth(false)
-      setTimeline((prev) => prev.map((it) => ((it.kind === 'assistant' || it.kind === 'thinking') && it.streaming ? { ...it, streaming: false } : it)))
+      // 回合仍在跑时服务端会紧跟着发一帧 turn_active，由它接管流式状态；
+      // 所以只有空闲会话才把 streaming 收起来。
+      if (!r.active_turn_id) {
+        setStreamingBoth(false)
+        setTimeline((prev) => prev.map((it) => ((it.kind === 'assistant' || it.kind === 'thinking') && it.streaming ? { ...it, streaming: false } : it)))
+      }
       void refreshSessions()
       // Inspector：ready 后订阅该会话的 trace 广播（连接级订阅，跨回合持续）。
       // ready 在每回合结束也会重发；同一条连接只订阅一次。
@@ -226,6 +230,28 @@ export default function App() {
       })
     } else if (type === 'trace' || type === 'turn_started') {
       inspectorRef.current.handleTraceMessage(m as unknown as TraceMessage)
+    } else if (type === 'turn_active') {
+      // 服务端在连接建立时告知该会话仍在跑的回合：刷新页面后重建流式状态，
+      // 否则用户看到的是历史快照，后续 delta 会追加到一个不存在的流式条目上。
+      const turnId = String(m.turn_id || '')
+      const content = String(m.content || '')
+      if (turnId) {
+        setStreamingBoth(true)
+        // 重放已产出的正文：历史快照里可能已经有这一段（服务端在回合中途
+        // 就把消息写进了会话文件），所以先去掉重复的那条，再接上流式条目。
+        setTimeline((prev) => {
+          const last = prev[prev.length - 1]
+          if (last && last.kind === 'assistant' && last.streaming) {
+            return [...prev.slice(0, -1), { ...last, content: content || last.content }]
+          }
+          if (content) {
+            const tail = last && last.kind === 'assistant' && last.content === content
+            const base = tail ? prev.slice(0, -1) : prev
+            return [...base, { kind: 'assistant', id: uid(), content, streaming: true }]
+          }
+          return prev
+        })
+      }
     } else if (type === 'event') {
       const kind = String(m.kind || '')
       const content = String(m.content || '')

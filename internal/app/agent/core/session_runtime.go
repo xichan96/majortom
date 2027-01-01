@@ -68,6 +68,7 @@ func NewSessionRuntime(parent *Runtime, sessionID string) (*Runtime, error) {
 	// The trace hub is per-session runtime too: the WebSocket handler subscribes
 	// on the runtime it holds, and the turn lifecycle publishes to it.
 	rt.traceHub = NewTraceHub()
+	rt.liveEvents = NewLiveEventHub()
 	rt.wireTelemetrySink()
 	rt.Toolbox = &Toolbox{
 		Store:     rt.Store,

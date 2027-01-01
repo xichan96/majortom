@@ -191,6 +191,8 @@ github.com/ugorji/go/codec v1.3.1 h1:waO7eEiFDwidsBN6agj1vJQ4AG7lh2yqXyOXqhgQuyY
 github.com/ugorji/go/codec v1.3.1/go.mod h1:pRBVtBSKl77K30Bv8R2P+cLSGaTtex6fsA2Wjqmfxj4=
 github.com/xichan96/cortex v1.75.19 h1:DzLsAeZOnthwYX82oU/3O4nArxma/adec4Czwumtqgk=
 github.com/xichan96/cortex v1.75.19/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
+github.com/xichan96/cortex v1.75.20 h1:bTRCqih3tSPqIdusw3Oz2DTVOK49wE2CxwEtdK85gLA=
+github.com/xichan96/cortex v1.75.20/go.mod h1:4aAUEq0vxUDiMhxf2M9bvw9wkdqcET1aKhTIni4plnA=
 github.com/xo/terminfo v1.3.1 h1:4ZwPCuu4PEFw0PkNp3Hv/x3gqvgLCzYhurszsj101cM=
 github.com/xo/terminfo v1.3.1/go.mod h1:lGzkSo8Fe7IRh/w+Gqz7n5mDog4FVXCj3gy/DYTBqio=
 github.com/yosida95/uritemplate/v3 v3.0.2 h1:Ed3Oyj9yrmi9087+NczuL5BwkIc4wvTb5zIM+UJPGz4=

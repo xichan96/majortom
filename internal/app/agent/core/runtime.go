@@ -103,8 +103,15 @@ type Runtime struct {
 	currentTurnStartedAt time.Time
 	turnOrdinal          int64
 	lastTurnID           string
+	// liveTurnText accumulates the assistant text of the running turn so a
+	// client that attaches mid-turn can render what it missed (guarded by mu).
+	liveTurnText string
 	// traceHub fans live spans out to the subscribed WebSocket connections.
 	traceHub    *TraceHub
+	// liveEvents fans turn events (assistant deltas, tool calls, …) out to every
+	// connection attached to the session, so a connection that attaches mid-turn
+	// keeps receiving the turn it did not start.
+	liveEvents  *LiveEventHub
 	toolDedup   atomic.Pointer[toolDedupState]
 	planStopped bool
 	// automated marks a runtime driven by an unattended run (e.g. a scheduled
@@ -194,6 +201,7 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		}
 	}
 	rt.traceHub = NewTraceHub()
+	rt.liveEvents = NewLiveEventHub()
 	rt.wireTelemetrySink()
 	rt.routing.Observe = rt.observeStorage
 	if strings.TrimSpace(cfg.BaseURL) != "" {

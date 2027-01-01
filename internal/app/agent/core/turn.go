@@ -94,6 +94,7 @@ func (rt *Runtime) beginTurn(turnID string, startedAt time.Time) turnMeta {
 	rt.currentTurnID = turnID
 	rt.currentTurnStartedAt = startedAt
 	rt.lastTurnID = turnID
+	rt.liveTurnText = ""
 	return turnMeta{turnID: turnID, startedAt: startedAt, ordinal: rt.turnOrdinal}
 }
 
@@ -105,6 +106,51 @@ func (rt *Runtime) endTurn(turnID string) {
 		rt.currentTurnID = ""
 		rt.currentTurnStartedAt = time.Time{}
 	}
+}
+
+// LiveTurn describes the turn a session is running right now, so a host that
+// attaches mid-turn (a refreshed browser tab, a reconnected WebSocket) can
+// rebuild the streaming state instead of showing an empty transcript.
+type LiveTurn struct {
+	TurnID    string
+	Turn      int64
+	StartedAt time.Time
+}
+
+// LiveTurn returns the turn currently running in this runtime, or nil when idle.
+func (rt *Runtime) LiveTurn() *LiveTurn {
+	if rt == nil {
+		return nil
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.currentTurnID == "" {
+		return nil
+	}
+	return &LiveTurn{TurnID: rt.currentTurnID, Turn: rt.turnOrdinal, StartedAt: rt.currentTurnStartedAt}
+}
+
+// LiveTurnText returns the assistant text the running turn has produced so far,
+// so a client that attaches mid-turn can render what it missed before the next
+// delta arrives. Empty when no turn is running.
+func (rt *Runtime) LiveTurnText() string {
+	if rt == nil {
+		return ""
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.liveTurnText
+}
+
+// appendLiveTurnText accumulates the assistant text of the running turn. It is
+// reset by beginTurn, so the buffer only ever holds the current turn.
+func (rt *Runtime) appendLiveTurnText(chunk string) {
+	if rt == nil || chunk == "" {
+		return
+	}
+	rt.mu.Lock()
+	rt.liveTurnText += chunk
+	rt.mu.Unlock()
 }
 
 // TurnOutcome classifies how a turn ended. Guards set it directly; cortex

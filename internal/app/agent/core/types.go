@@ -60,6 +60,15 @@ type Event struct {
 	// SessionID names the session a "session_title" event belongs to, so hosts
 	// can update the right list entry without re-fetching the session list.
 	SessionID string
+	// Status is the terminal status of a "done" event (ok / error / cancelled),
+	// so the turn-end frame can travel the same live-event path as the rest of
+	// the turn and reach every attached connection, not just the one that
+	// started it.
+	Status string
+	// TurnID is the turn a "done" event ends. The active turn is already
+	// cleared when the frame is published, so the identity has to ride along
+	// instead of being read back from the runtime.
+	TurnID string
 }
 
 // QuestionOption / QuestionItem / QuestionRequest are host DTOs for structured questions.

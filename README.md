@@ -335,7 +335,9 @@ WebSocket messages — the client sends `chat`, `command`, `shell`, `interrupt`,
 `question_response`, `resume`, `agents_list`, `agents_cancel`, `subscribe_trace`, `unsubscribe_trace`;
 the server sends `ready`, `event` (`assistant_delta`, `assistant`, `thinking_delta`, `tool_call`,
 `tool_result`, `notice`, `plan`, `todo`, `session_title`),
-`message`, `approval_request`, `question_request`, `done`, `turn_started`, `trace`, `trace_subscribed`.
+`message`, `approval_request`, `question_request`, `done`, `turn_active`, `turn_started`, `trace`,
+`trace_subscribed`. `turn_active` is sent right after `ready` when the session already has a turn
+running, carrying the turn id and the assistant text produced so far.
 
 Sessions run in parallel: each session gets its own runtime (conversation history, goal/plan, plan mode,
 active role, model/provider override, tool approver), so two sessions can be mid-turn at the same time.

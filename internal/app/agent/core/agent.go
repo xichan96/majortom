@@ -25,6 +25,14 @@ type Agent struct {
 	OnEvent func(Event)
 	History []Msg
 
+	// eventMu guards the event listener. The listener is host-owned and stays
+	// installed for the lifetime of the runtime, so a turn that is still running
+	// keeps streaming to whoever is listening now (a reconnected WebSocket, a
+	// refreshed browser tab) instead of dying with the connection that started
+	// it. emit takes the read lock, so swapping the listener never races an
+	// in-flight emit.
+	eventMu sync.RWMutex
+
 	PromptTokens     int
 	CompletionTokens int
 	TotalTokens      int
@@ -61,6 +69,31 @@ func (a *Agent) setLastTurnResult(res TurnResult) {
 	a.resultMu.Unlock()
 }
 
+// SetOnEvent installs the host event listener and returns the previous one, so a
+// caller can restore it when it is done. The listener is read under a lock: a
+// turn running in another goroutine keeps emitting while the listener changes.
+func (a *Agent) SetOnEvent(fn func(Event)) func(Event) {
+	if a == nil {
+		return nil
+	}
+	a.eventMu.Lock()
+	prev := a.OnEvent
+	a.OnEvent = fn
+	a.eventMu.Unlock()
+	return prev
+}
+
+// currentOnEvent returns the installed host event listener.
+func (a *Agent) currentOnEvent() func(Event) {
+	if a == nil {
+		return nil
+	}
+	a.eventMu.RLock()
+	fn := a.OnEvent
+	a.eventMu.RUnlock()
+	return fn
+}
+
 func (a *Agent) emit(ev Event) {
 	if a == nil {
 		return
@@ -71,16 +104,28 @@ func (a *Agent) emit(ev Event) {
 			defer func() { tr.AddUIEmit(time.Since(start)) }()
 		}
 	}
-	if a.OnEvent != nil {
-		a.OnEvent(ev)
+	// Every event is published on the session's live event bus first: that is
+	// what fans a turn out to all connections attached to the session, so a
+	// connection that attaches mid-turn (browser refresh, WS reconnect) keeps
+	// receiving a turn it did not start. The hub never blocks, so a stalled
+	// consumer cannot stall the turn.
+	if a.rt != nil {
+		a.rt.publishLiveEvent(ev)
+	}
+	// A turn's events also go to the host listener (TUI, eval, scheduler) even
+	// when the runtime is a per-session child: the host owns the connection that
+	// is currently attached to the session, and that connection may have changed
+	// since the turn started.
+	if fn := a.currentOnEvent(); fn != nil {
+		fn(ev)
 		return
 	}
-	// A session runtime has no direct listener: forward to its host so the host's
-	// listener (the WebSocket / TUI bridge) sees the event.
 	if a.rt != nil && a.rt.parent != nil {
-		if host := a.rt.parent.Agent; host != nil && host.OnEvent != nil {
-			host.OnEvent(ev)
-			return
+		if host := a.rt.parent.Agent; host != nil {
+			if fn := host.currentOnEvent(); fn != nil {
+				fn(ev)
+				return
+			}
 		}
 	}
 	out := a.Out
