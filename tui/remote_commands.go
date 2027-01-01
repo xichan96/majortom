@@ -20,7 +20,8 @@ func (m *remoteModel) cycleApprovalMode() {
 	_ = m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched: %s (shift+tab to cycle)", next)})
 }
 
-// cyclePermissionPreset 在可选的权限预设之间轮换（跳过需要二次确认的 full）。
+// cyclePermissionPreset 在权限预设之间轮换，包括需要二次确认的预设（yolo）：
+// 第一次 shift+tab 只提示风险并记下待确认的预设，再按一次才真正下发 confirm。
 // 服务端收到 set_permission_preset 后会回一帧 ready，把新 preset 同步回来。
 func (m *remoteModel) cyclePermissionPreset() {
 	names := remotePresetCycleNames(m.presets)
@@ -37,18 +38,35 @@ func (m *remoteModel) cyclePermissionPreset() {
 		}
 	}
 	next := names[(idx+1)%len(names)]
+	confirm := false
+	if opt, ok := remotePresetOption(m.presets, next); ok && opt.RequiresConfirmation && !m.skipPresetConfirm {
+		if m.pendingPresetConfirm != next {
+			m.pendingPresetConfirm = next
+			_ = m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset %s grants blanket allow (%s). Press shift+tab again to confirm, or use /permission %s.", next, opt.Description, next)})
+			return
+		}
+		confirm = true
+	}
+	m.pendingPresetConfirm = ""
 	m.permissionPreset = next
-	m.writeJSON(map[string]any{"type": "set_permission_preset", "preset": next})
+	m.writeJSON(map[string]any{"type": "set_permission_preset", "preset": next, "confirm": confirm})
 	_ = m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset switched: %s (shift+tab to cycle)", next)})
 }
 
-// remotePresetCycleNames 返回可轮换的预设名：跳过 requires_confirmation 的预设（full）。
+// remotePresetOption returns one preset entry from the ready frame by name.
+func remotePresetOption(presets []agent.PresetOption, name string) (agent.PresetOption, bool) {
+	for _, p := range presets {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return agent.PresetOption{}, false
+}
+
+// remotePresetCycleNames 返回可轮换的预设名（按服务端下发的顺序，含需要确认的 yolo）。
 func remotePresetCycleNames(presets []agent.PresetOption) []string {
 	names := make([]string, 0, len(presets))
 	for _, p := range presets {
-		if p.RequiresConfirmation {
-			continue
-		}
 		names = append(names, p.Name)
 	}
 	return names

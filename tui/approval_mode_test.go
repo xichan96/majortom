@@ -71,8 +71,95 @@ func TestRemoteShiftTabTogglesApprovalMode(t *testing.T) {
 
 	nm, _ = got.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
 	got = nm.(*remoteModel)
-	if got.permissionPreset != "ro" {
-		t.Fatalf("preset after auto = %q, want ro (yolo skipped)", got.permissionPreset)
+	// auto 之后是 yolo：需要二次确认，第一次只提示风险，预设不变。
+	if got.permissionPreset != "auto" {
+		t.Fatalf("preset after auto = %q, want auto (yolo waits for confirm)", got.permissionPreset)
+	}
+	if got.pendingPresetConfirm != "yolo" {
+		t.Fatalf("pendingPresetConfirm = %q, want yolo", got.pendingPresetConfirm)
+	}
+}
+
+// yolo 在 shift+tab 轮换里，但需要二次确认：第一次只提示风险，再按一次才切过去。
+func TestShiftTabReachesYoloAfterConfirm(t *testing.T) {
+	rt := newSteerTestRuntime(t, "http://127.0.0.1:1/v1")
+	if err := rt.SetPermissionPreset("auto", false); err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(context.Background(), rt, make(chan approvalReq), false)
+
+	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	got := nm.(*model)
+	if got.rt.CurrentPermissionPreset() != "auto" {
+		t.Fatalf("preset = %q, want auto (yolo must wait for confirmation)", got.rt.CurrentPermissionPreset())
+	}
+	if got.pendingPresetConfirm != "yolo" {
+		t.Fatalf("pendingPresetConfirm = %q, want yolo", got.pendingPresetConfirm)
+	}
+	last := got.messages[len(got.messages)-1].Content
+	if !strings.Contains(last, "yolo") || !strings.Contains(last, "shift+tab again") {
+		t.Fatalf("expected confirmation prompt, got %q", last)
+	}
+
+	nm, _ = got.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	got = nm.(*model)
+	if got.rt.CurrentPermissionPreset() != "yolo" {
+		t.Fatalf("preset = %q, want yolo after second shift+tab", got.rt.CurrentPermissionPreset())
+	}
+	if got.rt.EffectivePermissionProfile() != "yolo" || got.rt.Policy.Mode() != agent.ApprovalAuto {
+		t.Fatalf("profile/mode = %q/%q, want yolo/auto", got.rt.EffectivePermissionProfile(), got.rt.Policy.Mode())
+	}
+	if got.pendingPresetConfirm != "" {
+		t.Fatalf("pendingPresetConfirm = %q, want cleared", got.pendingPresetConfirm)
+	}
+}
+
+// permission_skip_confirmations 打开时 shift+tab 直接切到 yolo，不再要二次确认。
+func TestShiftTabYoloSkipsConfirmWhenConfigured(t *testing.T) {
+	rt := newSteerTestRuntime(t, "http://127.0.0.1:1/v1")
+	rt.Config.PermissionSkipConfirmations = true
+	if err := rt.SetPermissionPreset("auto", false); err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(context.Background(), rt, make(chan approvalReq), false)
+
+	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	got := nm.(*model)
+	if got.rt.CurrentPermissionPreset() != "yolo" {
+		t.Fatalf("preset = %q, want yolo", got.rt.CurrentPermissionPreset())
+	}
+}
+
+// remote 客户端同样要能切到 yolo：第一次只提示，第二次带 confirm=true 下发。
+func TestRemoteShiftTabReachesYoloAfterConfirm(t *testing.T) {
+	m := newRemoteModel("http://127.0.0.1:1", "s1")
+	m.width, m.height = 80, 24
+	m.sized, m.ready, m.welcomed = true, true, true
+	m.permissionPreset = "auto"
+	m.presets = []agent.PresetOption{
+		{Name: "ro"}, {Name: "ask"}, {Name: "auto"},
+		{Name: "yolo", RequiresConfirmation: true, Description: "Yolo: allow everything, use with care"},
+	}
+
+	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	got := nm.(*remoteModel)
+	if got.permissionPreset != "auto" {
+		t.Fatalf("preset = %q, want auto (yolo must wait for confirmation)", got.permissionPreset)
+	}
+	if got.pendingPresetConfirm != "yolo" {
+		t.Fatalf("pendingPresetConfirm = %q, want yolo", got.pendingPresetConfirm)
+	}
+	if last := got.transcript[len(got.transcript)-1].Content; !strings.Contains(last, "shift+tab again") {
+		t.Fatalf("expected confirmation prompt, got %q", last)
+	}
+
+	nm, _ = got.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	got = nm.(*remoteModel)
+	if got.permissionPreset != "yolo" {
+		t.Fatalf("preset = %q, want yolo after second shift+tab", got.permissionPreset)
+	}
+	if got.pendingPresetConfirm != "" {
+		t.Fatalf("pendingPresetConfirm = %q, want cleared", got.pendingPresetConfirm)
 	}
 }
 

@@ -28,7 +28,10 @@ type remoteModel struct {
 	permissionPreset                            string
 	// skipPresetConfirm mirrors permission_skip_confirmations from the ready frame:
 	// when on, /permission <preset> may switch to a needs-confirmation preset.
-	skipPresetConfirm                             bool
+	skipPresetConfirm bool
+	// pendingPresetConfirm is the needs-confirmation preset armed by one shift+tab
+	// press; the next press confirms it (see remoteModel.cyclePermissionPreset).
+	pendingPresetConfirm                          string
 	models                                        []agent.ModelInfo
 	presets                                       []agent.PresetOption
 	ctrlCAt                                       time.Time
