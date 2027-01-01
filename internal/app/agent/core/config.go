@@ -37,6 +37,11 @@ func NormalizeProviderURL(provider, baseURL string) string {
 // defaultToolParallelism bounds concurrent read-only tool execution.
 const defaultToolParallelism = 10
 
+// sessionOutputBufferSize is the capacity of a session's output event channel.
+// cortex defaults to 10 and emit drops events once the channel stays full, so a
+// streaming turn that forwards thinking deltas needs a much larger buffer.
+const sessionOutputBufferSize = 256
+
 var (
 	builtinToolNames = []string{
 		"Read", "Write", "Edit", "Bash", "Glob", "Grep",

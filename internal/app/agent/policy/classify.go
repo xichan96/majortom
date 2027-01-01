@@ -27,6 +27,17 @@ const (
 	ClassifyDeny  = "deny"
 )
 
+// classifierAskBlocks reports whether an "ask" verdict should fall back to a
+// manual confirmation. It defaults to true (the conservative behavior); the
+// host may flip it so auto mode really auto-approves prompt actions and only
+// keeps the deny verdict as a hard stop.
+func (b *ApprovalBridge) classifierAskBlocks() bool {
+	if b == nil || b.Host.ClassifierAskBlocks == nil {
+		return true
+	}
+	return b.Host.ClassifierAskBlocks()
+}
+
 // classifyAutoAction asks the host classifier about an action that would
 // otherwise be auto-approved. classified is false when no classifier is wired
 // (legacy auto-approve behavior); an error or unknown verdict fails closed as

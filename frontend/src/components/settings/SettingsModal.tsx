@@ -55,10 +55,11 @@ export function editablePatch(draft: SettingsPayload, saved: SettingsPayload | n
   if (!saved) return patch
   const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   const fields: (keyof SettingsPayload)[] = [
-    'provider', 'base_url', 'model', 'reasoning_effort', 'context_window', 'max_tokens', 'reserve_tokens',
+    'provider', 'base_url', 'model', 'reasoning_effort', 'show_thinking', 'context_window', 'max_tokens', 'reserve_tokens',
     'max_steps', 'memory_window', 'compress_threshold', 'auto_compact', 'compact_ratio',
     'models', 'model_aliases', 'approval_mode', 'permission_profile', 'role_permissions',
-    'workspace_permissions', 'mcp_servers', 'hooks', 'audit_enabled', 'telemetry_enabled', 'language',
+    'workspace_permissions', 'permission_presets', 'default_permission_preset',
+    'permission_skip_confirmations', 'mcp_servers', 'hooks', 'audit_enabled', 'telemetry_enabled', 'language',
   ]
   for (const f of fields) {
     if (!eq(draft[f], saved[f])) patch[f] = draft[f]

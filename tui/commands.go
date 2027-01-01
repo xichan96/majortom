@@ -25,7 +25,7 @@ func isLocalCommand(text string) bool {
 	case "exit", "quit", "help", "init", "clear", "attach", "image", "detach", "unattach",
 		"trace", "notes", "skills", "extensions", "tools", "rules", "trust", "permission", "reasoning",
 		"compact", "summary", "policy", "mouse", "plan", "agents", "subagents", "tasks", "theme", "cd", "cwd",
-		"mode", "roles", "role", "config", "usage", "copy", "resume", "model", "provider", "setup", "key", "baseurl":
+		"mode", "roles", "role", "config", "usage", "copy", "resume", "search", "model", "provider", "setup", "key", "baseurl":
 		return true
 	}
 	return false
@@ -55,11 +55,12 @@ func (m *model) handleLocalCommand(text string) (bool, tea.Cmd) { //nolint:gocog
   /summary [clear]         Show the current compaction summary, or drop it (history kept)
   /plan [status|show|on|off|approve|cancel] Plan mode & goal plan approval
   /agents                  Open subagent tasks panel (list/cancel supported)
-  /tasks                   List/cancel background tasks
+  /tasks                   Open background tasks panel (list/cancel supported)
   /resume [index|id]       Resume a saved session (filter supported)
+  /search [query]          Full-text search across saved sessions
   /model                   Open searchable model picker
   /reasoning [level]       View/set reasoning effort (off/low/medium/high/xhigh)
-  /permission [profile]    View/switch permission profile (readonly/ask/auto/full)
+  /permission [profile]    View/switch permission profile (ro/ask/auto/yolo)
   /rules                   View loaded global/project rules
   /init                    Analyze project and create/update rules (.mjt/AGENTS.md)
   /trust [status|on|off]   Trust/untrust current project rules
@@ -87,7 +88,7 @@ Keys:
   Type + enter while a task is running: message is queued and sent after the task
   ctrl+c Interrupt current task; double-press when idle to quit
   ctrl+o Expand / collapse tool output
-  shift+tab Cycle approval mode (manual / auto)
+  shift+tab Cycle permission mode (ro / ask / auto)
   ? Show keybindings overlay
   Approval: ↑/↓ select, enter confirm, y allow once, s session, a always, n/esc deny`)})
 		return true, nil
@@ -270,12 +271,17 @@ Keys:
 	case "tasks":
 		f := strings.Fields(rest)
 		if len(f) >= 2 && strings.EqualFold(f[0], "cancel") {
-			rec, err := m.rt.CancelBackgroundTask(m.rt.ActiveSessionID(), f[1])
+			sessionID := m.rt.ActiveSessionID()
+			rec, err := m.rt.CancelBackgroundTask(sessionID, f[1])
 			role := "system"
 			content := fmt.Sprintf("background task %s: %s", rec.ID, rec.Status)
 			if err != nil {
-				role = "error"
-				content = err.Error()
+				if shellErr := m.rt.CancelBackgroundShell(sessionID, f[1]); shellErr == nil {
+					content = fmt.Sprintf("background shell %s: killed", f[1])
+				} else {
+					role = "error"
+					content = err.Error()
+				}
 			}
 			m.messages = append(m.messages, chatMessage{Role: role, Content: content})
 			return true, nil
@@ -284,8 +290,16 @@ Keys:
 			m.messages = append(m.messages, chatMessage{Role: "system", Content: "Usage: /tasks | /tasks list | /tasks cancel <task_id>"})
 			return true, nil
 		}
-		m.messages = append(m.messages, chatMessage{Role: "system", Content: m.rt.FormatBackgroundTasks(m.rt.ActiveSessionID())})
-		return true, nil
+		if strings.EqualFold(strings.TrimSpace(rest), "list") {
+			m.messages = append(m.messages, chatMessage{Role: "system", Content: m.rt.FormatBackgroundTasks(m.rt.ActiveSessionID())})
+			return true, nil
+		}
+		m.refreshBackgroundTasks()
+		m.bgPanel.open = true
+		m.bgPanel.expanded = false
+		m.bgPanel.sel = 0
+		m.bgPanel.clamp(m.bgItems())
+		return true, m.backgroundTasksTick()
 	case "theme":
 		if strings.TrimSpace(rest) == "" {
 			m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Current theme: %s (available: %s)\nUsage: /theme <name>", styles.ThemeName(), strings.Join(styles.ThemeNames(), " / "))})
@@ -324,7 +338,7 @@ Keys:
 			return true, nil
 		}
 		if strings.TrimSpace(rest) == "" {
-			m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Current approval mode: %s\nUsage: /mode manual|auto\n  manual: allow runs automatically; prompt/forbidden asks for confirmation (forbidden defaults to deny)\n  auto: allow/prompt run automatically; forbidden is denied", m.rt.Policy.Mode())})
+			m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Current approval mode: %s\nUsage: /mode manual|auto\n  manual: allow runs automatically; prompt/forbidden asks for confirmation (forbidden defaults to deny)\n  auto: allow/prompt run automatically; forbidden is denied", m.rt.ApprovalMode())})
 			return true, nil
 		}
 		mode := strings.ToLower(strings.TrimSpace(rest))
@@ -332,9 +346,11 @@ Keys:
 			m.messages = append(m.messages, chatMessage{Role: "error", Content: fmt.Sprintf("Unknown approval mode %q (manual / auto)", rest)})
 			return true, nil
 		}
-		m.rt.Policy.SetMode(mode)
-		m.rt.Config.ApprovalMode = mode
-		m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched to: %s", m.rt.Policy.Mode())})
+		if _, err := m.rt.SetApprovalMode(mode); err != nil {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
+			return true, nil
+		}
+		m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched to: %s", m.rt.ApprovalMode())})
 		return true, nil
 	case "roles":
 		if !m.running {
@@ -440,6 +456,18 @@ Keys:
 		m.printed = 0
 		m.pendingClear = true
 		m.refreshBottom()
+		return true, nil
+	case "search":
+		if m.running {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: "A task is running; cannot search sessions"})
+			return true, nil
+		}
+		m.search = &sessionSearchState{query: strings.TrimSpace(rest)}
+		if m.search.query != "" {
+			m.runSearch()
+		} else {
+			m.refreshBottom()
+		}
 		return true, nil
 	case "model":
 		if strings.TrimSpace(rest) == "" {

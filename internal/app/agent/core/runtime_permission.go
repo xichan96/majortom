@@ -8,10 +8,18 @@ import (
 	"github.com/xichan96/majortom/internal/pkg/util"
 )
 
+// DefaultPermissionProfile 是权限画像的默认值：未配置 permission_profile 时生效。
+// 默认 ask 表示读操作免审批、高风险动作需要人工确认（docs/designs/harness-borrowing.md §3.4）。
+const DefaultPermissionProfile = "ask"
+
 func normalizePermissionProfile(p string) string {
 	switch strings.ToLower(strings.TrimSpace(p)) {
-	case "readonly", "ask", "auto", "full":
+	case "ro", "readonly":
+		return "ro"
+	case "ask", "auto":
 		return strings.ToLower(strings.TrimSpace(p))
+	case "yolo", "full":
+		return "yolo"
 	default:
 		return ""
 	}
@@ -20,7 +28,7 @@ func normalizePermissionProfile(p string) string {
 // EffectivePermissionProfile returns the effective permission profile: role override > workspace prefix override > global config.
 func (rt *Runtime) EffectivePermissionProfile() string {
 	if rt == nil {
-		return ""
+		return DefaultPermissionProfile
 	}
 	if p := normalizePermissionProfile(rt.Config.RolePermissions[rt.activeRoleName()]); p != "" {
 		return p
@@ -50,7 +58,11 @@ func (rt *Runtime) EffectivePermissionProfile() string {
 	if best != "" {
 		return best
 	}
-	return normalizePermissionProfile(rt.Config.PermissionProfile)
+	if p := normalizePermissionProfile(rt.Config.PermissionProfile); p != "" {
+		return p
+	}
+	// 未配置权限画像时默认 ask，而不是留空交给 approval_mode 决定。
+	return DefaultPermissionProfile
 }
 
 // ApplyPermissionProfile syncs the effective permission profile to the Toolbox.
@@ -65,7 +77,7 @@ func (rt *Runtime) ApplyPermissionProfile() {
 func (rt *Runtime) SetPermissionProfile(profile string) error {
 	raw := strings.ToLower(strings.TrimSpace(profile))
 	if raw != "" && normalizePermissionProfile(raw) == "" {
-		return fmt.Errorf("unknown permission profile %q (expected readonly / ask / auto / full)", profile)
+		return fmt.Errorf("unknown permission profile %q (expected ro / ask / auto / yolo)", profile)
 	}
 	rt.Config.PermissionProfile = normalizePermissionProfile(raw)
 	rt.ApplyPermissionProfile()
@@ -75,9 +87,6 @@ func (rt *Runtime) SetPermissionProfile(profile string) error {
 // PermissionSummary returns the /permission output.
 func (rt *Runtime) PermissionSummary() string {
 	effective := rt.EffectivePermissionProfile()
-	if effective == "" {
-		effective = "follow approval_mode (delegates to the approval mode)"
-	}
 	lines := []string{
 		fmt.Sprintf("effective permission profile: %s", effective),
 		fmt.Sprintf("global permission_profile: %s", orDash(rt.Config.PermissionProfile)),
@@ -91,8 +100,14 @@ func (rt *Runtime) PermissionSummary() string {
 			lines = append(lines, fmt.Sprintf("  %s -> %s", k, v))
 		}
 	}
-	lines = append(lines, "profile notes: readonly=allow read-only commands, deny the rest; ask=manual confirmation; auto=allow/prompt run automatically, forbidden is denied; full=allow everything (use with care)")
-	lines = append(lines, "usage: /permission [readonly|ask|auto|full]")
+	lines = append(lines, fmt.Sprintf("permission preset: %s (default: %s)", rt.CurrentPermissionPreset(), rt.defaultPermissionPreset()))
+	var names []string
+	for _, p := range rt.permissionPresets() {
+		names = append(names, p.Name)
+	}
+	lines = append(lines, "presets: "+strings.Join(names, " / "))
+	lines = append(lines, "profile notes: ro=allow read-only commands, deny the rest; ask=manual confirmation; auto=allow/prompt run automatically, forbidden is denied; yolo=allow everything (use with care)")
+	lines = append(lines, "usage: /permission [ro|ask|auto|yolo|<preset>]")
 	return strings.Join(lines, "\n")
 }
 
@@ -108,6 +123,14 @@ func (rt *Runtime) PermissionCommand(rest string) string {
 	rest = strings.TrimSpace(rest)
 	if rest == "" {
 		return rt.PermissionSummary()
+	}
+	// A named preset (built-in or configured) bundles profile + approval mode; a bare
+	// profile name still works and keeps the current approval mode.
+	if _, ok := rt.findPermissionPreset(rest); ok {
+		if err := rt.SetPermissionPreset(rest, false); err != nil {
+			return "error: " + err.Error()
+		}
+		return "permission preset switched to: " + rt.CurrentPermissionPreset() + "\n" + rt.PermissionSummary()
 	}
 	if err := rt.SetPermissionProfile(rest); err != nil {
 		return "error: " + err.Error()

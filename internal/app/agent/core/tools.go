@@ -75,7 +75,7 @@ func (rt *Runtime) currentToolPolicy() *sessionfactory.SessionToolPolicy {
 	}
 	if rt != nil && rt.extMgr != nil {
 		extTools := rt.extensionToolNames()
-		if rt.PlanMode() || rt.EffectivePermissionProfile() == "readonly" {
+		if rt.PlanMode() || rt.EffectivePermissionProfile() == "ro" {
 			denied = append(denied, extTools...)
 		}
 	}

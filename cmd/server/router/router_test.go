@@ -455,6 +455,50 @@ func TestServerRenameSession(t *testing.T) {
 	}
 }
 
+func TestServerRefreshSessionTitle(t *testing.T) {
+	dir := t.TempDir()
+	cfg := agent.Config{Provider: "openai", BaseURL: "http://127.0.0.1:1/v1", Model: "m", APIKey: "x", ApprovalMode: "manual", MaxSteps: 5, MemoryWindow: 50, CompressThreshold: 100000, DataDir: dir}
+	rt, err := di.BuildRuntime(di.Params{Config: cfg, ConfigPath: filepath.Join(dir, "ops.toml"), Workspace: dir, Out: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	srv := httptest.NewServer(router.New(rt))
+	defer srv.Close()
+
+	id, err := agent.NewEmptySession(rt.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveSession(rt.Store.Dir, agent.SessionData{ID: id, Messages: []agent.Msg{{Role: "user", Content: "检查磁盘"}}}); err != nil {
+		t.Fatal(err)
+	}
+	refresh := func(sessionID string) (int, map[string]any) {
+		resp, err := http.Post(srv.URL+"/api/sessions/"+sessionID+"/title/refresh", "application/json", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	// 模型不可达时保留确定性 fallback 标题。
+	code, out := refresh(id)
+	if code != http.StatusOK {
+		t.Fatalf("refresh title: %d %v", code, out)
+	}
+	if out["title"] != "检查磁盘" {
+		t.Fatalf("fallback title = %v, want 检查磁盘", out["title"])
+	}
+	if code, _ := refresh("no-such"); code != http.StatusNotFound {
+		t.Fatalf("refresh missing session: %d", code)
+	}
+	if code, _ := refresh("bad.id"); code != http.StatusBadRequest {
+		t.Fatalf("refresh invalid session id: %d", code)
+	}
+}
+
 func TestServerDeleteLiveSession(t *testing.T) {
 	dir := t.TempDir()
 	cfg := agent.Config{Provider: "openai", BaseURL: "http://127.0.0.1:1/v1", Model: "m", APIKey: "x", ApprovalMode: "manual", MaxSteps: 5, MemoryWindow: 50, CompressThreshold: 100000, DataDir: dir}

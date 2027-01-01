@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Circle, CircleAlert, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Sun, Target } from 'lucide-react'
-import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, renameSession } from './api'
+import { Check, Circle, CircleAlert, ListTodo, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, Sun, Target } from 'lucide-react'
+import { createSession, deleteSession, fetchHistory, fetchSessions, fetchSettings, refreshSessionTitle, renameSession, searchSessions } from './api'
 import { ApprovalCard } from './components/ApprovalCard'
 import { Composer } from './components/Composer'
 import { CopyMessageButton } from './components/CopyMessageButton'
@@ -21,7 +21,7 @@ import { useInspector } from './inspector/useInspector'
 import { useInspectorLayout } from './inspector/useInspectorLayout'
 import type { LiveRow, TraceMessage, TraceSubscribed } from './inspector/types'
 import type {
-  ApprovalReq, Attachment, GoalState, Item, QueueItem, QuestionReq, Ready, SessionMeta,
+  ApprovalReq, Attachment, GoalState, Item, QueueItem, QuestionReq, Ready, SearchHit, SessionMeta, TodoState,
 } from './types'
 
 let seq = 0
@@ -53,6 +53,11 @@ function PlanStepIcon({ status }: { status?: string }) {
 export default function App() {
   const [sessions, setSessions] = useState<SessionMeta[]>([])
   const [search, setSearch] = useState('')
+  // 服务端全文检索结果：查询非空时以它为准，为空时退回本地元数据过滤。
+	const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null)
+	const [searching, setSearching] = useState(false)
+	// 只搜当前工作目录下的会话（服务端按 workspace 过滤）；默认关闭，搜全部会话。
+	const [searchCurrentWorkspace, setSearchCurrentWorkspace] = useState(false)
   const [sid, setSid] = useState('')
   const [drawer, setDrawer] = useState(false)
   // 会话列表默认折叠：只有用户显式展开过（存储为 '0'）才默认打开。
@@ -74,6 +79,7 @@ export default function App() {
   const [approvals, setApprovals] = useState<ApprovalReq[]>([])
   const [questions, setQuestions] = useState<QuestionReq[]>([])
   const [goal, setGoal] = useState<GoalState | null>(null)
+  const [todo, setTodo] = useState<TodoState | null>(null)
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [toasts, setToasts] = useState<{ id: number; text: string; error?: boolean }[]>([])
   // 工具索引独立于 timeline：按 `${turnId}:${callId}` 建 Map，assistant_delta 不触发重算
@@ -200,8 +206,9 @@ export default function App() {
       setConn('open')
       if (r.session_id) { sidRef.current = r.session_id; setSid(r.session_id); localStorage.setItem('majortom_sid', r.session_id) }
       setGoal(r.goal || null)
+      setTodo(r.todo || null)
       setStreamingBoth(false)
-      setTimeline((prev) => prev.map((it) => (it.kind === 'assistant' && it.streaming ? { ...it, streaming: false } : it)))
+      setTimeline((prev) => prev.map((it) => ((it.kind === 'assistant' || it.kind === 'thinking') && it.streaming ? { ...it, streaming: false } : it)))
       void refreshSessions()
       // Inspector：ready 后订阅该会话的 trace 广播（连接级订阅，跨回合持续）。
       // ready 在每回合结束也会重发；同一条连接只订阅一次。
@@ -231,6 +238,16 @@ export default function App() {
             return [...prev.slice(0, -1), { ...last, content: last.content + content }]
           }
           return [...prev, { kind: 'assistant', id: uid(), content, streaming: true }]
+        })
+      } else if (kind === 'thinking_delta') {
+        // Thinking is kept in its own collapsed item so it never mixes into the
+        // assistant body; the first delta of a segment creates the item.
+        setTimeline((prev) => {
+          const last = prev[prev.length - 1]
+          if (last && last.kind === 'thinking' && last.streaming) {
+            return [...prev.slice(0, -1), { ...last, content: last.content + content }]
+          }
+          return [...prev, { kind: 'thinking', id: uid(), content, streaming: true }]
         })
       } else if (kind === 'assistant') {
         setTimeline((prev) => {
@@ -310,9 +327,19 @@ export default function App() {
         })
       } else if (kind === 'plan') {
         if (m.goal) setGoal(m.goal as GoalState)
+      } else if (kind === 'todo') {
+        if (m.todo) setTodo(m.todo as TodoState)
+      } else if (kind === 'session_title') {
+        // 标题由模型异步生成：只更新列表里对应会话的名字，不重拉整个列表。
+        const sid = String(m.session_id || '')
+        const title = String(m.content || '')
+        if (sid && title) {
+          setSessions((prev) => prev.map((s) => (s.ID === sid ? { ...s, Title: title } : s)))
+        }
       } else if (kind === 'cleared') {
         setTimeline([])
         setGoal(null)
+        setTodo(null)
       } else if (kind === 'shell_result') {
         setTimeline((prev) => [...prev, {
           kind: 'tool', id: uid(), name: String(m.tool_name || 'Bash'),
@@ -325,7 +352,7 @@ export default function App() {
       setTimeline((prev) => [...prev, { kind: 'notice', id: uid(), content: String(m.content || ''), error: role === 'error' }])
     } else if (type === 'done') {
       setStreamingBoth(false)
-      setTimeline((prev) => prev.map((it) => (it.kind === 'assistant' && it.streaming ? { ...it, streaming: false } : it)))
+      setTimeline((prev) => prev.map((it) => ((it.kind === 'assistant' || it.kind === 'thinking') && it.streaming ? { ...it, streaming: false } : it)))
       void refreshSessions()
       drainQueue()
       // Inspector：done 不立刻取消 running 行，等 turn end summary（有界超时兜底）
@@ -458,11 +485,42 @@ export default function App() {
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
+  // 查询非空时走服务端全文检索（snippet 命中正文），结果按 session_id 映射回列表项；
+  // 服务端还没返回（或失败）时退回本地元数据过滤，保证输入过程不闪烁。
+  useEffect(() => {
+    const q = search.trim()
+    if (!q) { setSearchHits(null); setSearching(false); return }
+    let cancelled = false
+    setSearching(true)
+	    const timer = window.setTimeout(() => {
+      searchSessions(q, undefined, 30, searchCurrentWorkspace ? 'current' : undefined)
+        .then((res) => { if (!cancelled) setSearchHits(res.hits) })
+        .catch(() => { if (!cancelled) setSearchHits(null) })
+        .finally(() => { if (!cancelled) setSearching(false) })
+    }, 180)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [search, searchCurrentWorkspace])
+
+  const searchHitById = useMemo(() => {
+    const map = new Map<string, SearchHit>()
+    for (const h of searchHits || []) map.set(h.session_id, h)
+    return map
+  }, [searchHits])
+
   const filteredSessions = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return sessions
+    if (searchHits) {
+      // 服务端命中是权威结果：按命中顺序展示，列表里还没有的会话（例如刚被别的进程写入）
+      // 用命中自带的标题/预览补一条，避免搜到却点不开。
+      return searchHits.map((h) => {
+        const existing = sessions.find((s) => s.ID === h.session_id)
+        if (existing) return existing
+        return { ID: h.session_id, Title: h.title || '', Preview: h.preview || '', Updated: h.updated || '', Turns: 0 } as SessionMeta
+      })
+    }
     return sessions.filter((s) => `${s.ID} ${s.Title || ''} ${s.Preview}`.toLowerCase().includes(q))
-  }, [sessions, search])
+  }, [sessions, search, searchHits])
 
   const curSession = sessions.find((s) => s.ID === sid)
   const curTitle = curSession ? sessionTitle(curSession) : (sid ? t('会话 {id}', { id: sid }) : t('新会话'))
@@ -514,6 +572,14 @@ export default function App() {
       toast(saved ? t('已重命名会话') : t('已恢复默认名称'))
     } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
   }
+  // 重新生成会话标题：用户 pin 的标题服务端不会覆盖（除非 force）。
+  const refreshTitleById = async (id: string) => {
+    try {
+      const title = await refreshSessionTitle(id)
+      if (title) setSessions((prev) => prev.map((s) => (s.ID === id ? { ...s, Title: title } : s)))
+      toast(title ? t('已刷新会话标题') : t('标题未变（用户自定义的标题不会被覆盖）'))
+    } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
+  }
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
     setTheme(next)
@@ -541,20 +607,32 @@ export default function App() {
         <div className="agent-sidebar-head">
           <button type="button" className="btn btn-solid btn-sm" onClick={newSession}><Plus /> {t('新会话')}</button>
         </div>
-        <div className="agent-sidebar-search">
+	        <div className="agent-sidebar-search">
           <span className="search-icon"><Search /></span>
           <input type="search" placeholder={t('搜索会话…')} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
+        {search.trim() !== '' && (
+          <label className="agent-sidebar-scope">
+            <input type="checkbox" checked={searchCurrentWorkspace} onChange={(e) => setSearchCurrentWorkspace(e.target.checked)} />
+            {t('仅当前工作目录')}
+          </label>
+        )}
         <div className="agent-sidebar-list">
-          {filteredSessions.length === 0 && <div className="sidebar-empty">{t('暂无历史会话')}</div>}
+          {filteredSessions.length === 0 && (
+            <div className="sidebar-empty">
+              {searching ? t('搜索中…') : (search.trim() ? t('没有匹配的会话') : t('暂无历史会话'))}
+            </div>
+          )}
           {filteredSessions.map((s) => (
             <SessionItem
               key={s.ID || ''}
               s={s}
               active={(s.ID || '') === sid}
+              hit={searchHitById.get(s.ID || '')}
               onOpen={(id) => { setDrawer(false); void connectSession(id) }}
               onRename={(id, title) => void renameSessionById(id, title)}
               onDelete={(id) => void removeSession(id)}
+              onRefreshTitle={(id) => void refreshTitleById(id)}
             />
           ))}
         </div>
@@ -648,6 +726,14 @@ export default function App() {
                     </div>
                   )
                 }
+                if (it.kind === 'thinking') {
+                  return (
+                    <details key={it.id} className="thinking-row">
+                      <summary>{t('思考过程')}{it.streaming ? ' …' : ''}</summary>
+                      <div className="thinking-body">{it.content}</div>
+                    </details>
+                  )
+                }
                 if (it.kind === 'assistant') {
                   return (
                     <div className="agent-row agent-row-agent" key={it.id}>
@@ -685,6 +771,22 @@ export default function App() {
                   )}
                 </div>
               )}
+              {todo && todo.tasks && todo.tasks.length > 0 && todo.tasks.some((it) => it.state !== 'completed' && it.state !== 'cancelled') && (
+                <div className="todo-card">
+                  <div className="todo-head">
+                    <ListTodo className="todo-head-icon" /> {t('待办')}
+                    <span className="chip">{todo.tasks.filter((it) => it.state === 'completed' || it.state === 'cancelled').length}/{todo.tasks.length}</span>
+                  </div>
+                  <div className="todo-items">
+                    {todo.tasks.map((it) => (
+                      <div key={it.id} className={`todo-item${it.state === 'completed' ? ' done' : it.state === 'in_progress' ? ' active' : it.state === 'cancelled' ? ' cancelled' : ''}`}>
+                        <span className="todo-item-icon"><PlanStepIcon status={it.state === 'cancelled' ? 'blocked' : it.state} /></span>
+                        <span>{it.state === 'in_progress' && it.active_form ? it.active_form : it.content}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="agent-approvals">
                 {approvals.map((a) => <ApprovalCard key={a.request_id} approval={a} onRespond={respondApproval} />)}
               </div>
@@ -706,6 +808,11 @@ export default function App() {
                 const ws = wsRef.current
                 if (!ws || ws.readyState !== WebSocket.OPEN) { toast(t('连接未就绪，无法切换审批模式'), true); return }
                 ws.send(JSON.stringify({ type: 'set_mode', mode }))
+              }}
+              onSetPreset={(preset, confirm) => {
+                const ws = wsRef.current
+                if (!ws || ws.readyState !== WebSocket.OPEN) { toast(t('连接未就绪，无法切换权限预设'), true); return }
+                ws.send(JSON.stringify({ type: 'set_permission_preset', preset, confirm: !!confirm }))
               }}
               onOpenRoles={() => { setSettingsSection('roles'); setSettingsOpen(true) }}
               onOpenModels={() => { setSettingsSection('llm'); setSettingsOpen(true) }}

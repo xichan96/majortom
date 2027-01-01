@@ -63,6 +63,7 @@ export const EN: Record<string, string> = {
   '…（已配置，不回显）': '… (configured, not echoed)',
   '（未设置）': '(not set)',
   '（未知）': '(unknown)',
+  '待办': 'Todo',
   '刷新': 'Refresh',
   '删除': 'Delete',
   '添加': 'Add',
@@ -99,6 +100,10 @@ export const EN: Record<string, string> = {
   '会话 {id}': 'Session {id}',
   '搜索会话…': 'Search sessions…',
   '暂无历史会话': 'No sessions yet',
+  '搜索中…': 'Searching…',
+  '没有匹配的会话': 'No matching sessions',
+  '搜索会话失败': 'Session search failed',
+  '仅当前工作目录': 'Current workspace only',
   '收起会话列表': 'Collapse session list',
   '展开会话列表': 'Expand session list',
   '连接中…': 'Connecting…',
@@ -228,6 +233,9 @@ export const EN: Record<string, string> = {
   '审批模式：manual（prompt / forbidden 需人工确认）· 点击切到 auto':
     'Approval mode: manual (prompt / forbidden need confirmation) · click to switch to auto',
   '连接未就绪，无法切换审批模式': 'Connection not ready — cannot switch approval mode',
+  '连接未就绪，无法切换权限预设': 'Connection not ready — cannot switch permission preset',
+  '权限预设：一次切换权限画像与审批模式': 'Permission preset: switch the profile and approval mode together',
+  '需确认': 'needs confirmation',
   '未选择角色': 'No role',
   '还没有角色，点击去设置里新建': 'No roles yet — click to create one in settings',
   '在设置里管理角色…': 'Manage roles in settings…',
@@ -357,6 +365,9 @@ export const EN: Record<string, string> = {
   '关闭：保存后请求发送 thinking disabled，不产生隐藏思考，响应更快、更省 token。':
     'Off: requests send thinking disabled — no hidden thinking, faster and cheaper.',
   '思考模式': 'Thinking mode',
+  '展示思考过程 show_thinking': 'Show thinking process show_thinking',
+  '开启：把模型的思考流以折叠的 thinking 块展示；关闭只是不展示，思考文本仍随消息保存并进入搜索索引。自动化/后台会话始终不展示。':
+    'On: shows the model reasoning stream as a collapsed thinking block; off only hides it — the reasoning text is still saved with the message and indexed for search. Automated/background runs never show it.',
   '推理强度档位': 'Reasoning effort level',
   'low/medium/high/xhigh 会发送 thinking enabled + budget_tokens；部分网关忽略 budget_tokens，此时效果与「默认」接近。':
     'low/medium/high/xhigh send thinking enabled + budget_tokens; some gateways ignore budget_tokens, making it close to "Default".',
@@ -421,8 +432,9 @@ export const EN: Record<string, string> = {
   'manual（询问用户）': 'manual (ask the user)',
   'auto（无人值守）': 'auto (unattended)',
   '权限画像 permission_profile': 'Permission profile permission_profile',
-  '留空则跟随 approval_mode。full 等于放行所有工具，谨慎使用。':
-    'Empty follows approval_mode. full allows every tool — use with care.',
+  '留空则默认 ask。full 等于放行所有工具，谨慎使用。':
+    'Empty defaults to ask. full allows every tool — use with care.',
+  '默认（ask）': 'default (ask)',
   '按角色覆盖（role_permissions）': 'Per-role overrides (role_permissions)',
   '按工作区覆盖（workspace_permissions）': 'Per-workspace overrides (workspace_permissions)',
   '工作区路径': 'Workspace path',
@@ -618,4 +630,27 @@ export const EN: Record<string, string> = {
 
   // ---------- 补充词条 ----------
   '自定义': 'custom',
+  '显示名': 'Label',
+  '添加预设': 'Add preset',
+  '（还没有权限预设）': '(no permission presets yet)',
+  '具名权限预设（permission_presets）': 'Named permission presets (permission_presets)',
+  '预设把权限画像与审批模式捆绑成一个可切换的名字；内置 ro / ask / auto / yolo，同名行覆盖内置预设，新行追加。':
+    'A preset bundles a permission profile with an approval mode under one switchable name; ro / ask / auto / yolo are built in, a row with the same name overrides it and a new name is appended.',
+  '默认预设 default_permission_preset': 'Default preset default_permission_preset',
+  '新会话未指定预设时使用它；留空则跟随上面的权限画像 + 审批模式（默认 ask）。':
+    'Used when a new session has no preset of its own; empty follows the permission profile + approval mode above (default ask).',
+  '跟随权限画像': 'Follow the permission profile',
+  '跳过预设确认 permission_skip_confirmations': 'Skip preset confirmation permission_skip_confirmations',
+  '开启后切到需确认的预设（如 full）不再弹确认。':
+    'When on, switching to a preset that needs confirmation (such as yolo) no longer asks.',
+  '跳过预设确认': 'Skip preset confirmation',
+  '确认切换到 {name}？': 'Switch to {name}?',
+  '确认切换到 {name}': 'Confirm switching to {name}',
+  '确认切换': 'Switch',
+  '该预设会放行所有工具调用，请确认当前工作区可以承受。':
+    'This preset allows every tool call — make sure the current workspace can take it.',
+  '刷新标题': 'Refresh title',
+  '刷新会话标题失败': 'Failed to refresh the session title',
+  '已刷新会话标题': 'Session title refreshed',
+  '标题未变（用户自定义的标题不会被覆盖）': 'Title unchanged (a user-set title is not overwritten)',
 }

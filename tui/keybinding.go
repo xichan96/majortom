@@ -12,10 +12,11 @@ import (
 )
 
 func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocognit,gocyclo,funlen // moved verbatim from model.go; pre-existing complexity
-	// shift+tab 切换审批模式必须在最前面处理：恢复 session 后 m.pending / m.picker / 建议列表
+	// shift+tab 在权限模式之间轮换（ro / ask / auto …，跳过需要确认的 full），
+	// 必须在最前面处理：恢复 session 后 m.pending / m.picker / 建议列表
 	// 等状态都可能残留，放在后面会被这些分支提前 return 吞掉（表现为按键完全没反应）。
 	if msg.String() == "shift+tab" {
-		m.cycleApprovalMode()
+		m.cyclePermissionPreset()
 		return m, nil
 	}
 	if m.setup != nil {
@@ -28,6 +29,10 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocogn
 			m.showShortcuts = false
 			m.refreshBottom()
 		}
+		return m, nil
+	}
+	if m.bgPanel.open {
+		m.handleBackgroundTaskKey(msg)
 		return m, nil
 	}
 	if m.agentsOpen {
@@ -274,6 +279,13 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocogn
 		return m, nil
 	}
 
+	// /search full-text panel (type query, enter to search or resume)
+	if m.search != nil {
+		if consumed, cmd := m.handleSearchKey(msg); consumed {
+			return m, cmd
+		}
+	}
+
 	// /resume session picker (supports typing to filter)
 	if m.picker != nil {
 		switch msg.Type {
@@ -317,24 +329,7 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocogn
 				m.refreshBottom()
 				return m, nil
 			}
-			data, err := m.rt.ResumeSession(sm.ID)
-			if err != nil {
-				m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
-			} else {
-				restored := messagesFromHistory(data.Messages)
-				for i := range restored {
-					if restored[i].Role == "tool" {
-						restored[i].Expanded = m.expandTools
-					}
-				}
-				m.messages = append([]chatMessage{welcomeMessageFor(m.rt, m.approvalMode())}, restored...)
-				m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Resumed session %s (%d messages)", data.ID, len(data.Messages))})
-				if m.rt.Goal != nil {
-					m.goal = m.rt.Goal.Snapshot()
-				}
-				m.printed = 0
-				m.pendingClear = true
-			}
+			m.resumeSession(sm.ID)
 			m.refreshBottom()
 			return m, nil
 		case "esc", "escape", "ctrl+c":

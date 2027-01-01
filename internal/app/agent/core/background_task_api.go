@@ -54,7 +54,8 @@ func (rt *Runtime) PendingBackgroundNotifications(sessionID string) int {
 // FormatBackgroundTasks renders the task list for the /tasks command.
 func (rt *Runtime) FormatBackgroundTasks(sessionID string) string {
 	tasks := rt.BackgroundTasks(sessionID, "")
-	if len(tasks) == 0 {
+	shells := rt.BackgroundShells(sessionID)
+	if len(tasks) == 0 && len(shells) == 0 {
 		return "(no background tasks)"
 	}
 	running := 0
@@ -64,7 +65,12 @@ func (rt *Runtime) FormatBackgroundTasks(sessionID string) string {
 			running++
 		}
 	}
-	fmt.Fprintf(&b, "Background tasks (active %d / total %d):\n", running, len(tasks))
+	for _, sh := range shells {
+		if sh.Status == "running" {
+			running++
+		}
+	}
+	fmt.Fprintf(&b, "Background tasks (active %d / total %d):\n", running, len(tasks)+len(shells))
 	for _, t := range tasks {
 		line := fmt.Sprintf("  [%s] %s profile=%s workspace=%s", t.Status, t.ID, t.PermissionProfile, t.Workspace)
 		if t.DurationMS > 0 {
@@ -78,6 +84,19 @@ func (rt *Runtime) FormatBackgroundTasks(sessionID string) string {
 			fmt.Fprintf(&b, "    error: %s\n", clipRunes(t.Error, 200))
 		}
 		if preview := strings.TrimSpace(t.Output); preview != "" {
+			fmt.Fprintf(&b, "    output: %s\n", clipRunes(preview, 200))
+		}
+	}
+	for _, sh := range shells {
+		line := fmt.Sprintf("  [%s] %s shell %s", sh.Status, sh.ID, clipRunes(sh.Command, 200))
+		if sh.DurationMS > 0 {
+			line += fmt.Sprintf(" · %s", (time.Duration(sh.DurationMS) * time.Millisecond).Round(100*time.Millisecond))
+		}
+		b.WriteString(line + "\n")
+		if sh.Error != "" {
+			fmt.Fprintf(&b, "    error: %s\n", clipRunes(sh.Error, 200))
+		}
+		if preview := strings.TrimSpace(sh.Output); preview != "" {
 			fmt.Fprintf(&b, "    output: %s\n", clipRunes(preview, 200))
 		}
 	}

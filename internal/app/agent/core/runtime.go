@@ -73,20 +73,30 @@ type Runtime struct {
 	Goal         *GoalManager
 	planMode     bool
 
-	mu            sync.Mutex
-	bridge        *policy.ApprovalBridge
-	approver      policy.Approver
-	routing       *store.RoutingStore
-	factory       sessionfactory.Factory
-	sessionID     string
+	mu        sync.Mutex
+	bridge    *policy.ApprovalBridge
+	approver  policy.Approver
+	routing   *store.RoutingStore
+	factory   sessionfactory.Factory
+	sessionID string
+	// sessionPreset is the permission preset chosen for this session (docs/designs/harness-borrowing.md §3.4).
+	sessionPreset string
+	// todoCache is the checklist last read from the session file, keyed by
+	// session id (docs/designs/harness-borrowing.md §3.9). It keeps the ready
+	// snapshot from re-reading the session file on every turn.
+	todoCache     todoCacheEntry
 	cortexSession *cortexsession.Session
-	baseCtx       context.Context
-	cancel        context.CancelFunc
-	hub           *subagentHub
-	memorySvc     *memory.Service
-	mcp           *tools.MCPManager
-	extMgr        *extmgr.Manager
-	telemetry     *telemetry.Recorder
+	// sessionExtraCache holds the session-level system prompt computed for the
+	// active cortex session; cleared by closeActiveSession so the next session
+	// rebuilds it (see sessionExtra).
+	sessionExtraCache string
+	baseCtx           context.Context
+	cancel            context.CancelFunc
+	hub               *subagentHub
+	memorySvc         *memory.Service
+	mcp               *tools.MCPManager
+	extMgr            *extmgr.Manager
+	telemetry         *telemetry.Recorder
 	// currentTurnID / currentTurnStartedAt / turnOrdinal are the active turn
 	// metadata owned by core (guarded by mu); they exist even with telemetry off.
 	currentTurnID        string
@@ -110,8 +120,8 @@ type Runtime struct {
 	// Background task manager is owned by the host runtime and shared with
 	// per-session runtimes (docs/adr/0006-async-tasks.md).
 	taskMgr         *backgroundTaskManager
+	bgShells        *backgroundShellRegistry
 	sessionRuntimes map[string]*Runtime
-	pendingInbox    []inboxEntry
 
 	// borrowed marks a per-session runtime: it shares the host services (store, audit, hooks, policy,
 	// MCP) with its parent and must not close them in Close.
@@ -190,6 +200,10 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		go prewarmGateway(rt.baseCtx, cfg.BaseURL)
 	}
 
+	// Drop spilled tool output left over from earlier runs; the retention window
+	// keeps recent spills readable by resumed sessions.
+	cleanupToolResultSpill(cfg, time.Now())
+
 	rt.initExtras()
 	if servers := rt.mcpServerConfigs(); len(servers) > 0 {
 		rt.mcp = tools.NewMCPManager(servers)
@@ -209,6 +223,7 @@ func NewRuntime(opts Options) (*Runtime, error) {
 	rt.bridge = rt.buildBridge()
 	rt.sessionRuntimes = map[string]*Runtime{}
 	rt.taskMgr = newBackgroundTaskManager(rt)
+	rt.bgShells = newBackgroundShellRegistry()
 
 	// Initial session: session log (a new one is created if the caller did not specify one)
 	rt.RefreshInstructions()
@@ -438,6 +453,7 @@ func (rt *Runtime) rebuildFactory() error {
 	old := rt.factory
 	rt.factory = f
 	rt.cortexSession = nil
+	rt.sessionExtraCache = ""
 	rt.mu.Unlock()
 	if old != nil {
 		old.CloseAll()
@@ -462,9 +478,12 @@ func (rt *Runtime) ActiveSessionID() string {
 	return ""
 }
 
+// setActiveSessionID points the runtime at another session. The cached
+// checklist belongs to the previous session, so it is dropped.
 func (rt *Runtime) setActiveSessionID(id string) {
 	rt.mu.Lock()
 	rt.sessionID = id
+	rt.todoCache = todoCacheEntry{}
 	rt.mu.Unlock()
 }
 
@@ -485,6 +504,9 @@ func (rt *Runtime) closeActiveSession() {
 	f := rt.factory
 	sid := rt.sessionID
 	rt.cortexSession = nil
+	// The session-level system prompt is rebuilt on the next CreateSession, so
+	// drop the cached copy with the session it belonged to.
+	rt.sessionExtraCache = ""
 	rt.mu.Unlock()
 	if f != nil && sid != "" {
 		f.CloseSession(sid)
@@ -534,6 +556,11 @@ func (rt *Runtime) ensureSession() (*cortexsession.Session, error) {
 	ctx := store.WithSessionID(rt.baseContext(), sid)
 	created, err := f.CreateSession(ctx, sid,
 		cortexsession.WithExtraSystemPrompt(rt.sessionExtra()),
+		// The default output channel holds only 10 events and emit drops events
+		// once it is full (after a 5s block). Thinking deltas arrive far more
+		// frequently than body chunks, so a small buffer would start losing
+		// assistant_delta frames too once thinking is forwarded to the UI.
+		cortexsession.WithOutputBufferSize(sessionOutputBufferSize),
 		// 0 = no timeout while waiting for the user to answer; the wait is still
 		// interrupted by turn cancellation (user interrupt / session close).
 		cortexsession.WithQuestionBlocking(true, 0),
@@ -547,7 +574,22 @@ func (rt *Runtime) ensureSession() (*cortexsession.Session, error) {
 	return created, nil
 }
 
+// sessionExtra returns the session-level system prompt appended after the
+// factory-level base prompt.
+//
+// It is computed once per session and cached until closeActiveSession, because
+// the system prompt is the prefix providers cache on: rebuilding it with
+// per-turn content (rules re-read from disk, plan state, background-task inbox)
+// would change the prefix bytes and throw away the prompt cache on every
+// rebuild. Per-turn state belongs in user messages, not here.
 func (rt *Runtime) sessionExtra() string {
+	rt.mu.Lock()
+	if cached := rt.sessionExtraCache; cached != "" {
+		rt.mu.Unlock()
+		return cached
+	}
+	rt.mu.Unlock()
+
 	roleName, rolePrompt := rt.activeRoleName(), ""
 	var roleSkills []string
 	if r, ok := rt.ActiveRoleInfo(); ok {
@@ -560,15 +602,10 @@ func (rt *Runtime) sessionExtra() string {
 		planCtx = rt.Goal.RenderPlanContext()
 	}
 	extra := prompt.SessionExtra(roleName, rolePrompt, roleSkills, rt.RulesPrompt(), rt.PlanMode(), planCtx)
+
 	rt.mu.Lock()
-	pending := append([]inboxEntry(nil), rt.pendingInbox...)
+	rt.sessionExtraCache = extra
 	rt.mu.Unlock()
-	if note := formatInboxContext(pending); note != "" {
-		if strings.TrimSpace(extra) != "" {
-			extra += "\n\n"
-		}
-		extra += note
-	}
 	return extra
 }
 

@@ -10,9 +10,18 @@ export interface RawMsg {
   TurnID?: string; turn_id?: string
 }
 export interface SessionMeta { ID?: string; id?: string; Updated?: string; updated?: string; Turns?: number; turns?: number; Preview?: string; preview?: string; Title?: string; title?: string }
+/** 会话全文检索命中（docs/designs/harness-borrowing.md §3.2 P1）。 */
+export interface SearchHighlight { start: number; end: number }
+export interface SearchHit {
+  session_id: string; title?: string; preview?: string; updated?: string
+  field: string; snippet: string; highlight?: SearchHighlight[]; score: number
+}
+export interface SearchResult { query: string; fields: string[]; hits: SearchHit[]; total: number; complete: boolean }
 export interface ModelInfo { provider: string; id: string; context_window?: number; reasoning?: boolean }
 export interface NamedInfo { name: string; description?: string }
 export interface GoalStep { id?: string; title: string; status?: string; detail?: string }
+export interface TodoTask { id: string; content: string; active_form?: string; state?: string }
+export interface TodoState { tasks: TodoTask[]; count?: number }
 export interface GoalState {
   goal?: string; status?: string; steps?: GoalStep[]; constraints?: string[]; risks?: string[]
   verification?: string[]; budget_steps?: number; used_steps?: number
@@ -22,6 +31,19 @@ export interface Ready {
   data_dir?: string; usage?: string; skills?: NamedInfo[]; roles?: NamedInfo[]; cwd?: string; branch?: string
   prompt_tokens?: number; completion_tokens?: number; context_tokens?: number; context_window?: number
   cost_usd?: number; permission?: string; models?: ModelInfo[]; plan_mode?: boolean; goal?: GoalState | null; agents_running?: number
+  /** 会话持久化的待办清单（docs/designs/harness-borrowing.md §3.9），重连时恢复。 */
+  todo?: TodoState | null
+  /** 当前会话生效的权限预设（ro / ask / auto / yolo / 自定义名 / custom）。 */
+  permission_preset?: string
+  /** 可选的权限预设表（内置 + 配置覆盖）。 */
+  permission_presets?: PermissionPreset[]
+  permission_skip_confirmations?: boolean
+}
+
+/** 具名权限预设：把权限画像与审批模式捆绑在一起。 */
+export interface PermissionPreset {
+  name: string; profile: string; approval_mode: string
+  label?: string; description?: string; requires_confirmation?: boolean
 }
 export interface ApprovalReq {
   request_id: string; title: string; device?: string; detail?: string; default_deny?: boolean; allow_remember?: boolean
@@ -48,6 +70,7 @@ export type ToolItem = {
 export type Item =
   | { kind: 'user'; id: string; content: string; attachments?: Attachment[] }
   | { kind: 'assistant'; id: string; content: string; streaming?: boolean }
+  | { kind: 'thinking'; id: string; content: string; streaming?: boolean }
   | { kind: 'notice'; id: string; content: string; error?: boolean }
   | ToolItem
 export interface QueueItem { id: string; text: string; attachments: Attachment[] }
@@ -66,10 +89,15 @@ export interface SettingsPayload {
   api_key?: string
   api_key_set: boolean; api_key_mask: string; api_key_env_fallback: boolean
   model: string; reasoning_effort: string
+  /** 展示开关：是否把模型的 thinking 流转发到界面（默认 true）。 */
+  show_thinking?: boolean
   context_window: number; max_tokens: number; reserve_tokens: number; max_steps: number
   memory_window: number; compress_threshold: number; auto_compact: boolean; compact_ratio: number
   models: ModelConfig[]; model_aliases: Record<string, string>
   approval_mode: string; permission_profile: string
+  /** 生效的预设表（内置 + 配置覆盖），设置面板里展示与编辑。 */
+  permission_presets?: PermissionPreset[]; default_permission_preset?: string
+  permission_skip_confirmations?: boolean
   role_permissions: Record<string, string>; workspace_permissions: Record<string, string>
   mcp_servers: MCPServerConfig[]; hooks: HookConfig[]
   audit_enabled: boolean; telemetry_enabled: boolean

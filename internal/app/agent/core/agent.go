@@ -75,6 +75,14 @@ func (a *Agent) emit(ev Event) {
 		a.OnEvent(ev)
 		return
 	}
+	// A session runtime has no direct listener: forward to its host so the host's
+	// listener (the WebSocket / TUI bridge) sees the event.
+	if a.rt != nil && a.rt.parent != nil {
+		if host := a.rt.parent.Agent; host != nil && host.OnEvent != nil {
+			host.OnEvent(ev)
+			return
+		}
+	}
 	out := a.Out
 	if out == nil {
 		return
@@ -90,6 +98,10 @@ func (a *Agent) emit(ev Event) {
 	case "tool_result":
 		if preview := clipRunes(strings.TrimSpace(ev.Content), 800); preview != "" {
 			fmt.Fprintf(out, "[result] %s\n", strings.ReplaceAll(preview, "\n", "\n       "))
+		}
+	case "todo":
+		if ev.Content != "" {
+			fmt.Fprintln(out, ev.Content)
 		}
 	}
 }
@@ -171,19 +183,7 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 	preSessionID := rt.ActiveSessionID()
 	var pendingInbox []inboxEntry
 	if rt.taskMgr != nil && strings.TrimSpace(preSessionID) != "" {
-		if entries := rt.taskMgr.store.pendingInbox(preSessionID); len(entries) > 0 {
-			pendingInbox = entries
-			rt.setPendingInbox(entries)
-			// Recreate the cortex session so sessionExtra includes the inbox
-			// context block for this turn.
-			rt.closeActiveSession()
-		}
-	}
-	if len(pendingInbox) > 0 {
-		defer func() {
-			rt.setPendingInbox(nil)
-			rt.closeActiveSession()
-		}()
+		pendingInbox = rt.taskMgr.store.pendingInbox(preSessionID)
 	}
 	sess, err := rt.ensureSession()
 	if err != nil {
@@ -224,6 +224,13 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 	dedup = newToolDedupState(rt.workspaceDir(), sessionID)
 	dedup.setTurnGoal(input)
 	dedup.setLoopGuardLimits(rt.Config.LoopGuardRepeats, rt.Config.LoopGuardPeriod)
+	dedup.setLoopGuardHardStop(rt.Config.LoopGuardHardStop)
+	dedup.setRepeatReminderConfig(repeatReminderConfig{
+		thresholds:   rt.Config.RepeatReminderThresholds,
+		include:      rt.Config.RepeatReminderInclude,
+		exclude:      rt.Config.RepeatReminderExclude,
+		restartAfter: rt.Config.RepeatReminderRestartAfter,
+	})
 	rt.toolDedup.Store(dedup)
 	defer rt.toolDedup.CompareAndSwap(dedup, nil)
 
@@ -250,6 +257,12 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 		a.emit(Event{Type: "notice", Content: fmt.Sprintf("Context is %d%% full; history will be compacted/trimmed before this turn to free space. If it still fails, use /compact or /clear.", pct)})
 	}
 	agentInput := cortexInput(input, attachments)
+	if note := formatInboxContext(pendingInbox); note != "" {
+		// Background-task notifications ride on the user message instead of the
+		// system prompt: the system prompt is the provider's cache prefix and must
+		// not change mid-session.
+		agentInput = cortexInput(note+"\n\n"+input, attachments)
+	}
 
 	select {
 	case sess.Input() <- agentInput:
@@ -291,7 +304,7 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 				if st.runErr == nil {
 					st.runErr = errors.New("session closed")
 				}
-				a.finishTurn(rt, assistant.String(), &assistantEmitted)
+				a.finishTurn(rt, assistant.String(), &assistantEmitted, st.thinking.String())
 				return st.runErr
 			}
 			terminal := a.handleEvent(ctx, rt, sess, ev, &assistant, &assistantEmitted, st)
@@ -305,7 +318,7 @@ func (a *Agent) RunTurnWithAttachments(ctx context.Context, input string, attach
 				if reason := dedup.turnStopReason(); reason != "" && ctx.Err() == nil {
 					st.runErr = errors.New(reason)
 				}
-				a.finishTurn(rt, assistant.String(), &assistantEmitted)
+				a.finishTurn(rt, assistant.String(), &assistantEmitted, st.thinking.String())
 				if st.runErr != nil {
 					// An interrupted turn must surface ctx.Err() (context.Canceled) so hosts can
 					// tell a user interrupt apart from a model failure: aborting the stream makes
@@ -353,6 +366,9 @@ type turnState struct {
 	askedQuestions   map[string]bool
 	seenToolCalls    map[string]bool
 	pendingSummaries map[string]string
+	// thinking accumulates the reasoning stream of the turn so it can be persisted on the
+	// assistant message (and therefore indexed for search).
+	thinking strings.Builder
 	// sawThinking reports whether a reasoning/thinking stream arrived this turn.
 	sawThinking bool
 	// toolCalls counts the deduplicated tool calls triggered this turn.
@@ -442,7 +458,7 @@ func (a *Agent) emptyReplyError(st *turnState) error {
 	}
 }
 
-func (a *Agent) finishTurn(rt *Runtime, assistant string, emitted *int) {
+func (a *Agent) finishTurn(rt *Runtime, assistant string, emitted *int, thinking string) {
 	a.flushAssistantText(assistant, emitted)
 	if strings.TrimSpace(assistant) != "" {
 		rt.writeSessionLog("assistant", assistant)
@@ -451,6 +467,11 @@ func (a *Agent) finishTurn(rt *Runtime, assistant string, emitted *int) {
 	// Sync history from the persisted session file (written by the cortex memory provider).
 	if rt.Store != nil {
 		if id := rt.ActiveSessionID(); id != "" {
+			// The cortex memory provider does not keep the reasoning stream, so stamp it onto
+			// this turn's assistant messages before the search index re-reads the session.
+			if strings.TrimSpace(thinking) != "" {
+				store.AttachSessionThinking(rt.Store.Dir, id, thinking)
+			}
 			start := time.Now()
 			err := store.FlushSession(rt.Store.Dir, id)
 			rt.observeStorage("session_flush", time.Since(start), 0, err != nil)
@@ -462,6 +483,9 @@ func (a *Agent) finishTurn(rt *Runtime, assistant string, emitted *int) {
 			}
 		}
 	}
+	// Title generation runs after the turn so it never blocks the reply; it
+	// writes the deterministic fallback first and upgrades it asynchronously.
+	rt.maybeGenerateSessionTitle()
 }
 
 func cortexInput(text string, attachments []Attachment) cortextypes.AgentInput {

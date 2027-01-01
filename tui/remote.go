@@ -2,7 +2,6 @@ package tui
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"github.com/xichan96/majortom/internal/app/agent"
 	"github.com/xichan96/majortom/internal/pkg/charmbracelet/bubbles/textarea"
 	tea "github.com/xichan96/majortom/internal/pkg/charmbracelet/bubbletea"
-	"github.com/xichan96/majortom/internal/pkg/charmbracelet/lipgloss"
 	"github.com/xichan96/majortom/tui/styles"
 )
 
@@ -133,23 +131,6 @@ func (m *remoteModel) startReader(conn *websocket.Conn) {
 	}()
 }
 
-func (m *remoteModel) fetchSessionsCmd(query string) tea.Cmd {
-	return func() tea.Msg {
-		resp, err := http.Get(m.baseURL + "/api/sessions")
-		if err != nil {
-			return remoteSessionsMsg{err: err, query: query}
-		}
-		defer resp.Body.Close()
-		var out struct {
-			Sessions []agent.SessionMeta `json:"sessions"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-			return remoteSessionsMsg{err: err, query: query}
-		}
-		return remoteSessionsMsg{sessions: out.Sessions, query: query}
-	}
-}
-
 func (m *remoteModel) switchSessionCmd(id string) tea.Cmd {
 	return func() tea.Msg {
 		var hist []chatMessage
@@ -220,6 +201,9 @@ func (m *remoteModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.picker = &sessionPicker{sessions: msg.sessions, selected: sel, currentID: m.sessionID, query: msg.query}
+		return m, nil
+	case remoteSearchMsg:
+		m.applyRemoteSearch(msg)
 		return m, nil
 	case tea.WindowSizeMsg:
 		// 忽略部分 pty 上报的 0x0 尺寸
@@ -294,6 +278,17 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 		}
 		m.reasoning = str("reasoning")
 		m.permission = str("permission")
+		m.permissionPreset = str("permission_preset")
+		if v, ok := msg["permission_skip_confirmations"].(bool); ok {
+			m.skipPresetConfirm = v
+		}
+		if raw, ok := msg["permission_presets"]; ok {
+			var presets []agent.PresetOption
+			if b, err := json.Marshal(raw); err == nil {
+				_ = json.Unmarshal(b, &presets)
+				m.presets = presets
+			}
+		}
 		if raw, ok := msg["models"]; ok {
 			var models []agent.ModelInfo
 			if b, err := json.Marshal(raw); err == nil {
@@ -304,14 +299,9 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 		if v, ok := msg["plan_mode"].(bool); ok {
 			m.planMode = v
 		}
-		if raw, ok := msg["goal"]; ok && raw != nil {
-			var goal agent.GoalState
-			if b, err := json.Marshal(raw); err == nil && json.Unmarshal(b, &goal) == nil {
-				m.goal = &goal
-			}
-		} else {
-			m.goal = nil
-		}
+		m.applyReadyGoal(msg["goal"])
+		// The todo checklist is persisted on the session (§3.9), so ready restores it.
+		m.applyReadyTodo(msg["todo"])
 		if _, ok := msg["skills"]; ok {
 			var skills []agent.Skill
 			if raw, err := json.Marshal(msg["skills"]); err == nil {
@@ -335,6 +325,9 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 		case "assistant_delta":
 			m.stream.WriteString(str("content"))
 			return m, nil
+		case "thinking_delta":
+			m.recordRemoteThinking(str("content"))
+			return m, nil
 		case "assistant":
 			m.stream.Reset()
 			return m, m.emit(chatMessage{Role: "assistant", Content: str("content")})
@@ -349,16 +342,15 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 		case "notice":
 			return m, m.emit(chatMessage{Role: "system", Content: str("content")})
 		case "plan":
-			if raw, ok := msg["goal"]; ok && raw != nil {
-				var goal agent.GoalState
-				if b, err := json.Marshal(raw); err == nil && json.Unmarshal(b, &goal) == nil {
-					m.goal = &goal
-				}
-			}
+			m.applyPlanEvent(msg["goal"])
 			if m.goal != nil && m.goal.Status == "awaiting_approval" {
 				return m, m.emit(chatMessage{Role: "system", Content: "Plan ready for approval: /plan approve to execute · /plan cancel to discard · /plan show for details"})
 			}
 			return m, nil
+		case "todo":
+			m.applyTodoEvent(msg["todo"])
+			return m, nil
+
 		case "tool_call":
 			// 兜底：工具调用开始前先把仍在流式显示的文本固化到滚动区，
 			// 保持文本与工具卡片的真实先后顺序。
@@ -413,8 +405,16 @@ func (m *remoteModel) handleRemote(msg remoteMsg) (tea.Model, tea.Cmd) {
 				_ = json.Unmarshal(b, &tasks)
 			}
 		}
+		var shells []agent.BackgroundShellInfo
+		if raw, ok := msg["shells"]; ok {
+			if b, err := json.Marshal(raw); err == nil {
+				_ = json.Unmarshal(b, &shells)
+			}
+		}
 		m.bgTasks = tasks
-		if !hasActiveBackgroundTasks(m.bgTasks) {
+		m.bgShells = shells
+		m.bgPanel.clamp(m.bgItems())
+		if !hasActiveBgItems(m.bgItems()) {
 			m.bgTickScheduled = false
 			return m, nil
 		}
@@ -541,11 +541,44 @@ func (m *remoteModel) repaint() tea.Cmd {
 	return tea.Sequence(func() tea.Msg { return tea.ClearScreen() }, printCmd)
 }
 
+// remoteBgTaskKey handles keys while the background task panel is open on a
+// remote session; unknown keys are ignored by the caller.
+func (m *remoteModel) remoteBgTaskKey(msg tea.KeyMsg) {
+	items := m.bgItems()
+	switch msg.String() {
+	case "up", "k":
+		m.bgPanel.move(items, -1)
+	case "down", "j":
+		m.bgPanel.move(items, 1)
+	case "enter":
+		m.bgPanel.expanded = !m.bgPanel.expanded
+	case "c":
+		m.cancelSelectedBgTask()
+	case "r":
+		m.requestBackgroundTasks()
+	case "esc", "escape", "q", "ctrl+c":
+		m.bgPanel.open = false
+		m.bgPanel.expanded = false
+	}
+}
+
+// cancelSelectedBgTask asks the server to cancel the task under the cursor.
+func (m *remoteModel) cancelSelectedBgTask() {
+	if it, ok := m.bgPanel.selected(m.bgItems()); ok && it.active() {
+		m.writeJSON(map[string]any{"type": "background_tasks_cancel", "task_id": it.ID})
+	}
+	m.requestBackgroundTasks()
+}
+
 func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	// shift+tab 切换审批模式：--session 走的是 remote 客户端，切换必须发给服务端
-	// （set_mode 帧），由服务端改 Policy 并回一帧 ready 同步显示。
+	// shift+tab 在权限模式之间轮换：--session 走的是 remote 客户端，切换必须发给服务端
+	// （set_permission_preset 帧），由服务端改 profile + approval mode 并回一帧 ready 同步显示。
 	if msg.String() == "shift+tab" {
-		m.cycleApprovalMode()
+		m.cyclePermissionPreset()
+		return m, nil
+	}
+	if m.bgPanel.open {
+		m.remoteBgTaskKey(msg)
 		return m, nil
 	}
 	if m.approval != nil {
@@ -668,6 +701,12 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.search != nil {
+		if consumed, cmd := m.handleRemoteSearchKey(msg); consumed {
+			return m, cmd
+		}
+	}
+
 	if m.picker != nil {
 		switch msg.Type {
 		case tea.KeyUp:
@@ -838,6 +877,9 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if strings.EqualFold(t, "/theme") || strings.HasPrefix(lower, "/theme ") {
 				return m, m.handleThemeCommand(t)
 			}
+			if lower == "/permission" || strings.HasPrefix(lower, "/permission ") {
+				return m, m.handlePermissionCommand(t)
+			}
 			if lower == "/agents" || lower == "/subagents" {
 				m.agentsOpen = true
 				m.agentsExpanded = false
@@ -863,6 +905,10 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				_, rest := agent.SplitSlashCommand(t)
 				return m, m.fetchSessionsCmd(strings.TrimSpace(rest))
 			}
+			if lower == "/search" || strings.HasPrefix(lower, "/search ") {
+				_, rest := agent.SplitSlashCommand(t)
+				return m, m.openSearchCmd(strings.TrimSpace(rest))
+			}
 			m.writeJSON(map[string]any{"type": "command", "text": t})
 		} else {
 			m.thinking = true
@@ -879,108 +925,4 @@ func (m *remoteModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // cycleApprovalMode 在 manual / auto 之间切换并把新值发给服务端。
-func (m *remoteModel) cycleApprovalMode() {
-	next := string(agent.ApprovalAuto)
-	if strings.EqualFold(m.mode, string(agent.ApprovalAuto)) {
-		next = string(agent.ApprovalManual)
-	}
-	m.mode = next
-	m.writeJSON(map[string]any{"type": "set_mode", "mode": next})
-	_ = m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched: %s (shift+tab to cycle)", next)})
-}
-
-func (m *remoteModel) handleThemeCommand(t string) tea.Cmd {
-	_, rest := agent.SplitSlashCommand(t)
-	if strings.TrimSpace(rest) == "" {
-		return m.emit(chatMessage{Role: "system", Content: fmt.Sprintf("Current theme: %s (available: %s)", styles.ThemeName(), strings.Join(styles.ThemeNames(), " / "))})
-	}
-	if err := applyTheme(rest); err != nil {
-		return m.emit(chatMessage{Role: "error", Content: err.Error()})
-	}
-	// 需要刷新所有已打印历史：清屏后按新主题重绘
-	m.transcript = append(m.transcript, chatMessage{Role: "system", Content: "Theme switched: " + styles.ThemeName()})
-	return m.repaint()
-}
-
-func (m *remoteModel) View() string {
-	if m.intro.active {
-		return m.introView()
-	}
-	var parts []string
-	if m.stream.Len() > 0 {
-		txt := strings.TrimSpace(m.stream.String())
-		parts = append(parts, trimRenderedLines(lipgloss.NewStyle().PaddingLeft(2).Width(max(20, m.width-4)).Render(txt)))
-	}
-	if m.approval != nil {
-		parts = append(parts, renderApproval(pendingApproval{req: m.approval.req, selected: m.approval.selected, showDetail: m.approval.showDetail}, m.width, m.stylesVal()))
-	}
-	if m.question != nil && m.question.idx < len(m.question.items) {
-		parts = append(parts, renderQuestionPanel(pendingQuestionState{
-			req:      agent.QuestionRequest{Questions: m.question.items},
-			idx:      m.question.idx,
-			selected: m.question.selected,
-			checked:  m.question.checked,
-		}, m.width, m.stylesVal()))
-	}
-	if m.picker != nil {
-		parts = append(parts, renderSessionPicker(*m.picker, m.width, m.stylesVal()))
-	}
-	if m.modelPicker != nil {
-		parts = append(parts, renderModelPicker(*m.modelPicker, m.width, m.stylesVal()))
-	}
-	if m.showShortcuts {
-		parts = append(parts, renderShortcutOverlay(m.width, m.stylesVal()))
-	}
-	if m.goal != nil && m.goal.Goal != "" && (m.goal.Status == "awaiting_approval" || m.goal.Status == "blocked" || m.goal.Status == "planning") {
-		parts = append(parts, renderPlanPanel(*m.goal, m.width, m.stylesVal()))
-	}
-	if m.agentsOpen {
-		parts = append(parts, renderAgentsPanel(m.agentsTasks, m.agentsSel, m.agentsExpanded, m.width, m.stylesVal()))
-	}
-	var elapsed time.Duration
-	if m.thinking && !m.turnStart.IsZero() {
-		elapsed = time.Since(m.turnStart)
-	}
-	spin := ""
-	if m.thinking && m.question == nil {
-		mode := dotMatrixThinking
-		if m.approval != nil {
-			mode = dotMatrixApproval
-		} else if strings.HasPrefix(strings.TrimSpace(m.statusText), "Running ") {
-			mode = dotMatrixPending
-		}
-		spin = renderDotMatrix(mode, dotMatrixPhaseAt(elapsed, dotMatrixPeriodFor(mode)), renderStyles)
-	}
-	parts = append(parts, RenderInputArea(InputAreaOptions{
-		Width:            m.width,
-		InputView:        m.input.View(),
-		Suggestions:      m.input.SuggestionList(),
-		SuggestionIdx:    m.input.SuggestionIdx,
-		Provider:         m.provider,
-		Model:            m.model,
-		DataDir:          m.dataDir,
-		Role:             m.role,
-		ApprovalMode:     m.mode,
-		Permission:       m.permission,
-		Cwd:              m.cwd,
-		Branch:           m.branch,
-		PromptTokens:     m.promptTok,
-		CompletionTokens: m.completion,
-		ContextTokens:    m.ctxTokens,
-		ContextWindow:    m.ctxWindow,
-		Reasoning:        m.reasoning,
-		CostUSD:          m.costUSD,
-		PlanMode:         m.planMode,
-		Goal:             m.goal,
-		Working:          m.thinking && m.question == nil,
-		Spinner:          spin,
-		StatusText:       m.statusText,
-		Elapsed:          elapsed,
-	}, renderStyles))
-	if panel := renderBackgroundTasksPanel(m.bgTasks, m.width, renderStyles); panel != "" {
-		parts = append(parts, panel)
-	}
-	return strings.Join(parts, "\n")
-}
-
 func (m *remoteModel) stylesVal() styles.Styles { return renderStyles }

@@ -8,7 +8,7 @@
 import type { Item, ToolItem } from './types'
 import { describeResult, summarizeToolArgs } from './toolFormat'
 
-export type PlainItem = Extract<Item, { kind: 'user' | 'assistant' | 'notice' }>
+export type PlainItem = Extract<Item, { kind: 'user' | 'assistant' | 'thinking' | 'notice' }>
 
 export type TimelineNode =
   | { type: 'item'; key: string; item: PlainItem }

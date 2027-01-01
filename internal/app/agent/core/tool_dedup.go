@@ -68,11 +68,14 @@ type toolDedupState struct {
 	loopWarned  bool
 	loopRepeats int
 	loopPeriod  int
-	hintSig     string
-	hintStreak  int
-	hintWarned  bool
-	stopReason  string
-	stopOutcome TurnOutcome
+	// loopHardStop restores the old behavior where a period-1 exact repeat is
+	// also handled by the cycle guard instead of the advisory reminder.
+	loopHardStop bool
+	hintSig      string
+	hintStreak   int
+	hintWarned   bool
+	stopReason   string
+	stopOutcome  TurnOutcome
 
 	// Permission classifier circuit breaker state (per turn). The classifier
 	// is consulted only in auto mode / the auto profile; too many denials or
@@ -87,6 +90,16 @@ type toolDedupState struct {
 	// progress is the semantic progress monitor (cortex agent/utils): it keeps
 	// a small window of recent tool calls/results for the periodic LLM check.
 	progress *agentutils.ProgressMonitor
+
+	// pollMu guards jobPolls, the per-shell streak of unchanged job_output
+	// results used by the polling guard.
+	pollMu   sync.Mutex
+	jobPolls map[string]jobPollState
+
+	// repeat is the advisory repeat-reminder chain: consecutive identical tool
+	// calls are counted and a reminder is appended to the model context at the
+	// configured thresholds. It never blocks a call.
+	repeat *repeatChain
 }
 
 // toolCallSignature returns the exact identity of a tool call for cycle
@@ -145,7 +158,14 @@ func (d *toolDedupState) checkLoop(name string, args map[string]any) (warn strin
 		periodMax = loopDetectPeriod
 	}
 	n := len(d.recent)
-	for period := 1; period <= periodMax; period++ {
+	// Period 1 (the exact same call repeated) is owned by the advisory repeat
+	// reminder chain (thresholds 3/5/8, reminder only). Keeping it here would
+	// stop the turn on the 4th identical call and defeat the reminder.
+	minPeriod := 2
+	if d.loopHardStop {
+		minPeriod = 1
+	}
+	for period := minPeriod; period <= periodMax; period++ {
 		if n < period*repeats {
 			continue
 		}
@@ -192,6 +212,17 @@ func (d *toolDedupState) setLoopGuardLimits(repeats, period int) {
 	d.loopMu.Lock()
 	d.loopRepeats = repeats
 	d.loopPeriod = period
+	d.loopMu.Unlock()
+}
+
+// setLoopGuardHardStop restores the pre-reminder behavior where an exact
+// (period-1) repeat is also stopped by the cycle guard.
+func (d *toolDedupState) setLoopGuardHardStop(hard bool) {
+	if d == nil {
+		return
+	}
+	d.loopMu.Lock()
+	d.loopHardStop = hard
 	d.loopMu.Unlock()
 }
 
@@ -301,6 +332,8 @@ func newToolDedupState(workspace, sessionID string) *toolDedupState {
 		readInFlight: map[string]bool{},
 		bashSeen:     map[string]string{},
 		progress:     agentutils.NewProgressMonitor(time.Now()),
+		jobPolls:     map[string]jobPollState{},
+		repeat:       newRepeatChain(),
 	}
 }
 
@@ -410,7 +443,7 @@ func (d *toolDedupState) after(name string, args map[string]any, out any, err er
 		d.afterRead(args, out, err)
 	case "Glob":
 		return d.afterGlob(args, out, err)
-	case "Grep":
+	case "Grep", "job_output":
 		// Read-only, does not invalidate cached file contents.
 	case "Bash":
 		// A shell command may have changed any file, so cached reads/globs are

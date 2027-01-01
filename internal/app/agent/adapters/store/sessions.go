@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +15,7 @@ import (
 	cortextypes "github.com/xichan96/cortex/agent/types"
 	"github.com/xichan96/cortex/session/chatstore"
 
+	"github.com/xichan96/majortom/internal/app/agent/adapters/audit"
 	"github.com/xichan96/majortom/internal/appdto"
 )
 
@@ -126,13 +126,112 @@ func TouchSession(root, id string) error {
 	return cachedTouchSession(root, id)
 }
 
+// AttachSessionThinking stores the reasoning stream of the turn that just finished on the
+// session's trailing assistant messages. The cortex memory provider persists the message body
+// but not the reasoning, so without this the thinking field could never be indexed
+// (docs/designs/harness-borrowing.md §3.2). Messages that already carry thinking are left
+// alone, so a retry does not duplicate the text.
+func AttachSessionThinking(root, id, thinking string) {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return
+	}
+	thinking = strings.TrimSpace(thinking)
+	if thinking == "" {
+		return
+	}
+	data, err := LoadSession(root, clean)
+	if err != nil {
+		return
+	}
+	changed := false
+	for i := len(data.Messages) - 1; i >= 0; i-- {
+		m := &data.Messages[i]
+		if m.Role != "assistant" {
+			continue
+		}
+		if strings.TrimSpace(m.Thinking) != "" {
+			break
+		}
+		m.Thinking = thinking
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	_ = SaveSession(root, data)
+}
+
 // SaveSessionWorkspace updates only the Workspace field of the session, keeping the message history.
 func SaveSessionWorkspace(root, id, workspace string) error {
 	return cachedSaveSessionWorkspace(root, id, workspace)
 }
 
+// SaveSessionTodos stores the session's task list (the todo tool snapshot), keeping the message
+// history. An empty list clears the stored checklist.
+func SaveSessionTodos(root, id string, tasks []appdto.TodoTask) error {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return err
+	}
+	if !SessionExists(root, clean) {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+	}
+	return cachedSaveSessionTodos(root, clean, tasks)
+}
+
+// SaveSessionPermissionPreset updates only the PermissionPreset field of the session, keeping the
+// message history. An empty preset clears the per-session choice so the session falls back to the
+// runtime default.
+func SaveSessionPermissionPreset(root, id, preset string) error {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return err
+	}
+	if !SessionExists(root, clean) {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+	}
+	return cachedSaveSessionPermissionPreset(root, clean, strings.TrimSpace(preset))
+}
+
 // maxSessionTitleRunes caps a user-assigned session title (ellipsis included).
 const maxSessionTitleRunes = 80
+
+// Title sources recorded in SessionData.TitleSource.
+const (
+	TitleSourceUser     = "user"
+	TitleSourceFallback = "fallback"
+	TitleSourceProvider = "provider"
+)
+
+// SaveGeneratedSessionTitle stores a generated (fallback or provider) title unless the session
+// has been pinned by a user rename. expectedSource is the source the caller observed before
+// generating: an empty expectedSource accepts any non-user state, so a title generated for a
+// session that already has a fallback title can still be upgraded to the provider title.
+// It returns the stored title and whether it was written.
+func SaveGeneratedSessionTitle(root, id, title, source, expectedSource string) (string, bool, error) {
+	clean, err := sanitizeSessionID(id)
+	if err != nil {
+		return "", false, err
+	}
+	if !SessionExists(root, clean) {
+		return "", false, fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
+	}
+	title = normalizeSessionTitle(title)
+	if title == "" {
+		return "", false, nil
+	}
+	return cachedSaveGeneratedSessionTitle(root, clean, title, source, expectedSource)
+}
+
+// normalizeSessionTitle collapses whitespace and caps a title at maxSessionTitleRunes.
+func normalizeSessionTitle(title string) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if r := []rune(title); len(r) > maxSessionTitleRunes {
+		title = string(r[:maxSessionTitleRunes-1]) + "…"
+	}
+	return title
+}
 
 // RenameSession sets the user-visible title of a session; an empty title clears it so the list
 // falls back to the derived preview. History and the Updated timestamp stay untouched, so
@@ -145,11 +244,13 @@ func RenameSession(root, id, title string) (string, error) {
 	if !SessionExists(root, clean) {
 		return "", fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
 	}
-	title = strings.Join(strings.Fields(title), " ")
-	if r := []rune(title); len(r) > maxSessionTitleRunes {
-		title = string(r[:maxSessionTitleRunes-1]) + "…"
+	title = normalizeSessionTitle(title)
+	// 清空标题（title == ""）是取消 pin：来源也清空，后续自动生成可以重新接管。
+	source := TitleSourceUser
+	if title == "" {
+		source = ""
 	}
-	if err := cachedSaveSessionTitle(root, clean, title); err != nil {
+	if err := cachedSaveSessionTitle(root, clean, title, source); err != nil {
 		if errors.Is(err, ErrSessionNotFound) || strings.Contains(err.Error(), "session not found") {
 			return "", fmt.Errorf("%w: %s", ErrSessionNotFound, clean)
 		}
@@ -191,6 +292,8 @@ func DeleteSession(root, id string) error {
 		unforgetSessionCache(path)
 		return err
 	}
+	sessionIndexForget(root, clean)
+	searchIndexForget(root, clean)
 	if err := os.Remove(strings.TrimSuffix(path, ".json") + ".md"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -198,6 +301,13 @@ func DeleteSession(root, id string) error {
 		return err
 	}
 	return nil
+}
+
+// SessionPreview builds the one-line preview shown in the session list. Expanded skill
+// prompts (`<skill name="x">…`) are folded back to `/<name> <request>` so the list shows what
+// the user asked for instead of the skill body (or a bare "(skill invocation)").
+func SessionPreview(content string) string {
+	return sessionPreview(content)
 }
 
 // sessionPreview builds the one-line preview shown in the session list. Expanded skill
@@ -283,55 +393,10 @@ func splitSkillPrompt(content string) (name, request string, ok bool) {
 	return name, request, true
 }
 
-// ListSessions lists recent sessions (newest update first).
+// ListSessions lists recent sessions (newest update first). The summaries come from the
+// sidecar index (session_index.go), so listing does not deserialise every session history.
 func ListSessions(root string, limit int) []SessionMeta {
-	dir := SessionsDir(root)
-	if dir == "" {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var out []SessionMeta
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		id := strings.TrimSuffix(e.Name(), ".json")
-		data, err := LoadSession(root, id)
-		if err != nil || len(data.Messages) == 0 {
-			continue
-		}
-		meta := SessionMeta{ID: id, Title: data.Title}
-		if t, err := time.Parse(time.RFC3339, data.Updated); err == nil {
-			meta.Updated = t
-		} else if info, err := e.Info(); err == nil {
-			meta.Updated = info.ModTime()
-		}
-		for _, m := range data.Messages {
-			if m.Role == "user" {
-				meta.Turns++
-				if meta.Preview == "" {
-					meta.Preview = sessionPreview(m.Content)
-				}
-			}
-		}
-		if meta.Turns == 0 {
-			continue
-		}
-		out = append(out, meta)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].Updated.Equal(out[j].Updated) {
-			return out[i].Updated.After(out[j].Updated)
-		}
-		return out[i].ID > out[j].ID
-	})
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out
+	return listSessionsIndexed(root, limit)
 }
 
 // FormatSessionList formats the session list.
@@ -636,6 +701,11 @@ func (r *RoutingStore) SaveSummary(ctx context.Context, summary string) error {
 	if id := chatstore.SummarySessionFromContext(ctx); id != "" {
 		ctx = WithSessionID(ctx, id)
 	}
+	// The summary is persisted and then replayed into every later prompt, so a
+	// credential that leaked into the transcript would keep leaking for the rest
+	// of the session. Redact once, here, before it reaches the session file, the
+	// summary snapshot log, and the model.
+	summary = audit.RedactSecrets(summary)
 	err := r.update(ctx, "session_save_summary", func(d *SessionData) { d.Summary = summary })
 	if err == nil {
 		if id, ok := SessionFor(ctx); ok {

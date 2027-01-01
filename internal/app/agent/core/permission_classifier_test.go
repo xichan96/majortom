@@ -52,7 +52,7 @@ func newClassifierTestRuntime(t *testing.T, srvURL string, classifier bool) *Run
 	dir := t.TempDir()
 	cfg := config.Config{
 		Provider: "openai", BaseURL: srvURL + "/v1", Model: "m", APIKey: "x",
-		ApprovalMode: "auto", MaxSteps: 0, MemoryWindow: 50, DataDir: dir,
+		ApprovalMode: "auto", PermissionProfile: "auto", MaxSteps: 0, MemoryWindow: 50, DataDir: dir,
 		CompressThreshold: 100000, PermissionClassifier: classifier,
 	}
 	rt, err := NewRuntime(Options{Config: cfg, ConfigPath: filepath.Join(dir, "config.toml"), Workspace: dir, Out: io.Discard})
@@ -221,7 +221,7 @@ func TestClassifierSendsThinkingDisabledForAnthropic(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Config{
 		Provider: "anthropic", BaseURL: srv.URL + "/v1", Model: "auto", APIKey: "x",
-		ApprovalMode: "auto", MaxSteps: 0, MemoryWindow: 50, DataDir: dir,
+		ApprovalMode: "auto", PermissionProfile: "auto", MaxSteps: 0, MemoryWindow: 50, DataDir: dir,
 		CompressThreshold: 100000, PermissionClassifier: true,
 	}
 	rt, err := NewRuntime(Options{Config: cfg, ConfigPath: filepath.Join(dir, "config.toml"), Workspace: dir, Out: io.Discard})

@@ -285,11 +285,33 @@ func (rt *Runtime) SetApprovalMode(mode string) (string, error) {
 	if !strings.EqualFold(strings.TrimSpace(mode), m) {
 		return "", fmt.Errorf("unknown approval mode: %s", mode)
 	}
-	rt.Policy.SetMode(m)
 	rt.mu.Lock()
 	rt.Config.ApprovalMode = m
 	rt.mu.Unlock()
+	// Per-session runtimes own their approval mode (Config.ApprovalMode, read by the
+	// approval bridge): the shared policy's mode is only the host default, so switching
+	// one session does not change another session's decisions.
+	if !rt.borrowed {
+		rt.Policy.SetMode(m)
+	}
 	return m, nil
+}
+
+// ApprovalMode returns the approval mode in effect for this runtime.
+func (rt *Runtime) ApprovalMode() string {
+	if rt == nil {
+		return string(agentpolicy.ApprovalManual)
+	}
+	rt.mu.Lock()
+	cfgMode := rt.Config.ApprovalMode
+	rt.mu.Unlock()
+	if strings.TrimSpace(cfgMode) != "" {
+		return string(agentpolicy.NormalizeApprovalMode(cfgMode))
+	}
+	if rt.Policy != nil {
+		return string(rt.Policy.Mode())
+	}
+	return string(agentpolicy.ApprovalManual)
 }
 
 // ConfigSummary returns the current config with secrets masked.
@@ -312,16 +334,21 @@ func (rt *Runtime) ConfigSummary() string {
 		fmt.Fprintf(&b, "permission_classifier_model: %s\n", m)
 	}
 	fmt.Fprintf(&b, "permission_classifier_on_error: %s\n", rt.Config.PermissionClassifierOnError)
+	fmt.Fprintf(&b, "permission_classifier_ask_blocks: %t\n", rt.Config.PermissionClassifierAskBlocks)
 	fmt.Fprintf(&b, "permission_classifier_deny_streak: %d\n", rt.Config.PermissionClassifierDenyStreak)
 	fmt.Fprintf(&b, "permission_classifier_deny_window: %d\n", rt.Config.PermissionClassifierDenyWindow)
 	fmt.Fprintf(&b, "bash_timeout_seconds: %d\n", rt.Config.BashTimeoutSeconds)
 	fmt.Fprintf(&b, "bash_max_timeout_seconds: %d\n", rt.Config.BashMaxTimeoutSeconds)
 	fmt.Fprintf(&b, "loop_guard_repeats: %d\n", rt.Config.LoopGuardRepeats)
 	fmt.Fprintf(&b, "loop_guard_period: %d\n", rt.Config.LoopGuardPeriod)
+	fmt.Fprintf(&b, "loop_guard_hard_stop: %t\n", rt.Config.LoopGuardHardStop)
+	fmt.Fprintf(&b, "repeat_reminder_thresholds: %v\n", rt.Config.RepeatReminderThresholds)
 	fmt.Fprintf(&b, "background_task_enabled: %t\n", rt.Config.BackgroundTaskEnabled)
 	fmt.Fprintf(&b, "background_task_max_concurrent: %d\n", rt.Config.BackgroundTaskMaxConcurrent)
 	fmt.Fprintf(&b, "background_task_max_concurrent_global: %d\n", rt.Config.BackgroundTaskMaxConcurrentGlobal)
 	fmt.Fprintf(&b, "background_task_default_timeout_seconds: %d\n", rt.Config.BackgroundTaskDefaultTimeoutSeconds)
+	fmt.Fprintf(&b, "background_shell_timeout_seconds: %d\n", rt.Config.BackgroundShellTimeoutSeconds)
+	fmt.Fprintf(&b, "background_shell_max_timeout_seconds: %d\n", rt.Config.BackgroundShellMaxTimeoutSeconds)
 	fmt.Fprintf(&b, "background_task_max_steps: %d\n", rt.Config.BackgroundTaskMaxSteps)
 	fmt.Fprintf(&b, "background_task_queue: %t\n", rt.Config.BackgroundTaskQueue)
 	fmt.Fprintf(&b, "background_task_max_retries: %d\n", rt.Config.BackgroundTaskMaxRetries)
@@ -337,7 +364,7 @@ func (rt *Runtime) ConfigSummary() string {
 		fmt.Fprintf(&b, "permission_profile: %s\n", rt.Config.PermissionProfile)
 	}
 	if rt.Policy != nil {
-		fmt.Fprintf(&b, "approval_mode: %s\n", rt.Policy.Mode())
+		fmt.Fprintf(&b, "approval_mode: %s\n", rt.ApprovalMode())
 		if p := rt.Policy.RulesPath(); p != "" {
 			fmt.Fprintf(&b, "approval_rules: %s\n", p)
 		}

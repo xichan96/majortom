@@ -3,12 +3,12 @@ import { renderToString } from 'react-dom/server'
 import type { SettingsPayload, SettingsSnapshot } from '../../types'
 import { cloneSettings, editablePatch } from './SettingsModal'
 import { GeneralSection, LANG_OPTIONS, LlmSection, roleFilePreview, skillDir, tomlPreview } from './sections'
-import { KvTable, ModelsTable, Seg, Switch } from './controls'
+import { KvTable, ModelsTable, PermissionPresetsTable, Seg, Switch } from './controls'
 
 const settings = (over: Partial<SettingsPayload> = {}): SettingsPayload => ({
   provider: 'openai', base_url: 'https://api.openai.com/v1',
   api_key_set: true, api_key_mask: 'sk-a…(51 chars)', api_key_env_fallback: false,
-  model: 'gpt-4o-mini', reasoning_effort: 'high',
+  model: 'gpt-4o-mini', reasoning_effort: 'high', show_thinking: true,
   context_window: 0, max_tokens: 0, reserve_tokens: 16384, max_steps: 0,
   memory_window: 100, compress_threshold: 0, auto_compact: true, compact_ratio: 0.75,
   models: [], model_aliases: {}, approval_mode: 'manual', permission_profile: '',
@@ -67,7 +67,7 @@ describe('设置草稿差异（editablePatch）', () => {
     const base = settings({ models: [{ provider: 'openai', model: 'a' }], role_permissions: { ops: 'ask' } })
     const draft = cloneSettings(base)
     draft.models[0].model = 'b'
-    draft.role_permissions.ops = 'full'
+    draft.role_permissions.ops = 'yolo'
     expect(base.models[0].model).toBe('a')
     expect(base.role_permissions.ops).toBe('ask')
   })
@@ -79,11 +79,31 @@ describe('设置草稿差异（editablePatch）', () => {
     expect(editablePatch(draft, base)).toEqual({ reasoning_effort: 'off' })
   })
 
+  it('show_thinking 改动进入补丁，默认不改动时不发', () => {
+    const base = settings()
+    expect(editablePatch(cloneSettings(base), base)).toEqual({})
+    const draft = cloneSettings(base)
+    draft.show_thinking = false
+    expect(editablePatch(draft, base)).toEqual({ show_thinking: false })
+  })
+
   it('切换界面语言会把 language 放进补丁', () => {
     const base = settings()
     const draft = cloneSettings(base)
     draft.language = 'en'
     expect(editablePatch(draft, base)).toEqual({ language: 'en' })
+  })
+
+  it('权限预设相关字段改动会进补丁', () => {
+    const base = settings({ permission_presets: [{ name: 'ask', profile: 'ask', approval_mode: 'manual' }] })
+    const draft = cloneSettings(base)
+    draft.permission_presets = [{ name: 'review', profile: 'ro', approval_mode: 'manual' }]
+    draft.default_permission_preset = 'review'
+    draft.permission_skip_confirmations = true
+    const patch = editablePatch(draft, base)
+    expect(Object.keys(patch).sort()).toEqual([
+      'default_permission_preset', 'permission_presets', 'permission_skip_confirmations',
+    ])
   })
 })
 
@@ -172,6 +192,25 @@ describe('设置分区渲染冒烟', () => {
     expect(html).toContain('删除')
     expect(html).toContain('添加别名')
   })
+
+  it('权限预设表渲染生效预设行与添加按钮', () => {
+    const html = plain(renderToString(
+      <PermissionPresetsTable
+        presets={[
+          { name: 'ask', profile: 'ask', approval_mode: 'manual', label: 'Ask' },
+          { name: 'review', profile: 'ro', approval_mode: 'manual', label: 'Review', requires_confirmation: true },
+        ]}
+        onChange={() => undefined}
+      />,
+    ))
+    expect(html).toContain('review')
+    expect(html).toContain('Review')
+    expect(html).toContain('ro')
+    expect(html).toContain('checked')
+    expect(html).toContain('添加预设')
+    const empty = plain(renderToString(<PermissionPresetsTable presets={[]} onChange={() => undefined} />))
+    expect(empty).toContain('还没有权限预设')
+  })
 })
 
 describe('源文件预览', () => {
@@ -203,6 +242,19 @@ describe('源文件预览', () => {
     expect(text).toContain('[model_aliases]')
     expect(text).toContain('fast = "openai/gpt-4o-mini"')
     expect(text).not.toContain('sk-')
+  })
+
+  it('config.toml 预览输出权限预设与默认预设', () => {
+    const text = tomlPreview(settings({
+      default_permission_preset: 'review',
+      permission_skip_confirmations: true,
+      permission_presets: [{ name: 'review', profile: 'ro', approval_mode: 'manual', label: 'Review', requires_confirmation: true }],
+    }))
+    expect(text).toContain('default_permission_preset = "review"')
+    expect(text).toContain('permission_skip_confirmations = true')
+    expect(text).toContain('[[permission_presets]]')
+    expect(text).toContain('name = "review"')
+    expect(text).toContain('requires_confirmation = true')
   })
 })
 

@@ -60,7 +60,7 @@ func (t *scheduleTaskTool) Schema() map[string]interface{} {
 					"instruction":        str("agent instruction (type=agent.task)"),
 					"model":              str("model override (type=agent.task)"),
 					"max_steps":          map[string]interface{}{"type": "integer", "description": "max model steps (type=agent.task, 0 inherits the global setting)"},
-					"permission_profile": str("readonly / ask / auto / full (type=agent.task, default auto)"),
+					"permission_profile": str("ro / ask / auto / yolo (type=agent.task, default auto)"),
 					"session_id":         str("reuse an existing session (type=agent.task, empty = one-off session)"),
 				},
 			},

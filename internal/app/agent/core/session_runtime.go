@@ -56,6 +56,7 @@ func NewSessionRuntime(parent *Runtime, sessionID string) (*Runtime, error) {
 		approver:   parent.approver,
 		borrowed:   true,
 		taskMgr:    parent.taskMgr,
+		bgShells:   parent.bgShells,
 	}
 	// Each session gets its own trace recorder (same append-only file) so Current/LastSummary
 	// stay accurate while sessions run concurrently.
@@ -93,6 +94,9 @@ func NewSessionRuntime(parent *Runtime, sessionID string) (*Runtime, error) {
 	}
 	rt.applyModelMeta()
 	rt.ApplyPermissionProfile()
+	// A preset stored on the session (docs/designs/harness-borrowing.md §3.4) overrides the
+	// host default profile / approval mode for this session only.
+	rt.applySessionPermissionPreset(data.PermissionPreset)
 	if err := rt.rebuildFactory(); err != nil {
 		rt.SessionLog.Close()
 		if rt.telemetry != nil {
@@ -165,6 +169,7 @@ func (rt *Runtime) buildBridge() *policy.ApprovalBridge {
 		Host: policy.BridgeHost{
 			Approver:          func() Approver { return rt.Toolbox.Approver },
 			PermissionProfile: func() string { return rt.Toolbox.PermissionProfile },
+			ApprovalMode:      rt.ApprovalMode,
 			PlanMode:          rt.PlanMode,
 			SessionID:         rt.ActiveSessionID,
 			Workspace:         rt.workspaceDir,
@@ -200,6 +205,9 @@ func (rt *Runtime) buildBridge() *policy.ApprovalBridge {
 					return policy.ClassifyAllow, "", nil
 				}
 				return rt.classifyAction(ctx, req)
+			},
+			ClassifierAskBlocks: func() bool {
+				return rt.Config.PermissionClassifierAskBlocks
 			},
 			Audit: func(tool, decision, detail string, isErr bool) {
 				if rt.Audit == nil {

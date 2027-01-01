@@ -120,9 +120,13 @@ func (t *Task) Validate(registered func(string) bool) error {
 		t.Config.PermissionProfile = "auto"
 	}
 	switch t.Config.PermissionProfile {
-	case "readonly", "ask", "auto", "full":
+	case "ro", "readonly":
+		t.Config.PermissionProfile = "ro"
+	case "ask", "auto":
+	case "yolo", "full":
+		t.Config.PermissionProfile = "yolo"
 	default:
-		return fmt.Errorf("unknown permission profile %q (expected readonly / ask / auto / full)", t.Config.PermissionProfile)
+		return fmt.Errorf("unknown permission profile %q (expected ro / ask / auto / yolo)", t.Config.PermissionProfile)
 	}
 	switch t.Type {
 	case TypeScript:

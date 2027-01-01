@@ -208,6 +208,9 @@ func cloneSessionData(in SessionData) SessionData {
 	if in.Goal != nil {
 		out.Goal = in.Goal.Clone()
 	}
+	if len(in.Todos) > 0 {
+		out.Todos = append([]appdto.TodoTask(nil), in.Todos...)
+	}
 	return out
 }
 
@@ -235,15 +238,19 @@ func cachedSaveSession(root string, data SessionData) error {
 		data.Messages = []Msg{}
 	}
 	entry.mu.Lock()
-	defer entry.mu.Unlock()
 	entry.data = cloneSessionData(data)
 	entry.loaded = true
 	entry.cortexCache = nil
 	if err := writeSessionFile(entry.path, entry.data); err != nil {
 		entry.dirty = true
+		entry.mu.Unlock()
 		return err
 	}
 	entry.dirty = false
+	sessionIndexPut(root, entry.data, time.Now())
+	indexed := cloneSessionData(entry.data)
+	entry.mu.Unlock()
+	searchIndexMarkDirty(root, indexed)
 	return nil
 }
 
@@ -255,15 +262,19 @@ func cachedTouchSession(root, id string) error {
 		return err
 	}
 	entry.mu.Lock()
-	defer entry.mu.Unlock()
 	if err := entry.ensureLoadedLocked(); err != nil {
+		entry.mu.Unlock()
 		return err
 	}
 	entry.markDirtyLocked()
 	if err := writeSessionFile(entry.path, entry.data); err != nil {
+		entry.mu.Unlock()
 		return err
 	}
 	entry.dirty = false
+	sessionIndexPut(root, entry.data, time.Now())
+	entry.mu.Unlock()
+	searchIndexTouch(root, id)
 	return nil
 }
 
@@ -293,19 +304,23 @@ func cachedSaveSessionWorkspace(root, id, workspace string) error {
 		return err
 	}
 	entry.mu.Lock()
-	defer entry.mu.Unlock()
 	if err := entry.ensureLoadedLocked(); err != nil {
 		entry.data = SessionData{ID: id, Messages: []Msg{}}
 		entry.loaded = true
 	}
 	entry.data.Workspace = workspace
 	entry.markDirtyLocked()
+	indexed := cloneSessionData(entry.data)
+	entry.mu.Unlock()
+	// The workspace backs the search index' scope filter, so a /cd must reach the index
+	// right away instead of waiting for the next stat-based reconciliation.
+	searchIndexMarkDirty(root, indexed)
 	return nil
 }
 
-// cachedSaveSessionTitle stores the user-assigned title without touching Updated: renaming must
-// not reorder the session list (markDirtyLocked bumps the timestamp, so it is not used here).
-func cachedSaveSessionTitle(root, id, title string) error {
+// cachedSaveSessionTodos stores the todo snapshot without touching Updated: updating the
+// checklist must not reorder the session list.
+func cachedSaveSessionTodos(root, id string, tasks []appdto.TodoTask) error {
 	entry, err := cacheEntryFor(root, id)
 	if err != nil {
 		return err
@@ -315,10 +330,92 @@ func cachedSaveSessionTitle(root, id, title string) error {
 	if err := entry.ensureLoadedLocked(); err != nil {
 		return err
 	}
-	entry.data.Title = title
+	if len(tasks) == 0 {
+		entry.data.Todos = nil
+	} else {
+		entry.data.Todos = append([]appdto.TodoTask(nil), tasks...)
+	}
 	entry.dirty = true
 	entry.cortexCache = nil
 	return nil
+}
+
+// cachedSaveSessionPermissionPreset stores the per-session permission preset without touching
+// Updated: switching the preset must not reorder the session list.
+func cachedSaveSessionPermissionPreset(root, id, preset string) error {
+	entry, err := cacheEntryFor(root, id)
+	if err != nil {
+		return err
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		return err
+	}
+	entry.data.PermissionPreset = preset
+	entry.dirty = true
+	entry.cortexCache = nil
+	return nil
+}
+
+// cachedSaveSessionTitle stores the user-assigned title without touching Updated: renaming must
+// not reorder the session list (markDirtyLocked bumps the timestamp, so it is not used here).
+func cachedSaveSessionTitle(root, id, title, source string) error {
+	entry, err := cacheEntryFor(root, id)
+	if err != nil {
+		return err
+	}
+	entry.mu.Lock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		entry.mu.Unlock()
+		return err
+	}
+	entry.data.Title = title
+	entry.data.TitleSource = source
+	entry.data.TitleUpdatedAt = time.Now().Format(time.RFC3339)
+	entry.dirty = true
+	entry.cortexCache = nil
+	sessionIndexPut(root, entry.data, time.Now())
+	indexed := cloneSessionData(entry.data)
+	entry.mu.Unlock()
+	searchIndexMarkDirty(root, indexed)
+	return nil
+}
+
+// cachedSaveGeneratedSessionTitle writes a generated title only when the session is not pinned
+// by a user rename. The source check and the write happen under the same cache lock, so a
+// concurrent RenameSession either wins (and the generated title is dropped) or loses (and the
+// user's title overwrites it).
+func cachedSaveGeneratedSessionTitle(root, id, title, source, expectedSource string) (string, bool, error) {
+	entry, err := cacheEntryFor(root, id)
+	if err != nil {
+		return "", false, err
+	}
+	entry.mu.Lock()
+	if err := entry.ensureLoadedLocked(); err != nil {
+		entry.mu.Unlock()
+		return "", false, err
+	}
+	if entry.data.TitleSource == TitleSourceUser {
+		title, written := entry.data.Title, false
+		entry.mu.Unlock()
+		return title, written, nil
+	}
+	if expectedSource != "" && entry.data.TitleSource != expectedSource {
+		title, written := entry.data.Title, false
+		entry.mu.Unlock()
+		return title, written, nil
+	}
+	entry.data.Title = title
+	entry.data.TitleSource = source
+	entry.data.TitleUpdatedAt = time.Now().Format(time.RFC3339)
+	entry.dirty = true
+	entry.cortexCache = nil
+	sessionIndexPut(root, entry.data, time.Now())
+	indexed := cloneSessionData(entry.data)
+	entry.mu.Unlock()
+	searchIndexMarkDirty(root, indexed)
+	return title, true, nil
 }
 
 // cachedNewSessionFile creates and registers an empty session file.
@@ -363,5 +460,9 @@ func cachedNewSessionFile(root string) (string, error) {
 	entry.dirty = false
 	entry.cortexCache = nil
 	entry.mu.Unlock()
+	// The id may have been reused from a deleted session: drop any stale summary so the fresh
+	// (empty) session is re-derived from its file instead of inheriting the old one.
+	sessionIndexForget(root, id)
+	searchIndexForget(root, id)
 	return id, nil
 }

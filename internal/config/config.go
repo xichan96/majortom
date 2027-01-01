@@ -41,11 +41,41 @@ type Config struct {
 	// allow 自动放行，ask 回退人工确认，deny 拒绝。分类器不可用时按 deny 处理（fail-closed）。
 	PermissionClassifier      bool   `toml:"permission_classifier"`
 	PermissionClassifierModel string `toml:"permission_classifier_model,omitempty"` // 空值沿用当前主模型
+	// PermissionClassifierAskBlocks 控制分类器返回 ask 时是否阻塞等人工确认。
+	// 默认 true（回退人工确认）；设为 false 时 auto 模式直接放行并记 flagged_classifier 审计，
+	// 只保留 deny 作为硬拒绝，使 auto 模式真正自动执行。
+	PermissionClassifierAskBlocks bool `toml:"permission_classifier_ask_blocks"`
+	// 会话标题生成：首条用户消息后异步用轻量 LLM 生成标题，失败保留确定性 fallback。
+	// 默认开启；仅交互会话生成（定时任务/子代理跳过），用户手动改名后不再覆盖。
+	TitleGeneration      bool   `toml:"title_generation"`
+	TitleModel           string `toml:"title_model,omitempty"` // 空值沿用当前主模型
+	TitleMaxInputBytes   int    `toml:"title_max_input_bytes,omitempty"`
+	TitleMaxOutputTokens int    `toml:"title_max_output_tokens,omitempty"`
+	TitleTimeoutSeconds  int    `toml:"title_timeout_seconds,omitempty"`
+	// 工具结果落盘：超预算的工具输出写到磁盘，模型只看到首尾预览 + 文件路径。
+	// 默认开启；目录默认 <DataDir>/tool-results，保留期默认 7 天。
+	ToolResultSpill              bool   `toml:"tool_result_spill"`
+	ToolResultSpillDir           string `toml:"tool_result_spill_dir,omitempty"`
+	ToolResultSpillRetentionDays int    `toml:"tool_result_spill_retention_days,omitempty"`
+	// 落盘结果在上下文里保留首尾预览（而非只给路径），并附省略字节数与文件路径。
+	// 默认开启；Read 类工具永不落盘（模型可直接重读原文件）。
+	ToolResultSpillHeadTail  bool     `toml:"tool_result_spill_head_tail"`
+	ToolResultSpillSkipTools []string `toml:"tool_result_spill_skip_tools,omitempty"`
+	// 读前写保护：Write/Edit 要求本会话先 Read 过目标文件，且内容未在读取后被外部修改。
+	// 默认开启；关闭后恢复「不读也能改」的旧行为。
+	FsObservationPolicy bool `toml:"fs_observation_policy"`
 	// 对话 session 的守卫参数（定时任务等自动化 run 不启用这些对话守卫）。
-	BashTimeoutSeconds             int    `toml:"bash_timeout_seconds,omitempty"`
-	BashMaxTimeoutSeconds          int    `toml:"bash_max_timeout_seconds,omitempty"`
-	LoopGuardRepeats               int    `toml:"loop_guard_repeats,omitempty"`
-	LoopGuardPeriod                int    `toml:"loop_guard_period,omitempty"`
+	BashTimeoutSeconds    int `toml:"bash_timeout_seconds,omitempty"`
+	BashMaxTimeoutSeconds int `toml:"bash_max_timeout_seconds,omitempty"`
+	LoopGuardRepeats      int `toml:"loop_guard_repeats,omitempty"`
+	LoopGuardPeriod       int `toml:"loop_guard_period,omitempty"`
+	// 重复工具调用提醒（建议式，不阻断）：同一调用连续重复到阈值时追加一条提醒。
+	RepeatReminderThresholds   []int    `toml:"repeat_reminder_thresholds,omitempty"`
+	RepeatReminderInclude      []string `toml:"repeat_reminder_include,omitempty"`
+	RepeatReminderExclude      []string `toml:"repeat_reminder_exclude,omitempty"`
+	RepeatReminderRestartAfter []string `toml:"repeat_reminder_restart_after,omitempty"`
+	// LoopGuardHardStop 为 true 时恢复旧行为：精确重复也由周期守卫停 turn。
+	LoopGuardHardStop              bool   `toml:"loop_guard_hard_stop"`
 	PermissionClassifierDenyStreak int    `toml:"permission_classifier_deny_streak,omitempty"`
 	PermissionClassifierDenyWindow int    `toml:"permission_classifier_deny_window,omitempty"`
 	PermissionClassifierOnError    string `toml:"permission_classifier_on_error,omitempty"` // deny (默认) / ask
@@ -64,6 +94,8 @@ type Config struct {
 	BackgroundTaskQueue                 bool              `toml:"background_task_queue"`
 	BackgroundTaskMaxRetries            int               `toml:"background_task_max_retries,omitempty"`
 	BackgroundTaskWorktree              bool              `toml:"background_task_worktree"`
+	BackgroundShellTimeoutSeconds       int               `toml:"background_shell_timeout_seconds,omitempty"`
+	BackgroundShellMaxTimeoutSeconds    int               `toml:"background_shell_max_timeout_seconds,omitempty"`
 	BackgroundNotifyEnabled             bool              `toml:"background_notify_enabled"`
 	APIKeys                             []string          `toml:"api_keys,omitempty"`
 	ModelAliases                        map[string]string `toml:"model_aliases,omitempty"`
@@ -72,17 +104,28 @@ type Config struct {
 	// 项目/全局规则与信任
 	TrustProject bool `toml:"trust_project,omitempty"`
 	// 模型元数据与推理/上下文控制
-	ContextWindow   int           `toml:"context_window,omitempty"`
-	MaxTokens       int           `toml:"max_tokens,omitempty"` // 单次回复最大输出 token；<=0 使用模型元数据
-	ReserveTokens   int           `toml:"reserve_tokens,omitempty"`
-	ReasoningEffort string        `toml:"reasoning_effort,omitempty"`
-	Models          []ModelConfig `toml:"models,omitempty"`
+	ContextWindow   int    `toml:"context_window,omitempty"`
+	MaxTokens       int    `toml:"max_tokens,omitempty"` // 单次回复最大输出 token；<=0 使用模型元数据
+	ReserveTokens   int    `toml:"reserve_tokens,omitempty"`
+	ReasoningEffort string `toml:"reasoning_effort,omitempty"`
+	// ShowThinking 控制是否把模型的 thinking 流（thinking_delta 事件）转发给界面。
+	// 默认开启；关闭后界面不再收到思考过程，但思考文本仍随消息持久化并进入搜索索引。
+	// 它是展示开关，与请求侧的 reasoning_effort 无关。
+	ShowThinking bool          `toml:"show_thinking"`
+	Models       []ModelConfig `toml:"models,omitempty"`
 	// 权限画像、Hook 与审计
-	PermissionProfile    string            `toml:"permission_profile,omitempty"` // readonly / ask / auto / full
+	PermissionProfile    string            `toml:"permission_profile,omitempty"` // ro / ask / auto / yolo
 	RolePermissions      map[string]string `toml:"role_permissions,omitempty"`
 	WorkspacePermissions map[string]string `toml:"workspace_permissions,omitempty"`
-	AuditLog             string            `toml:"audit_log,omitempty"`
-	Telemetry            string            `toml:"telemetry,omitempty"` // ""/"on" 默认开启；"off" 关闭
+	// 权限预设：把 permission_profile 与 approval_mode 捆绑成具名预设（docs/designs/harness-borrowing.md §3.4）。
+	// 内置 ro/ask/auto/yolo 四个预设；同名条目覆盖内置预设。
+	PermissionPresets []PermissionPreset `toml:"permission_presets,omitempty"`
+	// DefaultPermissionPreset 是未指定预设时使用的预设名；空值表示沿用上面的 profile + approval_mode。
+	DefaultPermissionPreset string `toml:"default_permission_preset,omitempty"`
+	// PermissionSkipConfirmations 为 true 时切换预设不要求确认（full 预设默认会要求确认）。
+	PermissionSkipConfirmations bool   `toml:"permission_skip_confirmations,omitempty"`
+	AuditLog                    string `toml:"audit_log,omitempty"`
+	Telemetry                   string `toml:"telemetry,omitempty"` // ""/"on" 默认开启；"off" 关闭
 	// Language 是界面语言：zh（默认）/ en。
 	Language   string            `toml:"language,omitempty"`
 	Hooks      []HookConfig      `toml:"hooks,omitempty"`
@@ -189,12 +232,26 @@ func defaultConfig() Config {
 		ReserveTokens:                       defaultReserveTokens,
 		AutoCompact:                         true,
 		CompactRatio:                        0.75,
+		ToolResultSpill:                     true,
+		ToolResultSpillRetentionDays:        7,
+		ToolResultSpillHeadTail:             true,
+		ToolResultSpillSkipTools:            []string{"read", "glob", "grep"},
+		FsObservationPolicy:                 true,
 		LoopJudge:                           true,
 		PermissionClassifier:                true,
+		PermissionClassifierAskBlocks:       true,
+		TitleGeneration:                     true,
+		ShowThinking:                        true,
+		TitleMaxInputBytes:                  4000,
+		TitleMaxOutputTokens:                64,
+		TitleTimeoutSeconds:                 15,
 		BashTimeoutSeconds:                  120,
 		BashMaxTimeoutSeconds:               600,
 		LoopGuardRepeats:                    3,
 		LoopGuardPeriod:                     4,
+		RepeatReminderThresholds:            []int{3, 5, 8},
+		RepeatReminderExclude:               []string{"todo", "update_plan"},
+		RepeatReminderRestartAfter:          []string{"job_output", "background_task", "question"},
 		PermissionClassifierDenyStreak:      3,
 		PermissionClassifierDenyWindow:      10,
 		PermissionClassifierOnError:         "deny",
@@ -208,6 +265,8 @@ func defaultConfig() Config {
 		BackgroundTaskMaxOutputChars:        4000,
 		BackgroundTaskRetentionCount:        200,
 		BackgroundTaskRetentionDays:         7,
+		BackgroundShellTimeoutSeconds:       600,
+		BackgroundShellMaxTimeoutSeconds:    3600,
 		BackgroundNotifyEnabled:             true,
 		Language:                            DefaultLanguage,
 	}
@@ -312,6 +371,14 @@ func applyEnvOverrides(cfg *Config) {
 	if v := strings.TrimSpace(os.Getenv("MAJORTOM_PERMISSION_CLASSIFIER_MODEL")); v != "" {
 		cfg.PermissionClassifierModel = v
 	}
+	if v := strings.TrimSpace(os.Getenv("MAJORTOM_PERMISSION_CLASSIFIER_ASK_BLOCKS")); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false", "off", "no":
+			cfg.PermissionClassifierAskBlocks = false
+		case "1", "true", "on", "yes":
+			cfg.PermissionClassifierAskBlocks = true
+		}
+	}
 	if v := strings.TrimSpace(os.Getenv("MAJORTOM_PERMISSION_CLASSIFIER_ON_ERROR")); v != "" {
 		cfg.PermissionClassifierOnError = strings.ToLower(v)
 	}
@@ -336,6 +403,8 @@ func applyEnvOverrides(cfg *Config) {
 		{"MAJORTOM_BACKGROUND_TASK_RETENTION_COUNT", &cfg.BackgroundTaskRetentionCount, 1},
 		{"MAJORTOM_BACKGROUND_TASK_RETENTION_DAYS", &cfg.BackgroundTaskRetentionDays, 1},
 		{"MAJORTOM_BACKGROUND_TASK_MAX_RETRIES", &cfg.BackgroundTaskMaxRetries, 0},
+		{"MAJORTOM_BACKGROUND_SHELL_TIMEOUT_SECONDS", &cfg.BackgroundShellTimeoutSeconds, 1},
+		{"MAJORTOM_BACKGROUND_SHELL_MAX_TIMEOUT_SECONDS", &cfg.BackgroundShellMaxTimeoutSeconds, 1},
 	} {
 		if v := strings.TrimSpace(os.Getenv(e.name)); v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n >= e.min {
@@ -369,6 +438,8 @@ func normalizeLoaded(cfg *Config) {
 	clampDefaults(cfg)
 	cfg.ReasoningEffort = strings.ToLower(strings.TrimSpace(cfg.ReasoningEffort))
 	cfg.PermissionProfile = strings.ToLower(strings.TrimSpace(cfg.PermissionProfile))
+	cfg.DefaultPermissionPreset = strings.ToLower(strings.TrimSpace(cfg.DefaultPermissionPreset))
+	cfg.PermissionPresets = normalizePermissionPresets(cfg.PermissionPresets)
 	switch cfg.ReasoningEffort {
 	case "off", "low", "medium", "high", "xhigh":
 	default:
@@ -399,6 +470,9 @@ func clampDefaults(cfg *Config) {
 	if cfg.CompactRatio <= 0 || cfg.CompactRatio >= 1 {
 		cfg.CompactRatio = 0.75
 	}
+	if cfg.ToolResultSpillRetentionDays <= 0 {
+		cfg.ToolResultSpillRetentionDays = 7
+	}
 	if cfg.BashTimeoutSeconds <= 0 {
 		cfg.BashTimeoutSeconds = 120
 	}
@@ -414,8 +488,26 @@ func clampDefaults(cfg *Config) {
 	if cfg.LoopGuardPeriod <= 0 {
 		cfg.LoopGuardPeriod = 4
 	}
+	if len(cfg.RepeatReminderThresholds) == 0 {
+		cfg.RepeatReminderThresholds = []int{3, 5, 8}
+	}
+	if len(cfg.RepeatReminderExclude) == 0 {
+		cfg.RepeatReminderExclude = []string{"todo", "update_plan"}
+	}
+	if len(cfg.RepeatReminderRestartAfter) == 0 {
+		cfg.RepeatReminderRestartAfter = []string{"job_output", "background_task", "question"}
+	}
 	if cfg.PermissionClassifierDenyStreak <= 0 {
 		cfg.PermissionClassifierDenyStreak = 3
+	}
+	if cfg.TitleMaxInputBytes <= 0 {
+		cfg.TitleMaxInputBytes = 4000
+	}
+	if cfg.TitleMaxOutputTokens <= 0 {
+		cfg.TitleMaxOutputTokens = 64
+	}
+	if cfg.TitleTimeoutSeconds <= 0 {
+		cfg.TitleTimeoutSeconds = 15
 	}
 	if cfg.PermissionClassifierDenyWindow <= 0 {
 		cfg.PermissionClassifierDenyWindow = 10
@@ -442,6 +534,15 @@ func clampDefaults(cfg *Config) {
 	}
 	if cfg.BackgroundTaskMaxTimeoutSeconds < cfg.BackgroundTaskDefaultTimeoutSeconds {
 		cfg.BackgroundTaskMaxTimeoutSeconds = cfg.BackgroundTaskDefaultTimeoutSeconds
+	}
+	if cfg.BackgroundShellTimeoutSeconds <= 0 {
+		cfg.BackgroundShellTimeoutSeconds = 600
+	}
+	if cfg.BackgroundShellMaxTimeoutSeconds <= 0 {
+		cfg.BackgroundShellMaxTimeoutSeconds = 3600
+	}
+	if cfg.BackgroundShellMaxTimeoutSeconds < cfg.BackgroundShellTimeoutSeconds {
+		cfg.BackgroundShellMaxTimeoutSeconds = cfg.BackgroundShellTimeoutSeconds
 	}
 	if cfg.BackgroundTaskMaxSteps <= 0 {
 		cfg.BackgroundTaskMaxSteps = 100
@@ -523,15 +624,44 @@ permission_classifier = true
 # permission_classifier_model = ""
 # Failure policy when the classifier call fails: deny (default, fail-closed) or ask (manual confirmation).
 # permission_classifier_on_error = "deny"
+# When the classifier returns ask: true (default) blocks and waits for manual confirmation,
+# false auto-runs the action and records a flagged_classifier audit entry instead (auto mode
+# still hard-denies on the deny verdict and on forbidden policy rules).
+# permission_classifier_ask_blocks = true
 # Stop the turn after this many classifier denials (consecutive / in the recent window).
 # permission_classifier_deny_streak = 3
 # permission_classifier_deny_window = 10
+# Session title generation: enabled by default. After a turn the deterministic fallback
+# (the first user message preview) is written, then a lightweight LLM call upgrades it.
+# A manual rename pins the title and is never overwritten; scheduled and subagent
+# sessions are skipped. Set title_generation = false to disable.
+title_generation = true
+# Optional separate (cheaper) model for titles; empty uses the main model.
+# title_model = ""
+# title_max_input_bytes = 4000
+# title_max_output_tokens = 64
+# title_timeout_seconds = 15
 # Bash foreground timeout (seconds) and the cap for an explicit timeout argument.
 # bash_timeout_seconds = 120
 # bash_max_timeout_seconds = 600
 # Exact tool-call cycle guard: a period repeated this many times trips the guard.
 # loop_guard_repeats = 3
 # loop_guard_period = 4
+# Repeat reminder (advisory, never blocks): the same tool call repeated this many
+# times in a row appends a reminder to the model context.
+# repeat_reminder_thresholds = [3, 5, 8]
+# repeat_reminder_exclude = ["todo", "update_plan"]
+# repeat_reminder_restart_after = ["job_output", "background_task", "question"]
+# Set true to restore the old behavior where an exact repeat also stops the turn.
+# loop_guard_hard_stop = false
+# Tool output over the per-result budget (~120KB) is written to a session-private
+# file and the model gets a path hint it can read back with Read/Grep.
+# tool_result_spill = true
+# tool_result_spill_dir = ""            # default: <data_dir>/tool-results
+# tool_result_spill_retention_days = 7
+# Read-before-write: Write/Edit require this session to have read the file first
+# and refuse content that changed since that read.
+# fs_observation_policy = true
 # Background tasks (docs/adr/0006-async-tasks.md)
 # background_task_enabled = true
 # background_task_max_concurrent = 3
@@ -547,6 +677,10 @@ permission_classifier = true
 # background_task_queue = false
 # background_task_max_retries = 0
 # background_task_worktree = false
+# Background Bash shells (Bash run_in_background=true) are terminated automatically after this timeout (seconds);
+# an explicit timeout argument on the Bash call may raise it up to the max.
+# background_shell_timeout_seconds = 600
+# background_shell_max_timeout_seconds = 3600
 # background_notify_enabled = true
 # History message window and fallback thresholds
 # memory_window = 100
@@ -559,15 +693,28 @@ permission_classifier = true
 # off explicitly sends thinking disabled to the server; when this field is omitted, reasoning gateways
 # enable long hidden thinking by default, which can be several times slower; set off explicitly when needed.
 # reasoning_effort = ""
+# Forward the model's thinking stream to the UI as collapsed thinking_delta events.
+# Display-only switch: the reasoning text is still persisted with the message and indexed
+# for search. Set show_thinking = false for automated/background sessions that don't show it.
+show_thinking = true
 # Trust the current project and load project-level .mjt/AGENTS.md / .majortom/rules (or /trust on in the TUI)
 # trust_project = false
-# Permission profile (readonly/ask/auto/full; empty follows approval_mode)
-# permission_profile = ""
+# Permission profile (ro/ask/auto/yolo; defaults to ask when unset)
+# permission_profile = "ask"
+# Named permission presets bundle a profile with an approval mode (built-in: ro / ask / auto / yolo).
+# default_permission_preset = "ask"
+# permission_skip_confirmations = false
+# [[permission_presets]]
+# name = "review"
+# profile = "ro"
+# approval_mode = "manual"
+# label = "Review"
+# description = "Read-only inspection"
 # Override permission profile per role / workspace
 # [role_permissions]
 # ops = "ask"
 # [workspace_permissions]
-# "/srv/prod" = "readonly"
+# "/srv/prod" = "ro"
 # Audit log (default <data_dir>/audit.jsonl; set to "off" to disable)
 # audit_log = ""
 # Tool-chain telemetry (enabled by default, writes <data_dir>/traces/toolchain.jsonl; "off" disables it)

@@ -3,7 +3,7 @@ import { ArrowUp, Brain, Check, CornerDownLeft, Folder, Loader2, Paperclip, Sett
 import { fetchDirList } from '../api'
 import { MAX_IMAGES_PER_MESSAGE, compressImageFile, splitDataUrl } from '../imageInput'
 import { t } from '../i18n'
-import type { Attachment, ComposerCommand, FileEntry, ModelInfo, NamedInfo, QueueItem } from '../types'
+import type { Attachment, ComposerCommand, FileEntry, ModelInfo, NamedInfo, PermissionPreset, QueueItem } from '../types'
 import { FolderIcon } from './FileIcon'
 
 const COMMANDS: ComposerCommand[] = [
@@ -15,7 +15,7 @@ const COMMANDS: ComposerCommand[] = [
   { key: '/model', label: '切换模型', hint: '查看或切换模型', insert: '/model ' },
   { key: '/provider', label: '切换接口', hint: 'openai / anthropic', insert: '/provider ' },
   { key: '/reasoning', label: '推理强度', hint: 'off/low/medium/high/xhigh', insert: '/reasoning ' },
-  { key: '/permission', label: '权限画像', hint: 'readonly/ask/auto/full', insert: '/permission ' },
+  { key: '/permission', label: '权限画像', hint: 'ro/ask/auto/yolo', insert: '/permission ' },
   { key: '/mode', label: '审批模式', hint: 'manual / auto', insert: '/mode ' },
   { key: '/plan', label: '计划模式', hint: 'status/show/on/off/approve/cancel', insert: '/plan ' },
   { key: '/agents', label: '子代理', hint: 'list / cancel', insert: '/agents ' },
@@ -47,7 +47,7 @@ function looksLikeSlashCommand(text: string): boolean {
 interface Props {
   disabled: boolean
   streaming: boolean
-  ready: { models?: ModelInfo[]; roles?: NamedInfo[]; skills?: NamedInfo[]; model?: string; provider?: string; role?: string; approval_mode?: string; cwd?: string; context_tokens?: number; context_window?: number; usage?: string } | null
+  ready: { models?: ModelInfo[]; roles?: NamedInfo[]; skills?: NamedInfo[]; model?: string; provider?: string; role?: string; approval_mode?: string; permission?: string; permission_preset?: string; permission_presets?: PermissionPreset[]; permission_skip_confirmations?: boolean; cwd?: string; context_tokens?: number; context_window?: number; usage?: string } | null
   queue: QueueItem[]
   onSend: (text: string, attachments: Attachment[]) => void
   onStop: () => void
@@ -55,6 +55,8 @@ interface Props {
   onRemoveQueued: (id: string) => void
   /** 直接切换审批模式（走 set_mode，不进对话记录）。 */
   onSetMode?: (mode: ApprovalMode) => void
+  /** 切换权限预设（走 set_permission_preset，同时改 profile + 审批模式并持久化到会话）。 */
+  onSetPreset?: (preset: string, confirm?: boolean) => void
   /** 打开设置弹窗并定位到角色分区（没有角色时从 @角色 弹层直达）。 */
   onOpenRoles?: () => void
   /** 打开设置弹窗并定位到模型分区（没有模型时从模型 chip 直达）。 */
@@ -216,9 +218,93 @@ export function normalizeApprovalMode(current?: string): ApprovalMode {
   return current === 'auto' ? 'auto' : 'manual'
 }
 
-// ApprovalModeSwitch 是发送按钮左侧的审批模式 chip（方案 A：动作带最右）。
-// 它是「这条消息发出去后 agent 能不能自己动手」的最后一道确认，所以紧邻发送按钮；
-// 点击直接切 manual ↔ auto，不发 /mode 命令、不在对话里留消息。
+// PermissionPresetSwitch 是权限预设 chip：点开列出内置 / 配置预设（ro / ask / auto / yolo …），
+// 选中后走 set_permission_preset，一次把权限画像与审批模式都切过去并持久化到会话。
+// 当前组合不匹配任何预设时，服务端已把它归到最接近的预设，chip 只显示预设名，
+// 不再出现 "custom" 这类派生值。
+// skipConfirm 对应 permission_skip_confirmations：开启后需确认的预设（yolo）直接切，
+// 与服务端 SetPermissionPreset 的行为保持一致。
+export function PermissionPresetSwitch({ current, presets, skipConfirm, onPick }: {
+  current?: string
+  presets?: PermissionPreset[]
+  skipConfirm?: boolean
+  onPick: (preset: string, confirm?: boolean) => void
+}) {
+  const [open, setOpen] = useState(false)
+  // 需确认的预设（yolo）不直接切：先在 chip 内弹一层确认，确认后才带 confirm:true 下去。
+  const [pending, setPending] = useState<PermissionPreset | null>(null)
+  const list = presets || []
+  if (!list.length) return null
+  const active = (current || '').toLowerCase()
+  const activePreset = list.find((p) => p.name === active) || list[0]
+  const pick = (p: PermissionPreset) => {
+    if (p.requires_confirmation && !skipConfirm) {
+      setPending(p)
+      return
+    }
+    setOpen(false)
+    onPick(p.name, Boolean(p.requires_confirmation))
+  }
+  return (
+    <div className="preset-switch">
+      <button
+        type="button"
+        className="mode-chip preset"
+        title={t('权限预设：一次切换权限画像与审批模式')}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => { setPending(null); setOpen((v) => !v) }}
+      >
+        <span className="dot" aria-hidden="true" />
+        <span>{activePreset.label || activePreset.name}</span>
+      </button>
+      {open && pending && (
+        <div className="popover preset-pop" role="alertdialog" aria-label={t('确认切换到 {name}', { name: pending.label || pending.name })}>
+          <div className="pop-confirm">
+            <b>{t('确认切换到 {name}？', { name: pending.label || pending.name })}</b>
+            <span className="pop-hint">
+              {pending.description || t('该预设会放行所有工具调用，请确认当前工作区可以承受。')}
+            </span>
+            <div className="row" style={{ marginTop: 8 }}>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPending(null)}>{t('取消')}</button>
+              <button
+                type="button"
+                className="btn btn-sm btn-solid"
+                onClick={() => { const p = pending; setPending(null); setOpen(false); onPick(p.name, true) }}
+              >
+                {t('确认切换')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {open && !pending && (
+        <div className="popover preset-pop" role="menu">
+          {list.map((p) => (
+            <button
+              type="button"
+              key={p.name}
+              role="menuitem"
+              className="pop-item"
+              onClick={() => pick(p)}
+            >
+              <span className="pop-key">{p.name === activePreset.name ? <Check /> : null}</span>
+              <span className="pop-label">{p.label || p.name}</span>
+              <span className="pop-hint">{p.profile} · {p.approval_mode}{p.requires_confirmation ? ` · ${t('需确认')}` : ''}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ApprovalModeSwitch 是审批模式 chip（manual ↔ auto）。
+// 发送按钮左侧只保留一个 chip：预设表可用时由 PermissionPresetSwitch 承担
+// （它同时携带 profile + approval_mode），只有服务端没给预设表时才退回这个开关。
+// 预设 chip 已经同时携带 profile + approval_mode，所以这里只在当前组合
+// 确实偏离预设（服务端回传的 permission_preset 与 approval_mode 不一致）时才显示，
+// 避免文案与预设 chip 重复。
 export function ApprovalModeSwitch({ current, onPick }: { current?: string; onPick: (mode: ApprovalMode) => void }) {
   const active = normalizeApprovalMode(current)
   const next: ApprovalMode = active === 'auto' ? 'manual' : 'auto'
@@ -239,7 +325,7 @@ export function ApprovalModeSwitch({ current, onPick }: { current?: string; onPi
   )
 }
 
-export function Composer({ disabled, streaming, ready, queue, onSend, onStop, onCommand, onRemoveQueued, onSetMode, onOpenRoles, onOpenModels }: Props) {
+export function Composer({ disabled, streaming, ready, queue, onSend, onStop, onCommand, onRemoveQueued, onSetMode, onSetPreset, onOpenRoles, onOpenModels }: Props) {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [menuIdx, setMenuIdx] = useState(0)
@@ -439,10 +525,20 @@ export function Composer({ disabled, streaming, ready, queue, onSend, onStop, on
             <CornerDownLeft />
             {streaming ? t('Enter 加入队列') : t('Enter 发送 · Shift+Enter 换行')}
           </span>
-          <ApprovalModeSwitch
-            current={ready?.approval_mode}
-            onPick={(m) => { setPop(null); onSetMode?.(m) }}
+          <PermissionPresetSwitch
+            current={ready?.permission_preset}
+            presets={ready?.permission_presets}
+            skipConfirm={ready?.permission_skip_confirmations}
+            onPick={(preset, confirm) => { setPop(null); onSetPreset?.(preset, confirm) }}
           />
+          {/* 权限预设 chip 已经同时携带 profile + approval_mode，只要服务端给了预设表（或
+              至少给了当前预设名）就不再渲染审批模式 chip，避免出现 custom + manual 两个 chip。 */}
+          {!ready?.permission_presets?.length && !ready?.permission_preset && (
+            <ApprovalModeSwitch
+              current={ready?.approval_mode}
+              onPick={(m) => { setPop(null); onSetMode?.(m) }}
+            />
+          )}
           {streaming ? (
             <button type="button" className="send-btn stop" title={t('中断当前任务')} aria-label={t('中断当前任务')} onClick={onStop}><Square fill="currentColor" strokeWidth={0} /></button>
           ) : (

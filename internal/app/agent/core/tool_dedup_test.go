@@ -165,8 +165,9 @@ func TestBashDedupCatchesAlternatingLoop(t *testing.T) {
 
 // TestLoopDetectionDoesNotTripOnPollingRepeat is the regression test for the
 // CI-polling incident: distinct polling commands followed by one repeat of the
-// last command must not be treated as a cycle. Only the third identical call
-// in a row warns, and a fourth aborts.
+// last command must not be treated as a cycle. An exact repeat is now owned by
+// the advisory repeat reminder (thresholds 3/5/8), so the cycle guard stays
+// silent for it; loop_guard_hard_stop restores the old warn-then-abort behavior.
 func TestLoopDetectionDoesNotTripOnPollingRepeat(t *testing.T) {
 	d := newToolDedupState(t.TempDir(), "s1")
 	a := map[string]any{"command": "gh run view 52322859551 | sed -n '1,14p'"}
@@ -181,12 +182,28 @@ func TestLoopDetectionDoesNotTripOnPollingRepeat(t *testing.T) {
 	if warn, err := d.checkLoop("Bash", c); err != nil || warn != "" {
 		t.Fatalf("second identical polling call must not trip: warn=%q err=%v", warn, err)
 	}
-	// Third identical call in a row warns, fourth aborts.
-	if warn, err := d.checkLoop("Bash", c); err != nil || !strings.Contains(warn, "cycle") {
-		t.Fatalf("third identical call should warn, got warn=%q err=%v", warn, err)
+	// Exact repeats are advisory now: the cycle guard stays silent for them.
+	for i := 3; i <= 4; i++ {
+		if warn, err := d.checkLoop("Bash", c); err != nil || warn != "" {
+			t.Fatalf("identical call %d must not trip the cycle guard: warn=%q err=%v", i, warn, err)
+		}
 	}
-	if _, err := d.checkLoop("Bash", c); err == nil || !strings.Contains(err.Error(), "cycle") {
-		t.Fatalf("fourth identical call should abort, got %v", err)
+	// A long run of the same call is still a 2-call cycle (b,c,b,c,...) for the
+	// period>=2 guard, which warns first and aborts only on a repeat after it.
+	// loop_guard_hard_stop restores the old warn-then-abort behavior.
+	hard := newToolDedupState(t.TempDir(), "s1")
+	hard.setLoopGuardHardStop(true)
+	for _, args := range []map[string]any{a, b, c} {
+		hard.checkLoop("Bash", args)
+	}
+	if warn, err := hard.checkLoop("Bash", c); err != nil || warn != "" {
+		t.Fatalf("hard stop: second identical call flagged: warn=%q err=%v", warn, err)
+	}
+	if warn, err := hard.checkLoop("Bash", c); err != nil || !strings.Contains(warn, "cycle") {
+		t.Fatalf("hard stop: third identical call should warn, got warn=%q err=%v", warn, err)
+	}
+	if _, err := hard.checkLoop("Bash", c); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("hard stop: fourth identical call should abort, got %v", err)
 	}
 }
 
@@ -285,5 +302,48 @@ func TestGlobMergeBroaderAfterNarrow(t *testing.T) {
 	s, ok := out.(string)
 	if !ok || !strings.Contains(s, "c.md") || strings.Contains(s, "a.go") || !strings.Contains(s, "glob merged") {
 		t.Fatalf("broader glob should merge duplicates away, got %q", out)
+	}
+}
+
+func TestJobOutputPollGuardWarnsThenStops(t *testing.T) {
+	d := newToolDedupState(t.TempDir(), "s1")
+	args := map[string]any{"shell_id": "sh1"}
+	running := map[string]any{"shell_id": "sh1", "status": "running", "output": "no output"}
+	warns := 0
+	var err error
+	for i := 0; i < jobOutputStopAt+2; i++ {
+		var warn string
+		warn, err = d.observeJobOutput(args, running)
+		if warn != "" {
+			warns++
+		}
+		if err != nil {
+			break
+		}
+	}
+	if err == nil || !strings.Contains(err.Error(), "same running/no-output result") {
+		t.Fatalf("poll guard error = %v, want stop error", err)
+	}
+	if warns != 1 {
+		t.Fatalf("warnings = %d, want exactly 1", warns)
+	}
+	if !strings.Contains(d.turnStopReason(), "endless poll loop") {
+		t.Fatalf("turnStopReason = %q", d.turnStopReason())
+	}
+
+	// A changing output resets the streak.
+	d2 := newToolDedupState(t.TempDir(), "s1")
+	for i := 0; i < jobOutputStopAt; i++ {
+		out := map[string]any{"shell_id": "sh1", "status": "running", "output": fmt.Sprintf("line %d", i)}
+		if _, err := d2.observeJobOutput(args, out); err != nil {
+			t.Fatalf("changing output must not stop the turn: %v", err)
+		}
+	}
+	// Completion clears the state.
+	if _, err := d2.observeJobOutput(args, map[string]any{"shell_id": "sh1", "status": "completed", "output": "done"}); err != nil {
+		t.Fatalf("completed result: %v", err)
+	}
+	if _, ok := d2.jobPolls["sh1"]; ok {
+		t.Fatal("completed shell should clear its poll state")
 	}
 }

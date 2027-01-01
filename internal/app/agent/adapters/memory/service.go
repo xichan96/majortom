@@ -12,6 +12,7 @@ import (
 
 	"github.com/xichan96/cortex/agent/types"
 
+	"github.com/xichan96/majortom/internal/app/agent/adapters/audit"
 	"github.com/xichan96/majortom/internal/app/agent/adapters/store"
 	"github.com/xichan96/majortom/internal/pkg/util"
 )
@@ -126,6 +127,9 @@ func (s *Service) run(in map[string]interface{}) (string, error) {
 			if n.AppliesTo != "" {
 				fmt.Fprintf(&b, "applies to: %s\n", n.AppliesTo)
 			}
+			if notice := audit.ThreatNotice(n.Content, "memory note "+n.Kind+"/"+n.Name); notice != "" {
+				b.WriteString(notice)
+			}
 			b.WriteString(util.ClipRunes(n.Content, 1500))
 			b.WriteString("\n\n")
 		}
@@ -154,6 +158,9 @@ func (s *Service) run(in map[string]interface{}) (string, error) {
 			fmt.Fprintf(&b, "updated: %s\n", n.Updated)
 		}
 		b.WriteString("\n")
+		if notice := audit.ThreatNotice(n.Content, "memory note "+n.Kind+"/"+n.Name); notice != "" {
+			b.WriteString(notice)
+		}
 		b.WriteString(n.Content)
 		return b.String(), nil
 	case "save", "add_knowledge":

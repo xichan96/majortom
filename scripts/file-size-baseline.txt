@@ -11,4 +11,4 @@
 #   * When you split a file below 800 lines, delete its line here.
 #   * When the file shrinks, lower its ceiling in the same commit.
 1168 tui/render.go
-969 tui/remote.go
+919 tui/remote.go

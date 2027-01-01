@@ -45,37 +45,38 @@ func localAuditDisabled(v string) bool {
 // discovery state (roles / skills / rules) shown in the other sections of the settings modal.
 func (rt *Runtime) SettingsSnapshot() appdto.SettingsSnapshot {
 	cfg := rt.Config
-	mode := cfg.ApprovalMode
-	if rt.Policy != nil {
-		mode = string(rt.Policy.Mode())
-	}
+	mode := rt.ApprovalMode()
 	payload := appdto.SettingsPayload{
-		Provider:             cfg.Provider,
-		BaseURL:              cfg.BaseURL,
-		APIKeySet:            strings.TrimSpace(cfg.APIKey) != "",
-		APIKeyMask:           maskKey(cfg.APIKey),
-		APIKeyEnvFallback:    FallbackAPIKey(cfg.Provider) != "",
-		Model:                cfg.Model,
-		ReasoningEffort:      cfg.ReasoningEffort,
-		ContextWindow:        cfg.ContextWindow,
-		MaxTokens:            cfg.MaxTokens,
-		ReserveTokens:        cfg.ReserveTokens,
-		MaxSteps:             cfg.MaxSteps,
-		MemoryWindow:         cfg.MemoryWindow,
-		CompressThreshold:    cfg.CompressThreshold,
-		AutoCompact:          cfg.AutoCompact,
-		CompactRatio:         cfg.CompactRatio,
-		Models:               append([]config.ModelConfig{}, cfg.Models...),
-		ModelAliases:         copyStringMap(cfg.ModelAliases),
-		ApprovalMode:         mode,
-		PermissionProfile:    cfg.PermissionProfile,
-		RolePermissions:      copyStringMap(cfg.RolePermissions),
-		WorkspacePermissions: copyStringMap(cfg.WorkspacePermissions),
-		MCPServers:           append([]config.MCPServerConfig{}, cfg.MCP...),
-		Hooks:                append([]config.HookConfig{}, cfg.Hooks...),
-		AuditEnabled:         !localAuditDisabled(cfg.AuditLog),
-		TelemetryEnabled:     !telemetryDisabled(cfg),
-		Language:             languageOf(cfg),
+		Provider:                    cfg.Provider,
+		BaseURL:                     cfg.BaseURL,
+		APIKeySet:                   strings.TrimSpace(cfg.APIKey) != "",
+		APIKeyMask:                  maskKey(cfg.APIKey),
+		APIKeyEnvFallback:           FallbackAPIKey(cfg.Provider) != "",
+		Model:                       cfg.Model,
+		ReasoningEffort:             cfg.ReasoningEffort,
+		ShowThinking:                cfg.ShowThinking,
+		ContextWindow:               cfg.ContextWindow,
+		MaxTokens:                   cfg.MaxTokens,
+		ReserveTokens:               cfg.ReserveTokens,
+		MaxSteps:                    cfg.MaxSteps,
+		MemoryWindow:                cfg.MemoryWindow,
+		CompressThreshold:           cfg.CompressThreshold,
+		AutoCompact:                 cfg.AutoCompact,
+		CompactRatio:                cfg.CompactRatio,
+		Models:                      append([]config.ModelConfig{}, cfg.Models...),
+		ModelAliases:                copyStringMap(cfg.ModelAliases),
+		ApprovalMode:                mode,
+		PermissionProfile:           cfg.PermissionProfile,
+		RolePermissions:             copyStringMap(cfg.RolePermissions),
+		WorkspacePermissions:        copyStringMap(cfg.WorkspacePermissions),
+		PermissionPresets:           cfg.EffectivePermissionPresets(),
+		DefaultPermissionPreset:     cfg.DefaultPermissionPreset,
+		PermissionSkipConfirmations: cfg.PermissionSkipConfirmations,
+		MCPServers:                  append([]config.MCPServerConfig{}, cfg.MCP...),
+		Hooks:                       append([]config.HookConfig{}, cfg.Hooks...),
+		AuditEnabled:                !localAuditDisabled(cfg.AuditLog),
+		TelemetryEnabled:            !telemetryDisabled(cfg),
+		Language:                    languageOf(cfg),
 	}
 	roles := rt.RefreshRoles()
 	sk := rt.RefreshSkills()

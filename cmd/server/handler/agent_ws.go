@@ -143,10 +143,7 @@ func (q *wsQuestioner) Ask(ctx context.Context, req agent.QuestionRequest) (map[
 // skills, usage, goal, plan mode, running subagents).
 func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
 	cfg := rt.Config
-	mode := cfg.ApprovalMode
-	if rt.Policy != nil {
-		mode = string(rt.Policy.Mode())
-	}
+	mode := rt.ApprovalMode()
 	skills := make([]map[string]string, 0, len(rt.Skills))
 	for _, sk := range rt.Skills {
 		skills = append(skills, map[string]string{"name": sk.Name, "description": sk.Description})
@@ -166,6 +163,12 @@ func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
 	if rt.Goal != nil {
 		goal = rt.Goal.Snapshot()
 	}
+	// The todo checklist is persisted on the session file, so a reopened session
+	// gets it back with the ready snapshot (docs/designs/harness-borrowing.md §3.9).
+	var todo *agent.TodoState
+	if st := rt.StoredTodoState(); st != nil {
+		todo = st
+	}
 	agentsRunning := 0
 	if rt.Toolbox != nil && rt.Toolbox.Subagents != nil {
 		for _, it := range rt.Toolbox.Subagents.Snapshot() {
@@ -184,9 +187,13 @@ func readyMsg(rt *agent.Runtime, sessionID string) map[string]any {
 		"prompt_tokens": pt, "completion_tokens": ct,
 		"context_tokens": ctxTokens, "context_window": ctxWindow,
 		"cost_usd": costUSD, "reasoning": cfg.ReasoningEffort,
-		"permission": rt.EffectivePermissionProfile(),
-		"models":     agent.ListModels(cfg),
-		"plan_mode":  rt.PlanMode(), "goal": goal, "agents_running": agentsRunning,
+		"permission":                    rt.EffectivePermissionProfile(),
+		"permission_preset":             rt.PermissionCatalog().Current,
+		"permission_presets":            rt.PermissionCatalog().Presets,
+		"permission_skip_confirmations": rt.Config.PermissionSkipConfirmations,
+		"models":                        agent.ListModels(cfg),
+		"plan_mode":                     rt.PlanMode(), "goal": goal, "agents_running": agentsRunning,
+		"todo": todo,
 		// active_turn_id is the turn running in this session (empty when idle).
 		"active_turn_id": rt.CurrentTurnID(),
 	}
@@ -252,6 +259,8 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 			TaskID      string             `json:"task_id"`
 			InContext   bool               `json:"in_context"`
 			Mode        string             `json:"mode"`
+			Preset      string             `json:"preset"`
+			Confirm     bool               `json:"confirm"`
 		}
 		if json.Unmarshal(raw, &msg) != nil {
 			continue
@@ -281,6 +290,14 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 				}
 				c.send(readyMsg(slot.rt, sessionID))
 			})
+		case "set_permission_preset":
+			// 网页控制台的权限预设选择器：切换 profile + approval mode 并持久化到会话。
+			h.goSession(slot, func() {
+				if err := slot.rt.SetPermissionPreset(msg.Preset, msg.Confirm); err != nil {
+					c.send(map[string]any{"type": "message", "role": "error", "content": err.Error()})
+				}
+				c.send(readyMsg(slot.rt, sessionID))
+			})
 		case "agents_list":
 			h.goSession(slot, func() { sendAgents(slot.rt, c) })
 		case "agents_cancel":
@@ -294,7 +311,9 @@ func (h *Handler) AgentWSAPI(gc *gin.Context) {
 			h.goSession(slot, func() { sendBackgroundTasks(slot.rt, slot.id, c) })
 		case "background_tasks_cancel":
 			h.goSession(slot, func() {
-				_, _ = slot.rt.CancelBackgroundTask(slot.id, msg.TaskID)
+				if _, err := slot.rt.CancelBackgroundTask(slot.id, msg.TaskID); err != nil {
+					_ = slot.rt.CancelBackgroundShell(slot.id, msg.TaskID)
+				}
 				sendBackgroundTasks(slot.rt, slot.id, c)
 			})
 		case "resume":
@@ -533,6 +552,12 @@ func runTurn(rt *agent.Runtime, slot *sessionSlot, c *wsClient, runText string, 
 		}
 		if ev.Type == "plan" && rt.Goal != nil {
 			msg["goal"] = rt.Goal.Snapshot()
+		}
+		if ev.Type == "todo" && ev.Todo != nil {
+			msg["todo"] = ev.Todo
+		}
+		if ev.Type == "session_title" {
+			msg["session_id"] = ev.SessionID
 		}
 		c.send(msg)
 	}

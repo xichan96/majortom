@@ -23,6 +23,12 @@ func (sc *ScenarioConfig) apply(cfg *config.Config) error {
 		default:
 			return fmt.Errorf("approval_mode %q is not allowed in scenarios (manual|auto)", *sc.ApprovalMode)
 		}
+		// Scenarios run unattended: an approval_mode=auto scenario must also run under
+		// the auto permission profile, otherwise the default ask profile would force
+		// manual confirmation for every prompt action and no fixture could pass.
+		if mode == "auto" {
+			cfg.PermissionProfile = "auto"
+		}
 	}
 	setInt := func(dst *int, src *int, name string, min int) error {
 		if src == nil {

@@ -72,3 +72,20 @@ func (h *Handler) RenameSessionAPI(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"id": id, "title": title})
 }
+
+// RefreshSessionTitleAPI serves POST /api/sessions/:id/title/refresh: regenerate the session
+// title from its first user message. A user-pinned title is left alone unless ?force=1.
+func (h *Handler) RefreshSessionTitleAPI(c *gin.Context) {
+	id := c.Param("id")
+	force := c.Query("force") == "1" || c.Query("force") == "true"
+	title, err := h.rt.RefreshSessionTitle(c.Request.Context(), id, force)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, store.ErrSessionNotFound) {
+			status = http.StatusNotFound
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": id, "title": title})
+}

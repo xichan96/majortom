@@ -86,6 +86,7 @@ type model struct {
 	pending         *pendingApproval
 	mouseEnabled    bool
 	picker          *sessionPicker
+	search          *sessionSearchState
 	printed         int
 	statusText      string
 	ctrlCAt         time.Time
@@ -94,6 +95,7 @@ type model struct {
 	pendingQ        *pendingQuestionState
 	pendingImages   []agent.Attachment
 	streamText      strings.Builder
+	thinkingText    strings.Builder
 	pendingClear    bool
 	turnStart       time.Time
 	showShortcuts   bool
@@ -101,11 +103,14 @@ type model struct {
 	modelPicker     *modelPicker
 	setup           *setupWizard
 	goal            *agent.GoalState
+	todo            *agent.TodoState
 	agentsOpen      bool
 	agentsTasks     []agent.SubagentInfo
 	agentsSel       int
 	agentsExpanded  bool
 	bgTasks         []agent.BackgroundTaskRecord
+	bgShells        []agent.BackgroundShellInfo
+	bgPanel         bgTaskPanelState
 	bgTickScheduled bool
 	shellRunning    bool
 	intro           welcomeIntroState
@@ -236,13 +241,10 @@ func welcomeSubtitle(provider, model, mode string) string {
 }
 
 func approvalModeFor(rt *agent.Runtime) string {
-	if rt != nil && rt.Policy != nil {
-		return string(rt.Policy.Mode())
+	if rt == nil {
+		return "manual"
 	}
-	if rt != nil && rt.Config.ApprovalMode != "" {
-		return rt.Config.ApprovalMode
-	}
-	return "manual"
+	return rt.ApprovalMode()
 }
 
 func welcomeMessageFor(rt *agent.Runtime, mode string) chatMessage {
@@ -305,6 +307,7 @@ func (m *model) approvalMode() string {
 	return approvalModeFor(m.rt)
 }
 
+// cycleApprovalMode cycles the approval mode (manual → auto → manual).
 func (m *model) cycleApprovalMode() {
 	if m.rt == nil || m.rt.Policy == nil {
 		m.messages = append(m.messages, chatMessage{Role: "error", Content: "Approval policy is not enabled"})
@@ -312,13 +315,67 @@ func (m *model) cycleApprovalMode() {
 		return
 	}
 	next := agent.ApprovalAuto
-	if m.rt.Policy.Mode() == agent.ApprovalAuto {
+	if m.rt.ApprovalMode() == string(agent.ApprovalAuto) {
 		next = agent.ApprovalManual
 	}
-	m.rt.Policy.SetMode(string(next))
-	m.rt.Config.ApprovalMode = string(next)
+	if _, err := m.rt.SetApprovalMode(string(next)); err != nil {
+		m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
+		m.refresh()
+		return
+	}
 	m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Approval mode switched: %s (shift+tab to cycle)", next)})
 	m.refresh()
+}
+
+// permissionPresetNames returns the selectable preset names in catalog order.
+func permissionPresetNames(rt *agent.Runtime) []string {
+	if rt == nil {
+		return nil
+	}
+	cat := rt.PermissionCatalog()
+	names := make([]string, 0, len(cat.Presets))
+	for _, p := range cat.Presets {
+		names = append(names, p.Name)
+	}
+	return names
+}
+
+// cyclePermissionPreset advances to the next selectable preset, wrapping around.
+// Presets that require confirmation (full) are skipped: the footer cycle is a
+// quick toggle, not a place to accept a blanket-allow risk.
+// This is the single shift+tab cycle: presets carry both the permission profile
+// and the approval mode, so there is no separate manual/auto toggle.
+func (m *model) cyclePermissionPreset() {
+	if m.rt == nil {
+		return
+	}
+	names := permissionPresetNames(m.rt)
+	if len(names) == 0 {
+		return
+	}
+	cur := m.rt.CurrentPermissionPreset()
+	idx := 0
+	for i, n := range names {
+		if n == cur {
+			idx = i
+			break
+		}
+	}
+	for step := 1; step <= len(names); step++ {
+		name := names[(idx+step)%len(names)]
+		preset, ok := m.rt.PermissionPresetOption(name)
+		if !ok || preset.RequiresConfirmation {
+			continue
+		}
+		if err := m.rt.SetPermissionPreset(name, false); err != nil {
+			m.messages = append(m.messages, chatMessage{Role: "error", Content: err.Error()})
+			m.refresh()
+			return
+		}
+		m.messages = append(m.messages, chatMessage{Role: "system", Content: fmt.Sprintf("Permission preset switched: %s (shift+tab to cycle)", name)})
+		m.refresh()
+		return
+	}
 }
 
 func (m *model) loaderMode() dotMatrixMode {
@@ -373,6 +430,7 @@ func (m *model) inputAreaView() string {
 		Role:             m.rt.ActiveRole,
 		ApprovalMode:     m.approvalMode(),
 		Permission:       m.rt.EffectivePermissionProfile(),
+		PermissionPreset: m.rt.CurrentPermissionPreset(),
 		Cwd:              cwd,
 		Branch:           agent.GitBranch(cwd),
 		PromptTokens:     pt,
@@ -433,6 +491,11 @@ func (m *model) View() string {
 		return m.welcomeIntroView()
 	}
 	var parts []string
+	if m.thinkingText.Len() > 0 {
+		// Collapsed one-line hint: the full reasoning is never dumped into the
+		// dynamic area, only a running indicator with its last line.
+		parts = append(parts, renderThinkingHint(m.thinkingText.String(), m.width, &m.styles))
+	}
 	if m.streamText.Len() > 0 {
 		txt := strings.TrimSpace(m.streamText.String())
 		if txt != "" {
@@ -448,6 +511,9 @@ func (m *model) View() string {
 	if m.picker != nil {
 		parts = append(parts, renderSessionPicker(*m.picker, m.width, m.styles))
 	}
+	if m.search != nil {
+		parts = append(parts, renderSessionSearch(*m.search, m.width, m.styles))
+	}
 	if m.modelPicker != nil {
 		parts = append(parts, renderModelPicker(*m.modelPicker, m.width, m.styles))
 	}
@@ -460,6 +526,9 @@ func (m *model) View() string {
 	if m.goal != nil && m.goal.Goal != "" && (m.goal.Status == "awaiting_approval" || m.goal.Status == "blocked" || m.goal.Status == "planning") {
 		parts = append(parts, renderPlanPanel(*m.goal, m.width, m.styles))
 	}
+	if m.todo != nil && todoHasOpenTasks(*m.todo) {
+		parts = append(parts, renderTodoPanel(*m.todo, m.width, m.styles))
+	}
 	if m.agentsOpen {
 		parts = append(parts, renderAgentsPanel(m.agentsTasks, m.agentsSel, m.agentsExpanded, m.width, m.styles))
 	}
@@ -467,7 +536,7 @@ func (m *model) View() string {
 		parts = append(parts, renderPendingImages(m.pendingImages, m.width, m.styles))
 	}
 	parts = append(parts, m.inputAreaView())
-	if panel := renderBackgroundTasksPanel(m.bgTasks, m.width, m.styles); panel != "" {
+	if panel := renderBackgroundTasksPanelWithItems(m.bgTasks, m.bgShells, m.bgPanel, m.width, m.styles); panel != "" {
 		parts = append(parts, panel)
 	}
 	return strings.Join(parts, "\n")
@@ -538,6 +607,11 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refresh()
 		return m, nil
 
+	case searchResumedMsg:
+		m.applySearchResume(msg)
+		m.refresh()
+		return m, nil
+
 	case agentsTickMsg:
 		if m.agentsOpen {
 			m.refreshAgents()
@@ -585,6 +659,14 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.input.TextInput.Focus()
+		m.refreshBackgroundTasks()
+		if tick := m.backgroundTasksTick(); tick != nil {
+			if rearm != nil {
+				rearm = tea.Batch(rearm, tick)
+			} else {
+				rearm = tick
+			}
+		}
 		m.refresh()
 		return m, m.drainQueue(rearm)
 
@@ -650,8 +732,13 @@ func (m *model) handleOpEvent(ev agent.Event) {
 	switch ev.Type {
 	case "assistant_delta":
 		m.streamText.WriteString(ev.Content)
+	case "thinking_delta":
+		// Thinking is rendered as a collapsed one-line hint in the dynamic area; it
+		// never enters the assistant body or the scrollback transcript.
+		m.thinkingText.WriteString(ev.Content)
 	case "assistant":
 		m.streamText.Reset()
+		m.thinkingText.Reset()
 		m.messages = append(m.messages, chatMessage{Role: "assistant", Content: ev.Content})
 	case "notice":
 		m.messages = append(m.messages, chatMessage{Role: "system", Content: ev.Content})

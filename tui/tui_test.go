@@ -776,3 +776,32 @@ func TestWrapTerminalLinesExpandsTabs(t *testing.T) {
 		}
 	}
 }
+
+// TestThinkingDeltaStaysOutOfTranscript proves thinking is collapsed into a
+// one-line hint in the dynamic area and never enters the assistant body or the
+// scrollback transcript.
+func TestThinkingDeltaStaysOutOfTranscript(t *testing.T) {
+	m := &model{styles: stylesFromDefault(), width: 100}
+	m.handleOpEvent(agent.Event{Type: "thinking_delta", Content: "先看 cortex 的 pipeline"})
+	m.handleOpEvent(agent.Event{Type: "thinking_delta", Content: "\n再确认 spillFactor"})
+
+	if m.streamText.Len() != 0 {
+		t.Fatalf("thinking leaked into streamText: %q", m.streamText.String())
+	}
+	if len(m.messages) != 0 {
+		t.Fatalf("thinking must not be committed to the transcript: %+v", m.messages)
+	}
+	hint := renderThinkingHint(m.thinkingText.String(), m.width, &m.styles)
+	if !strings.Contains(hint, "thinking") || !strings.Contains(hint, "spillFactor") {
+		t.Fatalf("hint should show the last thinking line, got %q", hint)
+	}
+	if strings.Contains(hint, "\n") {
+		t.Fatalf("hint must stay on one line, got %q", hint)
+	}
+
+	// The final assistant message clears the hint.
+	m.handleOpEvent(agent.Event{Type: "assistant", Content: "done"})
+	if m.thinkingText.Len() != 0 {
+		t.Fatalf("thinkingText should be reset after the assistant message, got %q", m.thinkingText.String())
+	}
+}

@@ -19,7 +19,11 @@ import (
 type BridgeHost struct {
 	Approver          func() Approver
 	PermissionProfile func() string
-	PlanMode          func() bool
+	// ApprovalMode returns the session-level approval mode (manual / auto). When nil the
+	// bridge falls back to the shared policy's mode; a per-session runtime sets it so one
+	// session switching modes cannot change another session's decisions.
+	ApprovalMode func() string
+	PlanMode     func() bool
 	// SessionID identifies the session the bridge belongs to ("session" scoped permissions are
 	// remembered per session); optional, "" falls back to a single shared bucket.
 	SessionID func() string
@@ -33,6 +37,12 @@ type BridgeHost struct {
 	// It returns allow (auto-run), ask (fall back to manual confirmation) or
 	// deny (block). A nil callback keeps the legacy auto-approve behavior.
 	ClassifyAction func(ctx context.Context, req ActionClassifyRequest) (verdict, reason string, err error)
+	// ClassifierAskBlocks controls whether an "ask" verdict blocks the action and
+	// waits for a human. When it returns false the action runs and the ask is
+	// recorded as an audit flag instead, so auto mode really auto-approves prompt
+	// actions while the deny verdict stays a hard stop. Nil keeps the
+	// conservative behavior (ask falls back to manual confirmation).
+	ClassifierAskBlocks func() bool
 	// GrantTool, when set, explicitly pre-approves an extension tool (from
 	// config.toml approve_tools). It is never consulted for builtin tools.
 	GrantTool func(toolName string) bool
@@ -71,14 +81,32 @@ func (b *ApprovalBridge) profile() string {
 		return ""
 	}
 	switch strings.ToLower(strings.TrimSpace(b.Host.PermissionProfile())) {
-	case "readonly", "ask", "auto", "full":
+	case "ro", "readonly":
+		return "ro"
+	case "ask", "auto":
 		return strings.ToLower(strings.TrimSpace(b.Host.PermissionProfile()))
+	case "yolo", "full":
+		return "yolo"
 	}
 	return ""
 }
 
 func (b *ApprovalBridge) planMode() bool {
 	return b != nil && b.Host.PlanMode != nil && b.Host.PlanMode()
+}
+
+// approvalMode returns the session-level approval mode, falling back to the shared policy's
+// mode when the host does not track one.
+func (b *ApprovalBridge) approvalMode() ApprovalMode {
+	if b != nil && b.Host.ApprovalMode != nil {
+		if m := strings.ToLower(strings.TrimSpace(b.Host.ApprovalMode())); m != "" {
+			return NormalizeApprovalMode(m)
+		}
+	}
+	if b == nil || b.Policy == nil {
+		return ApprovalManual
+	}
+	return b.Policy.Mode()
 }
 
 // sessionID returns the session the bridge serves (empty when the host does not track one).
@@ -141,19 +169,19 @@ func (b *ApprovalBridge) commandDecision(ctx context.Context, command, cwd strin
 	res := b.Policy.Evaluate(command, cwd)
 	profile := b.profile()
 	switch profile {
-	case "full":
+	case "yolo":
 		return "allow", ""
-	case "readonly":
+	case "ro":
 		if res.Decision == DecisionAllow {
 			return "allow", ""
 		}
-		msg := "The read-only permission profile (readonly) denies commands that need confirmation or are forbidden:\n" + FormatPolicyResult(res)
+		msg := "The read-only permission profile (ro) denies commands that need confirmation or are forbidden:\n" + FormatPolicyResult(res)
 		b.audit("Bash", "denied_readonly", command, true)
 		return "deny", msg
 	case "ask":
 		// The ask profile forces manual confirmation even in auto mode.
 	default:
-		if profile == "auto" || (b.Policy.Mode() == ApprovalAuto && profile != "ask") {
+		if profile == "auto" || (b.approvalMode() == ApprovalAuto && profile != "ask") {
 			if res.Decision == DecisionForbidden {
 				msg := "Under the auto permission profile forbidden commands are still denied:\n" + FormatPolicyResult(res)
 				b.audit("Bash", "denied_forbidden", command, true)
@@ -169,6 +197,10 @@ func (b *ApprovalBridge) commandDecision(ctx context.Context, command, cwd strin
 						b.audit("Bash", "allowed_classifier", command, false)
 						return "allow", ""
 					case ClassifyAsk:
+						if !b.classifierAskBlocks() {
+							b.audit("Bash", "flagged_classifier", command+" — "+reason, false)
+							return "allow", ""
+						}
 						// Riskier than auto mode should handle: fall through to
 						// the manual confirmation path below.
 					default:
@@ -360,16 +392,19 @@ func (b *ApprovalBridge) authorizeCommand(ctx context.Context, command, cwd, cal
 }
 
 func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, args map[string]any, callID string) (bool, error) {
+	if b == nil || b.Policy == nil {
+		return false, errors.New("approval policy not initialized")
+	}
 	profile := b.profile()
 	switch profile {
-	case "full":
+	case "yolo":
 		return true, nil
-	case "readonly":
+	case "ro":
 		path := stringArg(args, "file_path", "path")
 		b.audit(toolName, "denied_readonly", path, true)
-		return false, errors.New("The read-only permission profile (readonly) forbids writing files.")
+		return false, errors.New("The read-only permission profile (ro) forbids writing files.")
 	}
-	if profile == "auto" || (b.Policy.Mode() == ApprovalAuto && profile != "ask") {
+	if profile == "auto" || (b.approvalMode() == ApprovalAuto && profile != "ask") {
 		path := stringArg(args, "file_path", "path")
 		verdict, reason, classified := b.classifyAutoAction(ctx, ActionClassifyRequest{
 			Tool: toolName, Path: path, ContentPreview: writeContentPreview(toolName, args),
@@ -383,6 +418,10 @@ func (b *ApprovalBridge) authorizeWrite(ctx context.Context, toolName string, ar
 			b.audit(toolName, "allowed_classifier", path, false)
 			return true, nil
 		case ClassifyAsk:
+			if !b.classifierAskBlocks() {
+				b.audit(toolName, "flagged_classifier", path+" — "+reason, false)
+				return true, nil
+			}
 			// Riskier than auto mode should handle: fall through to manual confirmation.
 		default:
 			msg := "The permission classifier denied writing " + path

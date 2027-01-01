@@ -8,7 +8,7 @@ import type {
   HookConfig, MCPServerConfig, ModelConfig, RoleDraft, RoleEntry, SettingsPayload, SettingsSnapshot,
   SkillInstallTarget,
 } from '../../types'
-import { Field, KvTable, ModelsTable, Seg, Switch } from './controls'
+import { Field, KvTable, ModelsTable, PermissionPresetsTable, Seg, Switch } from './controls'
 
 export interface SectionCtx {
   draft: SettingsPayload
@@ -22,10 +22,10 @@ export interface SectionCtx {
 }
 
 const PERMISSION_OPTIONS = [
-  { value: 'readonly', label: 'readonly' },
+  { value: 'ro', label: 'ro' },
   { value: 'ask', label: 'ask' },
   { value: 'auto', label: 'auto' },
-  { value: 'full', label: 'full' },
+  { value: 'yolo', label: 'yolo' },
 ]
 
 // ---------- 模型与 LLM ----------
@@ -179,6 +179,16 @@ export function LlmSection({ ctx }: { ctx: SectionCtx }) {
             </div>
           </div>
         )}
+
+        <div className="switch-row" style={{ marginTop: 12 }}>
+          <div className="txt">
+            <b>{t('展示思考过程 show_thinking')}</b>
+            <span>
+              {t('开启：把模型的思考流以折叠的 thinking 块展示；关闭只是不展示，思考文本仍随消息保存并进入搜索索引。自动化/后台会话始终不展示。')}
+            </span>
+          </div>
+          <Switch on={draft.show_thinking !== false} onChange={(v) => set('show_thinking', v)} label="show_thinking" />
+        </div>
 
         <details className="adv">
           <summary>{t('高级：上下文窗口与输出预算')}</summary>
@@ -718,13 +728,44 @@ export function PermSection({ ctx }: { ctx: SectionCtx }) {
             onChange={(v) => set('approval_mode', v)}
           />
         </Field>
-        <Field label={t('权限画像 permission_profile')} hint={t('留空则跟随 approval_mode。full 等于放行所有工具，谨慎使用。')}>
+        <Field label={t('权限画像 permission_profile')} hint={t('留空则默认 ask。full 等于放行所有工具，谨慎使用。')}>
           <Seg
             value={draft.permission_profile}
-            options={[{ value: '', label: t('跟随') }, ...PERMISSION_OPTIONS]}
+            options={[{ value: '', label: t('默认（ask）') }, ...PERMISSION_OPTIONS]}
             onChange={(v) => set('permission_profile', v)}
           />
         </Field>
+      </div>
+
+      <div className="panel">
+        <div className="panel-title">{t('具名权限预设（permission_presets）')}</div>
+        <p className="set-sub">{t('预设把权限画像与审批模式捆绑成一个可切换的名字；内置 ro / ask / auto / yolo，同名行覆盖内置预设，新行追加。')}</p>
+        <PermissionPresetsTable
+          presets={draft.permission_presets || []}
+          onChange={(next) => set('permission_presets', next)}
+        />
+        <div className="row wrap" style={{ marginTop: 12 }}>
+          <Field label={t('默认预设 default_permission_preset')} hint={t('新会话未指定预设时使用它；留空则跟随上面的权限画像 + 审批模式（默认 ask）。')}>
+            <select
+              className="input"
+              value={draft.default_permission_preset || ''}
+              onChange={(e) => set('default_permission_preset', e.target.value)}
+            >
+              <option value="">{t('跟随权限画像')}</option>
+              {(draft.permission_presets || []).map((p) => (
+                <option key={p.name} value={p.name}>{p.label || p.name}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div className="switch-row">
+          <div className="txt"><b>{t('跳过预设确认 permission_skip_confirmations')}</b><span>{t('开启后切到需确认的预设（如 full）不再弹确认。')}</span></div>
+          <Switch
+            on={Boolean(draft.permission_skip_confirmations)}
+            onChange={(v) => set('permission_skip_confirmations', v)}
+            label={t('跳过预设确认')}
+          />
+        </div>
       </div>
 
       <div className="panel">
@@ -1003,9 +1044,12 @@ export function tomlPreview(s: SettingsPayload): string {
   lines.push(`api_key = ${q(s.api_key_set ? t('…（已配置，不回显）') : '')}`)
   lines.push(`model = ${q(s.model)}`)
   if (s.reasoning_effort) lines.push(`reasoning_effort = ${q(s.reasoning_effort)}`)
+  lines.push(`show_thinking = ${s.show_thinking !== false}`)
   lines.push(`max_steps = ${s.max_steps}`)
   lines.push(`approval_mode = ${q(s.approval_mode)}`)
   if (s.permission_profile) lines.push(`permission_profile = ${q(s.permission_profile)}`)
+  if (s.default_permission_preset) lines.push(`default_permission_preset = ${q(s.default_permission_preset)}`)
+  if (s.permission_skip_confirmations) lines.push('permission_skip_confirmations = true')
   lines.push(`auto_compact = ${s.auto_compact}`)
   lines.push(`compact_ratio = ${s.compact_ratio}`)
   lines.push(`memory_window = ${s.memory_window}`)
@@ -1030,6 +1074,14 @@ export function tomlPreview(s: SettingsPayload): string {
   if (wsPerms.length) {
     lines.push('', '[workspace_permissions]')
     for (const [k, v] of wsPerms) lines.push(`${q(k)} = ${q(v)}`)
+  }
+  for (const p of s.permission_presets || []) {
+    if (!p.name) continue
+    lines.push('', '[[permission_presets]]', `name = ${q(p.name)}`, `profile = ${q(p.profile)}`)
+    if (p.approval_mode) lines.push(`approval_mode = ${q(p.approval_mode)}`)
+    if (p.label) lines.push(`label = ${q(p.label)}`)
+    if (p.description) lines.push(`description = ${q(p.description)}`)
+    if (p.requires_confirmation) lines.push('requires_confirmation = true')
   }
   if (s.models.length) {
     for (const m of s.models) {

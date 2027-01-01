@@ -1,6 +1,6 @@
 import { t } from './i18n'
 import type {
-  FileChanges, FileContent, FileDiff, FileListing, FileRoot, RawMsg, RoleDraft, SessionMeta, SettingsSaveResponse, SettingsSnapshot,
+  FileChanges, FileContent, FileDiff, FileListing, FileRoot, RawMsg, RoleDraft, SearchHit, SearchResult, SessionMeta, SettingsSaveResponse, SettingsSnapshot,
 } from './types'
 import type { SessionTrace } from './inspector/types'
 
@@ -34,6 +34,33 @@ export async function fetchSessions(): Promise<SessionMeta[]> {
   if (!r.ok) throw new Error(`${t('加载会话失败')} (${r.status})`)
   const j = await r.json()
   return sortSessionsByUpdated(((j.sessions || []) as SessionMeta[]).map(normSession))
+}
+
+/**
+ * 会话全文检索（`GET /api/sessions/search`）。
+ *
+ * 空查询返回空结果，不请求服务端；命中带 snippet 与 UTF-16 高亮区间，
+ * 由侧边栏直接切片渲染（docs/designs/harness-borrowing.md §3.2 P1）。
+ *
+ * `workspace` 传 `'current'` 时服务端按它当前的 working directory 过滤，
+ * 只搜同一个项目下的会话（§3.2 P2 workspace scope）。
+ */
+export async function searchSessions(query: string, fields?: string[], limit = 30, workspace?: string): Promise<SearchResult> {
+  const q = query.trim()
+  if (!q) return { query: '', fields: fields || [], hits: [], total: 0, complete: true }
+  const params = new URLSearchParams({ q, limit: String(limit) })
+  if (fields && fields.length) params.set('fields', fields.join(','))
+  if (workspace) params.set('workspace', workspace)
+  const r = await fetch('/api/sessions/search?' + params.toString())
+  if (!r.ok) throw new Error(`${t('搜索会话失败')} (${r.status})`)
+  const j = await r.json()
+  return {
+    query: j.query || q,
+    fields: j.fields || [],
+    hits: (j.hits || []) as SearchHit[],
+    total: j.total ?? (j.hits || []).length,
+    complete: j.complete !== false,
+  }
 }
 
 export async function createSession(): Promise<string> {
@@ -83,6 +110,14 @@ export async function renameSession(id: string, title: string): Promise<string> 
     body: JSON.stringify({ title }),
   })
   const j = await jsonOrThrow<{ title?: string }>(r, t('重命名会话失败'))
+  return j?.title || ''
+}
+
+/** 重新生成会话标题（`POST /api/sessions/:id/title/refresh`）；force 时覆盖用户 pin。 */
+export async function refreshSessionTitle(id: string, force = false): Promise<string> {
+  const q = force ? '?force=1' : ''
+  const r = await fetch('/api/sessions/' + encodeURIComponent(id) + '/title/refresh' + q, { method: 'POST' })
+  const j = await jsonOrThrow<{ title?: string }>(r, t('刷新会话标题失败'))
   return j?.title || ''
 }
 

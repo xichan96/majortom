@@ -51,7 +51,7 @@ rejected and mark the extension `error`.
 
   Raw tool name, full namespaced name, or a trailing `*` pattern are accepted.
   Manifest `capabilities`/self-declared permissions are not consulted.
-- Plan mode and the `readonly` permission profile deny extension tools.
+- Plan mode and the `ro` permission profile deny extension tools.
 - Extension tools pass through the normal validation, loop guard, dedup and
   audit pipeline; tool calls are audited like builtin tools (`Event:"tool"`),
   lifecycle events use `Event:"extension"`.

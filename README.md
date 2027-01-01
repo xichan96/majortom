@@ -4,7 +4,7 @@ A standalone, local-first coding agent. It runs on your machine, keeps its state
 and talks to whichever OpenAI-compatible or Anthropic endpoint you point it at.
 
 - **Role packs + skills** — switch persona and tool allow/deny lists with `@<role>` or `/role`.
-- **Tool-call approval policies** — `manual` / `auto` modes plus permission profiles (`readonly` / `ask` / `auto` / `full`). In auto mode / the `auto` profile, prompt commands and writes are judged by a lightweight LLM permission classifier (`allow` / `ask` / `deny`) before running.
+- **Tool-call approval policies** — `manual` / `auto` modes plus permission profiles (`ro` / `ask` / `auto` / `yolo`). In auto mode / the `auto` profile, prompt commands and writes are judged by a lightweight LLM permission classifier (`allow` / `ask` / `deny`) before running.
 - **Local, network and MCP tools** — Bash, file tools, web search/fetch, `memory`, `update_plan`, stdio MCP servers.
 - **Read-only subagents** — `delegate_to_agent` fans work out without giving away write access.
 - **Message queueing and automatic context compaction** — long sessions stay within the window.
@@ -67,19 +67,56 @@ When `MAJORTOM_API_KEY` is unset it falls back to `OPENAI_API_KEY` or `ANTHROPIC
 ```
 
 Frequently used `config.toml` keys: `provider`, `base_url`, `api_key`, `model`, `models`, `model_aliases`,
-`max_steps`, `approval_mode`, `permission_profile`, `role_permissions`, `workspace_permissions`,
+`max_steps`, `approval_mode`, `permission_profile`, `permission_presets`, `default_permission_preset`,
+`permission_skip_confirmations`, `role_permissions`, `workspace_permissions`,
 `auto_compact`, `compact_ratio`, `loop_judge`, `loop_judge_model`, `permission_classifier`,
 `permission_classifier_model`, `permission_classifier_on_error`, `permission_classifier_deny_streak`,
 `permission_classifier_deny_window`, `bash_timeout_seconds`, `bash_max_timeout_seconds`,
-`loop_guard_repeats`, `loop_guard_period`, `background_task_enabled`,
+`loop_guard_repeats`, `loop_guard_period`, `loop_guard_hard_stop`,
+`repeat_reminder_thresholds`, `repeat_reminder_include`, `repeat_reminder_exclude`,
+`repeat_reminder_restart_after`, `background_task_enabled`,
 `background_task_max_concurrent`, `background_task_max_concurrent_global`,
 `background_task_default_timeout_seconds`, `background_task_max_timeout_seconds`,
 `background_task_max_steps`, `background_task_wait_max_ms`,
 `background_task_allow_full_permission`, `background_task_max_output_chars`,
 `background_task_retention_count`, `background_task_retention_days`,
 `background_task_queue`, `background_task_max_retries`, `background_task_worktree`,
+`background_shell_timeout_seconds`, `background_shell_max_timeout_seconds`,
 `background_notify_enabled`, `extensions` (`[[extensions]]`: name, path, enabled, env, timeout_seconds, approve_tools), `context_window`, `max_tokens`,
-`reasoning_effort`, `audit_log`, `telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
+`reasoning_effort`, `show_thinking`, `audit_log`, `telemetry`, `trust_project`, `language`, `hooks`, `[[mcp_servers]]`.
+
+Tool output that exceeds the per-result budget (~120KB) is written to a session-private file under
+`<data_dir>/tool-results/` and the model gets a path hint instead of a middle-truncated body, so it can
+read the rest back with `Read`/`Grep`. `tool_result_spill` (default true) toggles it,
+`tool_result_spill_dir` overrides the directory, and `tool_result_spill_retention_days` (default 7)
+controls how long spilled files are kept before startup cleanup removes them. With
+`tool_result_spill_head_tail` (default true) the model keeps a head/tail preview of the output plus
+the omitted byte count and the spill path, and `tool_result_spill_skip_tools` (default
+`read`, `glob`, `grep`) lists tools whose output is never spilled because it can be re-read.
+
+`Write`/`Edit` require the session to have read the target file first: overwriting a file the
+session never read is refused, and so is an edit onto content that changed after the read (re-read,
+then retry). `fs_observation_policy` (default true) toggles this guard.
+
+`show_thinking` (default true) forwards the model's reasoning stream to the TUI and the web
+console as collapsed `thinking_delta` events. It is a display-only switch: the reasoning text is
+still persisted with the message and indexed for search. Automated/background runs never forward
+it, and `reasoning_effort` is the separate request-side switch that decides whether the model
+thinks at all.
+
+Repeating the exact same tool call is advised, not blocked: at the 3rd, 5th and 8th identical call in
+a row the model gets a reminder appended to its context (`repeat_reminder_thresholds`, default
+`[3, 5, 8]`). `repeat_reminder_exclude` (default `todo`, `update_plan`) lists tools that are
+transparent to the chain, and `repeat_reminder_restart_after` (default `job_output`,
+`background_task`, `question`) resets it on success. The cycle guard now only handles multi-call
+cycles (A-B-A-B); set `loop_guard_hard_stop = true` to restore stopping the turn on an exact repeat.
+
+Session titles are generated asynchronously after a turn: the deterministic fallback (the first
+user message preview) is written immediately, then a lightweight model call upgrades it. `title_generation`
+(default true) toggles it, `title_model` overrides the model (empty = current model), and
+`title_max_input_bytes` / `title_max_output_tokens` / `title_timeout_seconds` bound the request.
+A manual rename pins the title and no generated title overwrites it; scheduled and subagent
+sessions are skipped.
 
 `language` selects the UI language: `zh` (default) or `en`. It is also editable under
 设置 → 通用 in the web console. The web console ships a small i18n layer
@@ -190,7 +227,7 @@ Supported by the TUI, the plain-text REPL and the web console composer:
 | `/skills`, `/skill <name> <task>` | list skills / invoke a skill |
 | `/extensions` | list installed extensions and their tools |
 | `/model [model]`, `/provider [name] [model]` | show or switch model / provider |
-| `/permission [readonly\|ask\|auto\|full]` | show or switch the permission profile |
+| `/permission [ro\|ask\|auto\|yolo\|<preset>]` | show the presets or switch the permission preset / profile |
 | `/mode [manual\|auto]` | show or switch the approval mode |
 | `/policy` | show the approval policy and rules |
 | `/rules`, `/trust [on\|off]` | show loaded rules and trust status / trust the project |
@@ -202,6 +239,7 @@ Supported by the TUI, the plain-text REPL and the web console composer:
 | `/cd [dir]` | show or switch the working directory (`/cwd` is an alias) |
 | `/init` | analyze the project and generate/update `.mjt/AGENTS.md` |
 | `/resume [index\|session id]` | list or resume previous sessions |
+| `/search [query]` | full-text search across saved sessions (enter on a hit resumes it) |
 | `/notes` | list stored operational notes |
 | `/usage` | show cumulative token usage |
 | `/trace` | show the previous turn's tool-chain profile |
@@ -246,15 +284,29 @@ The server owns the agent runtime, sessions, roles/skills, approval policy, memo
 web UI and the TUI are WebSocket clients. Once a session is open in the web UI, a TUI attached to the
 same `--session` sees the same context and streamed output.
 
+The web console's **Settings** modal edits the same `config.toml` keys: the permission section shows the
+effective `permission_presets` table (built-in `ro/ask/auto/yolo` plus your overrides — a row with a
+built-in name overrides it, a new name is appended), the `default_permission_preset` a new session starts
+with, and `permission_skip_confirmations` for skipping the confirmation a preset marked
+`requires_confirmation` (the built-in `yolo`) would otherwise ask for. Switching to such a preset in the
+composer chip asks for confirmation inline before the change is sent. The sidebar's session menu has a
+**Refresh title** action that calls `POST /api/sessions/{id}/title/refresh`; a user-pinned title is left
+alone.
+
 HTTP routes:
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/healthz` | health check |
 | `GET` | `/api/sessions` | list sessions |
+| `GET` | `/api/sessions/search?q=&fields=&limit=&workspace=` | full-text search over persisted sessions (`fields` defaults to `title,prompt,response,tool-call`, add `thinking` to search reasoning; `workspace=current` scopes to the runtime's working directory; hits carry a snippet with UTF-16 highlight ranges; `complete=false` means the index was still catching up) |
 | `POST` | `/api/sessions` | create a session |
 | `GET` | `/api/sessions/{id}` | session history |
-| `PATCH` | `/api/sessions/{id}` | rename a session |
+| `PATCH` | `/api/sessions/{id}` | rename a session (pins the title; an empty title clears it) |
+| `POST` | `/api/sessions/{id}/title/refresh` | regenerate the title from the first user message (`?force=1` overrides a user pin) |
+| `GET` | `/api/permission-presets` | selectable permission presets (built-in + config overrides) |
+| `GET` | `/api/sessions/{id}/permission` | the preset in effect for one session |
+| `PUT` | `/api/sessions/{id}/permission` | switch the session's preset (`{preset, confirm}`; `yolo` needs `confirm`) |
 | `DELETE` | `/api/sessions/{id}` | delete a session |
 | `GET` | `/api/sessions/{id}/traces?limit=10` | persisted turn traces, newest first (404 when the session does not exist) |
 | `GET` | `/api/settings` | settings snapshot |
@@ -281,7 +333,8 @@ HTTP routes:
 
 WebSocket messages — the client sends `chat`, `command`, `shell`, `interrupt`, `approval_response`,
 `question_response`, `resume`, `agents_list`, `agents_cancel`, `subscribe_trace`, `unsubscribe_trace`;
-the server sends `ready`, `event` (`assistant_delta`, `assistant`, `tool_call`, `tool_result`, `notice`),
+the server sends `ready`, `event` (`assistant_delta`, `assistant`, `thinking_delta`, `tool_call`,
+`tool_result`, `notice`, `plan`, `todo`, `session_title`),
 `message`, `approval_request`, `question_request`, `done`, `turn_started`, `trace`, `trace_subscribed`.
 
 Sessions run in parallel: each session gets its own runtime (conversation history, goal/plan, plan mode,

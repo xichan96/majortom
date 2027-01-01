@@ -32,11 +32,17 @@ type (
 	Usage            = core.Usage
 	GoalState        = core.GoalState
 	PlanStep         = core.PlanStep
+	TodoState        = appdto.TodoState
+	TodoTask         = appdto.TodoTask
+	PresetOption     = appdto.PresetOption
+	SearchHit        = appdto.SearchHit
+	SearchResult     = appdto.SearchResult
 	UpdatePlanArgs   = core.UpdatePlanArgs
 	SubagentInfo     = core.SubagentInfo
 	SubagentEnvelope = core.SubagentEnvelope
 	SessionData      = core.SessionData
 	SessionMeta      = core.SessionMeta
+	SearchScope      = core.SearchScope
 	QuestionOption   = core.QuestionOption
 	QuestionItem     = core.QuestionItem
 	QuestionRequest  = core.QuestionRequest
@@ -59,6 +65,7 @@ type (
 	ActiveTurn      = core.ActiveTurn
 
 	BackgroundTaskRecord = core.BackgroundTaskRecord
+	BackgroundShellInfo  = core.BackgroundShellInfo
 )
 
 var (
@@ -75,6 +82,8 @@ var (
 	NewEmptySession      = core.NewEmptySession
 	TouchSession         = core.TouchSession
 	ListSessions         = core.ListSessions
+	SearchSessions       = core.SearchSessions
+	SearchSessionsScoped = core.SearchSessionsScoped
 	LoadSession          = core.LoadSession
 	DeleteSession        = core.DeleteSession
 	RenameSession        = core.RenameSession
@@ -87,6 +96,9 @@ var (
 	ResolveModelInfo     = core.ResolveModelInfo
 	ListModels           = core.ListModels
 	SaveSessionGoal      = core.SaveSessionGoal
+	// ErrPresetNeedsConfirm is returned when a permission preset requires explicit confirmation
+	// (the built-in full preset) before it can be selected.
+	ErrPresetNeedsConfirm = core.ErrPresetNeedsConfirm
 )
 
 // ---- approval policy ----

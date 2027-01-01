@@ -67,7 +67,7 @@ export const DEFAULT_TIMEOUT_SECONDS = 300
 export const DEFAULT_PERMISSION_PROFILE = 'auto'
 
 /** 权限画像选项。 */
-export const PERMISSION_PROFILES = ['readonly', 'ask', 'auto', 'full'] as const
+export const PERMISSION_PROFILES = ['ro', 'ask', 'auto', 'yolo'] as const
 
 /** 表单默认值。 */
 export function emptyTask(): ScheduledTask {
